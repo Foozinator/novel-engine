@@ -123,6 +123,8 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   const claudeClient = new ClaudeCodeClient(booksDir, db, {
     extraToolScopes: [`${path.join(userDataPath, 'series')}/**`, fs.getAuthorProfilePath()],
     loadSettings: () => settings.load(),
+    // Outside those scopes, so agents can't read or empty it.
+    trashDir: path.join(userDataPath, 'trash'),
   });
 
   // 3b. Initialize provider registry

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildClaudeCliAllowedTools,
+  CLAUDE_CLI_AGENT_TOOLS,
   DEFAULT_SETTINGS,
   isSafePathSegment,
   toClaudeCliRulePath,
@@ -37,10 +38,18 @@ describe('buildClaudeCliAllowedTools', () => {
     expect(off).toContain('WebSearch');
   });
 
-  it('keeps Bash limited to the command allowlist', () => {
-    const tools = buildClaudeCliAllowedTools({ scopes, webFetch: true }).split(',');
-    expect(tools.filter((t) => t.startsWith('Bash'))).toContain('Bash(wc:*)');
-    expect(tools).not.toContain('Bash');
+  it('grants no shell and no skills', () => {
+    const tools = buildClaudeCliAllowedTools({ scopes, webFetch: true, bookTools: true }).split(',');
+    for (const name of ['Bash', 'PowerShell', 'Monitor', 'Skill', 'Workflow']) {
+      expect(tools.filter((t) => t.startsWith(name))).toEqual([]);
+      expect(CLAUDE_CLI_AGENT_TOOLS).not.toContain(name);
+    }
+  });
+
+  it('allows the book tools only when the run has them', () => {
+    expect(buildClaudeCliAllowedTools({ scopes, webFetch: true })).not.toContain('mcp__');
+    expect(buildClaudeCliAllowedTools({ scopes, webFetch: true, bookTools: true }).split(','))
+      .toEqual(expect.arrayContaining(['mcp__book__move', 'mcp__book__trash', 'mcp__book__word_count']));
   });
 });
 

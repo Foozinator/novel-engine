@@ -131,7 +131,10 @@ Key behavior:
 | `ClaudeCodeClient.ts` | Implements `IClaudeClient` and `IModelProvider`. Spawns `claude` CLI as child process, streams NDJSON responses. Exposes `providerId` (`'claude-cli'`) and `capabilities` (`text-completion`, `tool-use`, `thinking`, `streaming`). |
 | `StreamSessionTracker.ts` | Tracks active stream sessions for orphan detection/recovery. |
 | `ClaudeCliUpdater.ts` | Implements `IClaudeCliUpdater`. `getVersion()` parses `claude --version`; `update()` runs `claude update` (180s timeout) and re-reads the version → `updated` / `up-to-date` / `failed` (with stdout+stderr) / `busy` (an injected `isBusy()` — the composition root passes `claudeClient.hasActiveProcesses()`; a running `claude.exe` blocks the update on Windows) / `not-installed`. |
-| `FableProbe.ts` | Implements `IFableProbe`. Runs `claude -p` against the `fable` alias with the cheapest flag set available on subscription auth (`FABLE_PROBE_ARGS`: replacement `--system-prompt`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`), cwd `os.tmpdir()`, 60s timeout. `classifyFableProbeOutput()` → `unavailable` (CLI model-access message) / `available` (JSON with `is_error !== true`) / `error` (timeout, missing CLI, other). |
+| `agentRun.ts` | What an agent run gets besides argv: the `--settings` content (`buildAgentSettings`), the child environment (`agentRunEnv`), and the executable path (`resolveExecutable`; on Windows, absolute PATH entries only). |
+| `bookFileTools.ts` | `BookFileTools`: `move`, `trash`, `wordCount`, bound to one book. Refuses links, `..`, dot names, `HEAD`, protected top-level entries, overwrites and extension changes. Trash moves to `{userData}/trash/<slug>/<stamp>/<path>`; nothing is erased. |
+| `bookToolsServer.ts` | Per-run MCP server for those tools, in the app's process: 127.0.0.1, random port, bearer token in a 0600 config file. Closed when the CLI exits. |
+| `FableProbe.ts` | Implements `IFableProbe`. Runs `claude -p` against the `fable` alias with the cheapest flag set available on subscription auth (`FABLE_PROBE_ARGS`: replacement `--system-prompt`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`), cwd `os.tmpdir()`, 60s timeout. `classifyFableProbeOutput()` → `unavailable` (CLI model-access message) / `available` (JSON with `is_error !== true`) / `error` (timeout, missing CLI, other). |
 | `quota.ts` | `parseRateLimitEvent()` reads the CLI's undocumented `rate_limit_event` (`unifiedWindows.five_hour` / `seven_day`, `utilization` as a fraction; checked against `/usage` on CLI 2.1.318); null when the shape differs. `parseUsageText()` reads the `Current session` and `Current week (all models)` lines of `/usage`. `ClaudeQuotaProbe` runs `claude -p /usage` (`QUOTA_PROBE_ARGS`, about 1.5s, 20s timeout): no model call, no tokens. `ClaudeCodeClient.setQuotaListener()` receives the snapshot from each event. |
 | `index.ts` | Barrel export |
 
@@ -143,8 +146,9 @@ Key behavior:
 - Maps CLI events to `StreamEvent` union variants
 - Resolved model: the `system`/`init` event's `model` (e.g. `opus` → `claude-opus-5-5`) is stored on the `StreamSessionTracker`, emitted once as `modelResolved`, and attached to `done` as `model`
 - CLI session: the `system`/`init` event's `session_id` (a UUID) is emitted as `cliSession`. With `resumeCliSessionId` set, the client adds `--resume <id>` and sends only the new user message on stdin; the CLI reloads the session's transcript, tool results included. IDs that aren't UUIDs are refused with an `error` event before spawning
-- Bash limits: a `## Bash Limits` note listing `CLAUDE_CLI_ALLOWED_BASH_COMMANDS` is appended to every system prompt file, since `--system-prompt-file` replaces Claude Code's own prompt and print mode can't approve other commands. A `## File References` note follows: `@path` names a file to Read (Forge writes these into revision prompts). With WebFetch off, a line saying so comes last
-- Constructor: `(booksDir, db, options?)`. `options.extraToolScopes` adds Read/Write/Edit/Grep/Glob scopes (the composition root passes `{userData}/series/**` and `{userData}/author-profile.md`); `options.loadSettings` is read at each spawn for `allowWebFetch`
+- Tool notes: a `## File Tools` note is appended to every system prompt file (no shell; which book tools the run has), since `--system-prompt-file` replaces Claude Code's own prompt. A `## File References` note follows: `@path` names a file to Read (Forge writes these into revision prompts). With WebFetch off, a line saying so comes last
+- A lone message that starts with `/` is sent as `Human: /…`, so the CLI treats it as text
+- Constructor: `(booksDir, db, options?)`. `options.extraToolScopes` adds Read/Write/Edit/Grep/Glob scopes (the composition root passes `{userData}/series/**` and `{userData}/author-profile.md`); `options.trashDir` (`{userData}/trash`) turns on the book tools for runs given a `bookSlug` and no `workingDir`; `options.loadSettings` is read at each spawn for `allowWebFetch`
 - The system prompt file lives in a fresh `mkdtemp` directory (`novel-engine-sysprompt-*`, 0700; file 0600), removed when the CLI exits
 - A `bookSlug` that isn't one folder name is refused with an `error` event before spawning (unless an explicit `workingDir` is given)
 - Working directory: `workingDir`, else the book, else `booksDir`. One outside `booksDir` is refused with an `error` event before spawning
@@ -400,9 +404,12 @@ claude --output-format stream-json \
 ```
 
 - Working directory: the book, or `booksDir` when there is none (never outside `booksDir`)
-- Environment: the app's, plus `CLAUDE_CLI_AGENT_ENV`
-- `--allowedTools` from `buildClaudeCliAllowedTools()` (`src/domain/constants.ts`): `Read(…)`, `Write(…)`, `Edit(…)`, `Grep(…)`, `Glob(…)` for `//<booksDir>/**` and each extra scope; `LS,WebSearch,Task,TodoWrite`; `WebFetch` when `allowWebFetch` is on; `Bash(<cmd>:*)` for each of `mkdir cat mv cp ls find grep wc head tail rm rmdir`. Rule paths use the CLI's absolute form (`//…`)
-- `--setting-sources user`: the CLI ignores project settings in the book folder (including hooks)
+- Environment: the app's, plus `CLAUDE_CLI_AGENT_ENV`, `GIT_DIR` naming a missing repository, loopback in `NO_PROXY`, and PATH without relative entries
+- `--tools`: `CLAUDE_CLI_AGENT_TOOLS`, plus `WebFetch` when `allowWebFetch` is on. No shell and no skills; subagents get the same list
+- `--allowedTools` from `buildClaudeCliAllowedTools()` (`src/domain/constants.ts`): `Read(…)`, `Write(…)`, `Edit(…)`, `Grep(…)`, `Glob(…)` for `//<booksDir>/**` and each extra scope; `WebSearch,Task,TodoWrite`; `WebFetch` when enabled; `mcp__book__*` when the run has book tools. Rule paths use the CLI's absolute form (`//…`)
+- `--settings <file>`: auto memory and git instructions off, the agent env again, and deny rules for the CLI's config folder, `~/.claude.json` and `HEAD` files under the books folder
+- `--strict-mcp-config`, with `--mcp-config <file>` when the run has book tools; `--disable-slash-commands`
+- `--setting-sources ""`: no user, project or local settings. Managed settings still apply
 - `--resume <cliSessionId>` when `AutoTurnResumer` continues a max-turns session
 - Process spawned via `child_process.spawn`
 

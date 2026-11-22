@@ -402,29 +402,83 @@ describe('sendMessage — spawn contract', () => {
     ]);
   });
 
-  it('scopes file tools to the books dir, limits Bash to the allowlist, and loads user settings only', async () => {
+  it('scopes file tools to the books dir, offers no shell, and loads no settings sources', async () => {
     const promise = send();
     await fake.waitForChild();
 
     const { args } = fake.lastCall();
     const allowed = args[args.indexOf('--allowedTools') + 1].split(',');
     expect(allowed).toEqual(expect.arrayContaining([
-      'Read(//fake/books/**)', 'Write(//fake/books/**)', 'Edit(//fake/books/**)', 'WebFetch', 'Bash(wc:*)',
+      'Read(//fake/books/**)', 'Write(//fake/books/**)', 'Edit(//fake/books/**)', 'WebFetch',
     ]));
     expect(allowed).not.toContain('Read');
     expect(allowed).not.toContain('Write');
     expect(allowed).not.toContain('Edit');
-    expect(allowed.join(',')).not.toContain('python');
-    expect(args[args.indexOf('--setting-sources') + 1]).toBe('user');
+    expect(allowed.join(',')).not.toMatch(/Bash|PowerShell|mcp__/);
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('');
+    expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--disable-slash-commands']));
+    expect(args).not.toContain('--mcp-config');
+
+    const tools = args[args.indexOf('--tools') + 1].split(',');
+    expect(tools).toEqual(expect.arrayContaining(['Read', 'Write', 'Edit', 'WebFetch']));
+    for (const name of ['Bash', 'PowerShell', 'Monitor', 'Skill']) expect(tools).not.toContain(name);
+
+    const settings = JSON.parse(await readFile(args[args.indexOf('--settings') + 1], 'utf-8'));
+    expect(settings.autoMemoryEnabled).toBe(false);
+    expect(settings.env.CLAUDE_CODE_DISABLE_FILE_MENTIONS).toBe('1');
+    expect(settings.permissions.deny).toContain('Edit(//fake/books/**/[Hh][Ee][Aa][Dd])');
+
+    const env = fake.lastCall().options.env as NodeJS.ProcessEnv;
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+    expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(env.GIT_DIR).toMatch(/no-repository\.git$/);
 
     // The system prompt file tells the model the same limits
     const promptFile = args[args.indexOf('--system-prompt-file') + 1];
     const written = await readFile(promptFile, 'utf-8');
     expect(written.startsWith('You are a test agent.')).toBe(true);
-    expect(written).toContain('## Bash Limits');
-    expect(written).toContain('wc, head');
+    expect(written).toContain('There is no shell');
+    expect(written).toContain('cannot rename or delete');
 
     fake.lastChild().exit(0);
+    await promise;
+  });
+
+  it('gives a run on a book the book tools, and closes them when the CLI exits', async () => {
+    const db = { persistStreamEventBatch: vi.fn() } as unknown as IDatabaseService;
+    client = new ClaudeCodeClient(BOOKS_DIR, db, { trashDir: '/fake/data/trash' });
+    const promise = send();
+    const child = await fake.waitForChild();
+
+    const { args } = fake.lastCall();
+    expect(args[args.indexOf('--allowedTools') + 1]).toContain('mcp__book__move');
+    const config = JSON.parse(await readFile(args[args.indexOf('--mcp-config') + 1], 'utf-8'));
+    const { url, headers } = config.mcpServers.book;
+    expect(args.join(' ')).not.toContain(headers.Authorization.slice(7)); // the token stays out of argv
+    const ping = (): Promise<Response> =>
+      fetch(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+    expect((await ping()).status).toBe(200);
+
+    child.exit(0);
+    await promise;
+    await expect(ping()).rejects.toThrow();
+  });
+
+  it.each([{ bookSlug: undefined }, { workingDir: `${BOOKS_DIR}/_pitches` }])('gives no book tools without a book (%o)', async (overrides) => {
+    const db = { persistStreamEventBatch: vi.fn() } as unknown as IDatabaseService;
+    client = new ClaudeCodeClient(BOOKS_DIR, db, { trashDir: '/fake/data/trash' });
+    const promise = send(overrides);
+    const child = await fake.waitForChild();
+    expect(fake.lastCall().args).not.toContain('--mcp-config');
+    child.exit(0);
+    await promise;
+  });
+
+  it('never sends a lone message that the CLI would read as a slash command', async () => {
+    const promise = send({ messages: [{ role: 'user', content: '\n /security-review\nRevise chapter two.' }] });
+    const child = await fake.waitForChild();
+    expect(child.stdin.written).toBe('Human: \n /security-review\nRevise chapter two.');
+    child.exit(0);
     await promise;
   });
 
@@ -452,6 +506,7 @@ describe('sendMessage — spawn contract', () => {
       'Read(//fake/data/series/**)', 'Edit(//fake/data/series/**)', 'Write(//fake/data/author-profile.md)',
     ]));
     expect(allowed).not.toContain('WebFetch');
+    expect(args[args.indexOf('--tools') + 1]).not.toContain('WebFetch');
     expect(allowed).toContain('WebSearch');
 
     const written = await readFile(args[args.indexOf('--system-prompt-file') + 1], 'utf-8');

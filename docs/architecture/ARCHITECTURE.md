@@ -64,6 +64,9 @@ src/
 │   │   └── index.ts
 │   ├── claude-cli/
 │   │   ├── ClaudeCodeClient.ts              # Spawns `claude` process, streams NDJSON, lifecycle
+│   │   ├── agentRun.ts                      # Settings, environment and executable for an agent run
+│   │   ├── bookFileTools.ts                 # move / trash / word count, bound to one book
+│   │   ├── bookToolsServer.ts               # Per-run loopback MCP server for the book tools
 │   │   ├── StreamSessionTracker.ts          # Tracks active stream sessions for orphan recovery
 │   │   ├── ClaudeCliUpdater.ts              # `claude --version` / `claude update` (refused while busy)
 │   │   ├── FableProbe.ts                    # On-demand minimal request to the `fable` alias
@@ -379,7 +382,7 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - CSP (`index.html`): `script-src 'self'`, plus `form-action 'none'`, `base-uri 'none'`, `object-src 'none'`
 - Book paths: `resolveBookPath()` checks the slug is one folder name and the path stays in the book; pitch slugs and draft IDs are checked the same way
 - `shell:openExternal` opens `https:`/`mailto:` only; `shell:openPath` opens the books folder and exports saved this session only
-- Claude CLI: `Read`/`Write`/`Edit` limited to `books/`, `series/` and `author-profile.md`; `--setting-sources user`; WebFetch is a setting (`allowWebFetch`, on by default)
+- Claude CLI: file tools limited to `books/`, `series/` and `author-profile.md`; no shell, skills or slash commands; no user, project or local settings and only the app's own MCP server; rename and delete go through book tools (delete = move to `{userData}/trash`); WebFetch is a setting (`allowWebFetch`, on by default)
 - No API keys stored — Claude Code CLI handles its own authentication
 - All renderer↔main communication through the preload bridge
 - Custom `novel-asset://` protocol for serving local files (cover images) to renderer

@@ -557,6 +557,42 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - Scratch files from a run interrupted before this change have no run record, so the next run of that agent discards them and starts over.
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
 
+
+## [2026-11-22] — Self-contained agent runs, book file tools
+
+### Summary
+
+Agent runs no longer depend on how Claude Code is set up on the machine, as the headless build needs. The app supplies the settings, the tool list and three book file tools, so agents have the same tools on every platform and no shell.
+
+### Added
+- `src/infrastructure/claude-cli/agentRun.ts` — Per-run settings, environment and executable lookup.
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move`, `trash` and word count, bound to one book.
+- `src/infrastructure/claude-cli/bookToolsServer.ts` — Loopback MCP server for those tools, one per run.
+- `src/infrastructure/claude-cli/agentRun.test.ts`, `bookFileTools.test.ts`, `bookToolsServer.test.ts` — Tests.
+
+### Changed
+- `src/domain/constants.ts` — `CLAUDE_CLI_AGENT_TOOLS`, `CLAUDE_CLI_BOOK_TOOLS`, more `CLAUDE_CLI_AGENT_ENV` entries. `buildClaudeCliAllowedTools()` takes `bookTools`.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Passes `--tools`, `--settings`, empty setting sources, strict MCP config and `--disable-slash-commands`. A lone message starting with `/` is sent as text.
+- `src/infrastructure/claude-cli/FableProbe.ts` — Same executable lookup; slash commands off.
+- `src/main/index.ts` — Passes `trashDir` to the Claude client.
+- `agents/PITCH-ROOM.md`, `agents/prompt-history.json` — No longer mentions Bash `mkdir`.
+- `src/application/ChatService.ts`, `src/application/ContextBuilder.ts`, `src/application/context/readAuthorProfile.ts` — Comments follow the tool change.
+
+### Removed
+- `src/domain/constants.ts` — `CLAUDE_CLI_ALLOWED_BASH_COMMANDS`. Claude agents have no Bash.
+
+### Architecture Impact
+- ClaudeCodeClient starts a short-lived loopback HTTP server for each run on a book.
+- New folder `{userData}/trash`. No IPC or schema changes.
+
+### Migration Notes
+- Claude agents ignore `~/.claude` settings, CLAUDE.md, skills, plugins, MCP servers and account connectors. Managed settings still apply.
+- Logins that depend on `apiKeyHelper`, or on provider or proxy variables in the settings `env` block, must set them in the app's environment instead. A normal subscription login is unaffected.
+- Agents rename with `mcp__book__move` and delete with `mcp__book__trash`. The Helper and Pitch Room can't rename or delete. Trash is never emptied by the app.
+- Verified on Claude CLI 2.1.318 and 2.1.330 on Linux.
+
+---
+
 ## [2026-11-22] — Groundwork for v1.0: tool scopes, working directories, sandboxed export
 
 ### Summary
