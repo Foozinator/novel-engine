@@ -135,6 +135,13 @@ describe('settings namespace', () => {
     expect(host.setTheme).toHaveBeenLastCalledWith('system');
   });
 
+  it('settings:detectCodexCli reports not found while the Codex provider is off', async () => {
+    const detect = vi.fn(async () => true);
+    (svc.settings as unknown as Record<string, unknown>).detectCodexCli = detect;
+    expect(await invoke('settings:detectCodexCli')).toBe(false);
+    expect(detect).not.toHaveBeenCalled();
+  });
+
   it('author profile round-trips through the real userData path, empty when missing', async () => {
     expect(await invoke('settings:loadAuthorProfile')).toBe('');
     await invoke('settings:saveAuthorProfile', 'My writing voice.');

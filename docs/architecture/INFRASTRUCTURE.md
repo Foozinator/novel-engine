@@ -165,6 +165,8 @@ Key behavior:
 
 ### codex-cli/ — Codex CLI Provider
 
+Off in this build (`CODEX_CLI_ENABLED`): the code is kept and tested, but the provider isn't registered.
+
 | File | Purpose |
 |------|---------|
 | `CodexCliClient.ts` | Implements `IModelProvider`. Spawns `codex exec --json` non-interactively, streams JSONL/text into `StreamEvent`s, tracks active child processes. |

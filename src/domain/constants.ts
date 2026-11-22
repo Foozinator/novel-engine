@@ -385,6 +385,13 @@ export const LLAMA_SERVER_PROVIDER_ID: ProviderId = 'llama-server';
 export const CODEX_CLI_PROVIDER_ID: ProviderId = 'codex-cli';
 
 /**
+ * Codex CLI provider switch. Off until its sandbox and the user-level Codex
+ * configuration it loads have been reviewed the way the Claude CLI's were.
+ * While off, the provider isn't registered and detection reports "not found".
+ */
+export const CODEX_CLI_ENABLED = false;
+
+/**
  * Claude CLI alias for the current Fable model.
  * Not included in BUILT_IN_PROVIDER_CONFIGS — added to the Claude CLI model
  * list only after the user runs the Fable access check in Settings and it

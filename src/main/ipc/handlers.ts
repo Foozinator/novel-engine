@@ -3,6 +3,7 @@ import * as fsPromises from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import archiver from 'archiver';
+import { CODEX_CLI_ENABLED } from '@domain/constants';
 import type {
   IAuditService,
   IChatService,
@@ -162,7 +163,8 @@ export function registerIpcHandlers(
 
   handle('settings:detectClaudeCli', () => services.settings.detectClaudeCli());
 
-  handle('settings:detectCodexCli', () => services.settings.detectCodexCli());
+  // The Codex provider is off in this build (CODEX_CLI_ENABLED), so report it as not found.
+  handle('settings:detectCodexCli', async () => (CODEX_CLI_ENABLED ? services.settings.detectCodexCli() : false));
 
   // === Claude CLI updates ===
 

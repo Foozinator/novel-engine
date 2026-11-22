@@ -558,6 +558,27 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
 
 
+
+## [2026-11-22] — Codex CLI provider turned off
+
+### Summary
+
+The Codex CLI provider is switched off until its sandbox and the user-level Codex configuration it loads get the same review as the Claude CLI. The code stays in place and is turned back on with one constant.
+
+### Changed
+- `src/domain/constants.ts` — New `CODEX_CLI_ENABLED` (false).
+- `src/main/composition.ts` — Registers the Codex provider only when `CODEX_CLI_ENABLED` is true; otherwise sets `hasCodexCli` to false.
+- `src/main/ipc/handlers.ts` — `settings:detectCodexCli` returns false without running `codex` while the provider is off.
+- `src/main/ipc/handlers.test.ts` — Test for that.
+
+### Architecture Impact
+- `CodexCliClient` is no longer constructed at startup.
+
+### Migration Notes
+- Saved settings or agents that use a Codex model fall back to the default provider, with the existing "Selected model is unavailable" warning. The Codex entry leaves the saved provider list the next time provider settings are saved.
+
+---
+
 ## [2026-11-22] — Self-contained agent runs, book file tools
 
 ### Summary

@@ -798,6 +798,7 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `OLLAMA_CLI_PROVIDER_ID` | `'ollama-cli'` | Built-in Ollama provider ID |
 | `LLAMA_SERVER_PROVIDER_ID` | `'llama-server'` | Built-in llama-server provider ID |
 | `CODEX_CLI_PROVIDER_ID` | `'codex-cli'` | Built-in Codex CLI provider ID |
+| `CODEX_CLI_ENABLED` | `false` | Codex provider switch. While off, the composition root doesn't register it and `settings:detectCodexCli` returns `false` |
 | `CLAUDE_CLI_ALIAS_MODELS` | `ModelInfo[]` (3 elements) | Claude CLI aliases `opus`, `sonnet`, `haiku`. The CLI resolves each to the current recommended model. `best` is deliberately excluded (it resolves to Fable). |
 | `BUILT_IN_PROVIDER_CONFIGS` | `ProviderConfig[]` (4 elements) | Built-in Claude, Ollama, llama-server, and Codex configs. Claude ships `CLAUDE_CLI_ALIAS_MODELS` with `defaultModel: 'opus'`. Codex includes fallback `gpt-5.3-codex`. |
 | `FABLE_MODEL_ID` | `'fable'` | CLI alias. Added to the Claude model list only after the on-demand Settings check succeeds. Never a default; never probed at launch. |
