@@ -21,9 +21,9 @@ describe('toClaudeCliRulePath', () => {
 describe('buildClaudeCliAllowedTools', () => {
   const scopes = ['/data/books/**', '/data/author-profile.md'];
 
-  it('scopes Read, Write and Edit to each path and never grants them bare', () => {
+  it('scopes the file tools to each path and never grants them bare', () => {
     const tools = buildClaudeCliAllowedTools({ scopes, webFetch: true }).split(',');
-    for (const tool of ['Read', 'Write', 'Edit']) {
+    for (const tool of ['Read', 'Write', 'Edit', 'Grep', 'Glob']) {
       expect(tools).toContain(`${tool}(//data/books/**)`);
       expect(tools).toContain(`${tool}(//data/author-profile.md)`);
       expect(tools).not.toContain(tool);
@@ -49,7 +49,7 @@ describe('isSafePathSegment', () => {
     expect(isSafePathSegment(value)).toBe(true);
   });
 
-  it.each(['', '.', '..', '../x', 'a/b', 'a\\b', '/etc', 'C:x', 'a\0b', undefined, 42])('rejects %j', (value) => {
+  it.each(['', '.', '..', '...', '. .', ' ', '.. ', '../x', 'a/b', 'a\\b', '/etc', 'C:x', 'a\0b', undefined, 42])('rejects %j', (value) => {
     expect(isSafePathSegment(value)).toBe(false);
   });
 });

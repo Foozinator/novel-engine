@@ -90,6 +90,9 @@ describe('build', () => {
     const [docx, epub] = pandocCalls.slice(1); // first call is --version
     expect(docx.cmd).toBe('/fake/pandoc');
     expect(docx.args).toContain('--to=docx');
+    expect(docx.args).toContain('--sandbox');
+    expect(epub.args).toContain('--sandbox');
+    expect(epub.args.some((a) => a.startsWith('--metadata-file='))).toBe(true);
     expect(docx.args).toContain('--metadata=title:My Novel');
     expect(docx.args).toContain('--metadata=identifier:urn:uuid:id-book');
     expect(epub.args).toContain('--metadata=identifier:urn:uuid:id-book');
@@ -104,6 +107,7 @@ describe('build', () => {
 
     const epub = pandocCalls.find((c) => c.args.includes('--to=epub3'));
     expect(epub?.args).toContain('--epub-cover-image=/abs/book/cover.png');
+    expect(epub?.args).toContain('--reference-doc=/abs/book/cover.png'); // lets the sandbox read it
   });
 
   it('fails fast when pandoc is missing', async () => {

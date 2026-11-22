@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-01 (#42, #43, #51)
+> Last updated: 2026-12-06
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -100,6 +100,9 @@ src/
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
 │   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
+│   ├── build/
+│   │   ├── pandocRun.ts                     # Pandoc sandbox flag, environment, export identifier and date
+│   │   └── zipEntries.ts                    # Edit one text entry in a DOCX/EPUB
 │   ├── UsageService.ts                      # Token tracking, cost estimation
 │   ├── RevisionQueueService.ts              # Parses Forge output, executes revision sessions
 │   ├── revisionGate.ts                      # Revision-queue completion marker check + gate classification

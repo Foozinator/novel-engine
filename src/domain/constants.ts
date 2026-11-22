@@ -244,23 +244,32 @@ export function toClaudeCliRulePath(absPath: string): string {
 /**
  * Value of the CLI's `--allowedTools` flag.
  *
- * Read/Write/Edit are limited to `scopes`: absolute paths, where a trailing
- * `/**` covers a directory tree. WebFetch is included only when enabled in
- * settings (`allowWebFetch`).
+ * Read, Write, Edit, Grep and Glob are limited to `scopes`: absolute paths,
+ * where a trailing `/**` covers a directory tree. WebFetch is included only
+ * when enabled in settings (`allowWebFetch`).
  */
 export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean }): string {
   const fileRules = options.scopes.flatMap((scope) => {
     const rulePath = toClaudeCliRulePath(scope);
-    return [`Read(${rulePath})`, `Write(${rulePath})`, `Edit(${rulePath})`];
+    return ['Read', 'Write', 'Edit', 'Grep', 'Glob'].map((tool) => `${tool}(${rulePath})`);
   });
   return [
     ...fileRules,
-    'LS', 'Glob', 'Grep', 'WebSearch',
+    'LS', 'WebSearch',
     ...(options.webFetch ? ['WebFetch'] : []),
     'Task', 'TodoWrite',
     ...CLAUDE_CLI_ALLOWED_BASH_COMMANDS.map((cmd) => `Bash(${cmd}:*)`),
   ].join(',');
 }
+
+/**
+ * Environment overrides for agent runs of the Claude CLI. `@path` in a prompt
+ * stays plain text, and agents open files with Read (see FILE_REFERENCE_NOTE
+ * in ClaudeCodeClient).
+ */
+export const CLAUDE_CLI_AGENT_ENV = {
+  CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
+} as const;
 
 /**
  * Folder name the Claude CLI reads project settings and hooks from. NE runs
@@ -270,15 +279,15 @@ export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch
 export const CLAUDE_PROJECT_CONFIG_DIR = '.claude';
 
 /**
- * True when `slug` is a single folder name: non-empty, not `.` or `..`, and
+ * True when `slug` is a single folder name: non-empty, not only dots and
+ * spaces (Windows drops those, so the name would mean the parent folder), and
  * free of path separators, drive colons and NUL. Book folders copied in by
  * hand may hold spaces or capitals, so this checks structure, not style.
  */
 export function isSafePathSegment(slug: unknown): slug is string {
   return typeof slug === 'string'
     && slug.length > 0
-    && slug !== '.'
-    && slug !== '..'
+    && !/^[. ]+$/.test(slug)
     && !/[/\\:\0]/.test(slug);
 }
 

@@ -8,7 +8,7 @@ import { nanoid } from 'nanoid';
 
 import type { IClaudeClient, IModelProvider, IDatabaseService } from '@domain/interfaces';
 import type { AppSettings, MessageRole, QuotaSnapshot, StreamEvent, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
-import { CHARS_PER_TOKEN, CLAUDE_CLI_ALLOWED_BASH_COMMANDS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
+import { CHARS_PER_TOKEN, CLAUDE_CLI_AGENT_ENV, CLAUDE_CLI_ALLOWED_BASH_COMMANDS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
 import { StreamSessionTracker } from './StreamSessionTracker';
 import { parseRateLimitEvent } from './quota';
 
@@ -29,6 +29,14 @@ const BASH_LIMITS_NOTE = `## Bash Limits
 
 Bash runs only these commands: ${CLAUDE_CLI_ALLOWED_BASH_COMMANDS.join(', ')}. Anything else is denied, including python, awk, sed, jq, shell variables ($VAR, \${...}) and redirecting output into files. Use Read and Grep to inspect files, Edit and Write to change them, and \`wc -w\` to count words.`;
 
+/**
+ * Appended to every system prompt. Forge writes `@chapters/…` references into
+ * revision prompts, and the CLI is told not to expand them (CLAUDE_CLI_AGENT_ENV).
+ */
+const FILE_REFERENCE_NOTE = `## File References
+
+A path written as \`@path\` in a message (for example \`@chapters/01-arrival/draft.md\`) names a file relative to the book folder. Its content is not attached: Read the file before you work on it.`;
+
 /** Appended when WebFetch is turned off in settings, so agents don't spend turns on it. */
 const WEB_FETCH_OFF_NOTE = 'WebFetch is turned off in Settings. Use WebSearch for research; you cannot open web pages.';
 
@@ -45,6 +53,12 @@ export type ClaudeCodeClientOptions = {
 
 /** Shape of a CLI session ID (a UUID). Checked before passing one to --resume. */
 const CLI_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when `target` is `root` or inside it. Compares paths; links aren't resolved. */
+function isWithinDir(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
 
 export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
   readonly providerId: ProviderId = CLAUDE_CLI_PROVIDER_ID;
@@ -239,6 +253,14 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       return;
     }
 
+    // Agents always run in the books folder or below. Relative paths, and the
+    // CLI's idea of the project, follow the working directory.
+    const cwd = workingDir || (bookSlug ? path.join(this.booksDir, bookSlug) : this.booksDir);
+    if (!isWithinDir(this.booksDir, cwd)) {
+      params.onEvent({ type: 'error', message: `Working directory is outside the books folder: ${cwd}` });
+      return;
+    }
+
     // WebFetch is a user setting (on by default). Read it per spawn so a
     // change in Settings applies to the next agent call.
     let webFetch = true;
@@ -262,7 +284,8 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
     try {
       systemPromptDir = await mkdtemp(path.join(os.tmpdir(), 'novel-engine-sysprompt-'));
       systemPromptFile = path.join(systemPromptDir, 'system-prompt.md');
-      const notes = webFetch ? BASH_LIMITS_NOTE : `${BASH_LIMITS_NOTE}\n\n${WEB_FETCH_OFF_NOTE}`;
+      const baseNotes = `${BASH_LIMITS_NOTE}\n\n${FILE_REFERENCE_NOTE}`;
+      const notes = webFetch ? baseNotes : `${baseNotes}\n\n${WEB_FETCH_OFF_NOTE}`;
       await writeFile(systemPromptFile, `${systemPrompt}\n\n${notes}`, { encoding: 'utf-8', mode: 0o600 });
     } catch (err) {
       const message = `Failed to write system prompt temp file: ${err instanceof Error ? err.message : String(err)}`;
@@ -316,19 +339,12 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       args.push('--resume', params.resumeCliSessionId);
     }
 
-    // Set working directory: explicit workingDir takes priority, then bookSlug-derived path
-    const cwd = workingDir
-      ? workingDir
-      : bookSlug
-        ? path.join(this.booksDir, bookSlug)
-        : undefined;
-
-    console.log(`[ClaudeCodeClient] Spawning CLI: model=${model}, cwd=${cwd ?? '(none)'}, conversationId=${conversationId}, args=${args.length} items, systemPromptBytes=${promptBytes}`);
+    console.log(`[ClaudeCodeClient] Spawning CLI: model=${model}, cwd=${cwd}, conversationId=${conversationId}, args=${args.length} items, systemPromptBytes=${promptBytes}`);
 
     return new Promise<void>((resolve, reject) => {
       const child = spawn('claude', args, {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env },
+        env: { ...process.env, ...CLAUDE_CLI_AGENT_ENV },
         cwd,
       });
 

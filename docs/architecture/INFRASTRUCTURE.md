@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-06
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -113,9 +113,9 @@ Key behavior:
 - `updateBookMeta` writes the `BookMeta` fields (`title`, `author`, `status`, `created`, `coverImage`) over the parsed `about.json`, atomically (temp file + rename). Other keys (genre, subgenre, audience, comp titles, `id`) keep their values and position. Unknown keys, `slug` and `id` in the `partial` are ignored. A title change never renames the folder
 - `restorePitch(pitchSlug, title?)` and `promotePitchToBook(conversationId, title?)` take an optional replacement title for when the pitch's own title is taken
 - `ensureBookIds(hasHistory)` gives every live and archived book an `id`. Duplicate ids (hand-copied folders): the folder `hasHistory` reports keeps it, else the older `created`, else the first name; the rest get new ids. `ensureBookId(slug)` does one book (BuildService calls it). Writes are atomic
-- `saveCoverImage` copies image into book directory, updates `about.json` through `updateBookMeta`
+- `saveCoverImage` copies image into book directory, updates `about.json` through `updateBookMeta`. It removes the previous cover only if that is an image inside the book, and replaces a link at the destination instead of writing through it
 - `archiveBook`/`unarchiveBook` moves books to/from `_archived/` subdirectory; `unarchiveBook` removes the book's `.claude/` folder
-- Every book-relative path goes through `resolveBookPath()` (read/write/delete/rename/exists/list, covers, word counts, manifest). Pitch slugs and draft IDs go through `safeSegment()`. A `coverImage` outside the book reads as no cover
+- Every book-relative path goes through `resolveBookPath()` (read/write/delete/rename/exists/list, covers, word counts, manifest). Pitch slugs and draft IDs go through `safeSegment()`. A `coverImage` outside the book, links resolved, reads as no cover
 - `writeFile` refuses to overwrite a binary file (#83). Paths that pass `isTextFilePath()` skip the check. For any other path it reads the first 8192 bytes of the existing file; a NUL or invalid UTF-8 throws `Not a text file: … was left unchanged`. Missing files are created as before
 - `listDirectory` file entries carry `size` (bytes) from the `stat` the tree walk already makes
 - `listDirectory` entry paths use `/` on every platform (`buildFileTree` passes them through `toPortablePath()`), so they match the `chapters/<slug>/draft.md` keys in version history
@@ -143,10 +143,11 @@ Key behavior:
 - Maps CLI events to `StreamEvent` union variants
 - Resolved model: the `system`/`init` event's `model` (e.g. `opus` → `claude-opus-5-5`) is stored on the `StreamSessionTracker`, emitted once as `modelResolved`, and attached to `done` as `model`
 - CLI session: the `system`/`init` event's `session_id` (a UUID) is emitted as `cliSession`. With `resumeCliSessionId` set, the client adds `--resume <id>` and sends only the new user message on stdin; the CLI reloads the session's transcript, tool results included. IDs that aren't UUIDs are refused with an `error` event before spawning
-- Bash limits: a `## Bash Limits` note listing `CLAUDE_CLI_ALLOWED_BASH_COMMANDS` is appended to every system prompt file, since `--system-prompt-file` replaces Claude Code's own prompt and print mode can't approve other commands. With WebFetch off, a line saying so follows it
-- Constructor: `(booksDir, db, options?)`. `options.extraToolScopes` adds Read/Write/Edit scopes (the composition root passes `{userData}/series/**` and `{userData}/author-profile.md`); `options.loadSettings` is read at each spawn for `allowWebFetch`
+- Bash limits: a `## Bash Limits` note listing `CLAUDE_CLI_ALLOWED_BASH_COMMANDS` is appended to every system prompt file, since `--system-prompt-file` replaces Claude Code's own prompt and print mode can't approve other commands. A `## File References` note follows: `@path` names a file to Read (Forge writes these into revision prompts). With WebFetch off, a line saying so comes last
+- Constructor: `(booksDir, db, options?)`. `options.extraToolScopes` adds Read/Write/Edit/Grep/Glob scopes (the composition root passes `{userData}/series/**` and `{userData}/author-profile.md`); `options.loadSettings` is read at each spawn for `allowWebFetch`
 - The system prompt file lives in a fresh `mkdtemp` directory (`novel-engine-sysprompt-*`, 0700; file 0600), removed when the CLI exits
 - A `bookSlug` that isn't one folder name is refused with an `error` event before spawning (unless an explicit `workingDir` is given)
+- Working directory: `workingDir`, else the book, else `booksDir`. One outside `booksDir` is refused with an `error` event before spawning
 - `abortStream` sends SIGTERM, then SIGKILL after 2s grace period
 - `isAvailable()` caches result of `claude --version` check
 - Persists stream events to SQLite in batches (100ms flush interval, max 20, critical events flush immediately) for reduced I/O pressure
@@ -260,7 +261,7 @@ Key behavior:
 
 | File | Purpose |
 |------|---------|
-| `SeriesService.ts` | Implements `ISeriesService`. File-based storage in `{userData}/series/{slug}/`. Manages `series.json` manifests and `series-bible.md` files. In-memory reverse-lookup cache (`bookSlug → seriesSlug`) rebuilt on mutation or explicit invalidation. |
+| `SeriesService.ts` | Implements `ISeriesService`. File-based storage in `{userData}/series/{slug}/`. Manages `series.json` manifests and `series-bible.md` files. In-memory reverse-lookup cache (`bookSlug → seriesSlug`) rebuilt on mutation or explicit invalidation. A slug must be one folder name; the folder name overrides `slug` in `series.json`. |
 | `index.ts` | Barrel export |
 
 Key behavior:
@@ -398,8 +399,9 @@ claude --output-format stream-json \
        -p <userMessage>
 ```
 
-- Working directory set to book path (enables tool file operations)
-- `--allowedTools` from `buildClaudeCliAllowedTools()` (`src/domain/constants.ts`): `Read(…)`, `Write(…)`, `Edit(…)` for `//<booksDir>/**` and each extra scope; `LS,Glob,Grep,WebSearch,Task,TodoWrite`; `WebFetch` when `allowWebFetch` is on; `Bash(<cmd>:*)` for each of `mkdir cat mv cp ls find grep wc head tail rm rmdir`. Rule paths use the CLI's absolute form (`//…`)
+- Working directory: the book, or `booksDir` when there is none (never outside `booksDir`)
+- Environment: the app's, plus `CLAUDE_CLI_AGENT_ENV`
+- `--allowedTools` from `buildClaudeCliAllowedTools()` (`src/domain/constants.ts`): `Read(…)`, `Write(…)`, `Edit(…)`, `Grep(…)`, `Glob(…)` for `//<booksDir>/**` and each extra scope; `LS,WebSearch,Task,TodoWrite`; `WebFetch` when `allowWebFetch` is on; `Bash(<cmd>:*)` for each of `mkdir cat mv cp ls find grep wc head tail rm rmdir`. Rule paths use the CLI's absolute form (`//…`)
 - `--setting-sources user`: the CLI ignores project settings in the book folder (including hooks)
 - `--resume <cliSessionId>` when `AutoTurnResumer` continues a max-turns session
 - Process spawned via `child_process.spawn`

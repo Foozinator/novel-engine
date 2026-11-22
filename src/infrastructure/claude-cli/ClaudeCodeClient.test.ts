@@ -348,13 +348,29 @@ describe('sendMessage — spawn contract', () => {
     await promise;
   });
 
+  it('defaults the working directory to the books folder and keeps @ as plain text', async () => {
+    const promise = send({ bookSlug: undefined });
+    const child = await fake.waitForChild();
+    const { options } = fake.lastCall();
+    expect(options.cwd).toBe(BOOKS_DIR);
+    expect((options.env as NodeJS.ProcessEnv).CLAUDE_CODE_DISABLE_FILE_MENTIONS).toBe('1');
+    child.exit(0);
+    await promise;
+  });
+
+  it.each(['/fake', '/fake/books/../elsewhere', '/fake/books-2'])('refuses the working directory %s', async (workingDir) => {
+    await send({ workingDir });
+    expect(fake.spawnMock).not.toHaveBeenCalled();
+    expect(events).toEqual([{ type: 'error', message: `Working directory is outside the books folder: ${workingDir}` }]);
+  });
+
   it('adds --effort high when a thinking budget is set and prefers workingDir over bookSlug', async () => {
-    const promise = send({ thinkingBudget: 8000, workingDir: '/explicit/dir' });
+    const promise = send({ thinkingBudget: 8000, workingDir: path.join(BOOKS_DIR, 'explicit') });
     await fake.waitForChild();
 
     const { args, options } = fake.lastCall();
     expect(args.join(' ')).toContain('--effort high');
-    expect(options.cwd).toBe('/explicit/dir');
+    expect(options.cwd).toBe(path.join(BOOKS_DIR, 'explicit'));
 
     fake.lastChild().exit(0);
     await promise;

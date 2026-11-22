@@ -557,6 +557,37 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - Scratch files from a run interrupted before this change have no run record, so the next run of that agent discards them and starts over.
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
 
+## [2026-11-22] — Groundwork for v1.0: tool scopes, working directories, sandboxed export
+
+### Summary
+
+Consistency work ahead of the headless build. Agents always run in the books folder with the same scopes for every file tool, series and cover paths are validated like book paths, and Pandoc runs sandboxed. Revision-queue sessions now run in their book's folder, so relative chapter paths resolve.
+
+### Added
+- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment, EPUB identifier and export date.
+- `src/application/build/zipEntries.ts` — Edits one text entry in a DOCX or EPUB.
+- `src/application/build/zipEntries.test.ts` — Tests for both helpers.
+- `src/application/BuildService.pandoc.test.ts` — Export tests against the bundled Pandoc; skipped where it isn't downloaded.
+
+### Changed
+- `src/domain/constants.ts` — `buildClaudeCliAllowedTools()` scopes `Grep` and `Glob` like `Read`. New `CLAUDE_CLI_AGENT_ENV`. `isSafePathSegment()` also rejects names made only of dots and spaces.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Working directory defaults to the books folder and must be inside it. `@path` in prompts stays plain text; a system-prompt note tells agents to Read those files.
+- `src/application/HelperService.ts` — With no active book, works in the books folder.
+- `src/infrastructure/series/SeriesService.ts` — Validates slugs. The folder name is the series slug.
+- `src/infrastructure/filesystem/FileSystemService.ts` — Cover replace and lookup stay inside the book, links resolved.
+- `src/application/BuildService.ts`, `src/application/ManuscriptImportService.ts` — Pandoc runs with `--sandbox` and a minimal environment.
+
+### Fixed
+- `src/application/RevisionQueueService.ts` — Session calls pass `bookSlug`, so the CLI starts in the book instead of the app's working directory.
+
+### Architecture Impact
+- New application helpers under `src/application/build/`. No wiring, IPC or schema changes.
+
+### Migration Notes
+- Exports no longer fetch images from URLs or absolute paths in the manuscript; Pandoc logs a warning and leaves them out. A manuscript `css:` path now fails that format with Pandoc's error.
+- A pasted `@chapters/…` reference is no longer inlined by the Claude CLI; the agent reads the file.
+- The Claude CLI setting was verified on 2.1.318 and 2.1.330.
+
 ---
 
 ## [2026-11-22] — Entry-page check compares file paths; DOMPurify 3.4.18
