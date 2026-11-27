@@ -1496,3 +1496,46 @@ export type PromptSyncResult = {
 
 /** `agents:promptSync` payload: the sync result plus where the prompts live. */
 export type PromptSyncStatus = PromptSyncResult & { agentsDir: string };
+
+// === Chapter job (#73) ===
+
+/** `idle` = no job has run for the book since the server started. */
+export type ChapterJobState = 'idle' | 'running' | 'done' | 'failed' | 'stopped';
+
+export type ChapterJobStep = 'drafting' | 'auditing' | 'fixing' | 'motif-audit';
+
+/** How a finished job ended: a chapter was drafted, or Verity says every outlined chapter has one. */
+export type ChapterJobOutcome = 'drafted' | 'book-complete';
+
+/**
+ * One "Draft next chapter" job for a book: draft, audit, fix when the audit
+ * is moderate or heavy, and a motif audit every third chapter. It runs on the
+ * server, so it finishes if the page closes. The last status for each book is
+ * kept in memory until the next job for that book starts.
+ */
+export type ChapterJobStatus = {
+  bookSlug: string;
+  state: ChapterJobState;
+  /** What the job is doing now. Null unless running. */
+  step: ChapterJobStep | null;
+  /** Human-readable label for `step`. Null unless running. */
+  stageLabel: string | null;
+  /** Verity's first-draft conversation for the book, once found or created. */
+  conversationId: string | null;
+  /** The chapter that was drafted. Null until it exists. */
+  chapterSlug: string | null;
+  /** Set when `state` is `done`. */
+  outcome: ChapterJobOutcome | null;
+  /** The audit's severity, once the audit ran. */
+  auditSeverity: AuditSeverity | null;
+  /** True once the fix pass ran. */
+  fixed: boolean;
+  /** True once the periodic motif audit ran. */
+  motifAuditRan: boolean;
+  /** Steps that were skipped or failed without stopping the job. */
+  warnings: string[];
+  /** Why the job failed. Null unless `state` is `failed`. */
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+};

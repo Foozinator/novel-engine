@@ -46,10 +46,12 @@ import { QuotaService } from '@app/QuotaService';
 import { QueryService } from '@app/QueryService';
 import { AutoTurnResumer } from '@app/AutoTurnResumer';
 import { syncBooks } from '@app/syncBooks';
+import { ChapterDraftJobService } from '@app/ChapterDraftJobService';
 
 import type { EventSink, HostAdapter } from './host';
 import type { IpcServices } from './ipc/handlers';
 import { NotificationManager } from './notifications';
+import { createChapterSteps } from './chapterSteps';
 import { bootstrap, needsBootstrap, ensureAgents, ensureUserGuide, AUTHOR_PROFILE_TEMPLATE } from './bootstrap';
 import { makeRunLogReporter } from './runLogReport';
 import { fetchCodexModels, fetchLlamaServerModels, fetchOllamaModels, normalizeCodexModels } from './modelDiscovery';
@@ -321,6 +323,15 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   claudeClient.setQuotaListener((snapshot) => quota.record(snapshot));
   const queryService = new QueryService(fs, chat);
   const notifications = new NotificationManager(settings, host);
+  // "Draft next chapter" job (#73): one chapter per job, run on this side so it
+  // finishes when a page closes. Its agent calls share `chapterSteps.ts` with the
+  // IPC handlers; its status changes are pushed to every client.
+  const chapterJob = new ChapterDraftJobService(
+    chat,
+    fs,
+    createChapterSteps({ chat, audit, fs, settings, notifications, statistics, version }, events),
+  );
+  chapterJob.onChange((status) => events.broadcast('chapterJob:event', status));
 
   // 4b. Recover orphaned stream sessions and prune old event data
   try {
@@ -393,7 +404,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
       settings, agents, db, fs, chat, audit, pipeline, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
-      query: queryService, claudeCliUpdate, fableAccess, quota,
+      query: queryService, claudeCliUpdate, fableAccess, quota, chapterJob,
     },
     booksDir,
     promptSync,

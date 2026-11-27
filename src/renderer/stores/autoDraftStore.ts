@@ -5,27 +5,10 @@ import { useBookStore } from './bookStore';
 import { useChatStore } from './chatStore';
 import { useFileChangeStore } from './fileChangeStore';
 import { newId } from '../utils/uuid';
-
-/**
- * The prompt sent to Verity on every auto-draft iteration.
- *
- * Verity reads the scene outline, finds the next unwritten chapter, writes the
- * full prose, updates the story bible, and signals DRAFT_COMPLETE when done.
- */
-const AUTO_DRAFT_PROMPT = `Write the next chapter of this novel according to the scene outline.
-
-Instructions:
-1. Read source/scene-outline.md to identify all planned chapters in order.
-2. Check the chapters/ directory to see which chapters already have a draft.md.
-3. Find the next chapter that is missing a draft.md and write the complete prose for it as chapters/[NN-slug]/draft.md. Use the correct zero-padded chapter number and a descriptive slug.
-4. After writing the chapter, update source/story-bible.md to record any new characters, locations, or significant plot developments introduced.
-5. If all chapters in the scene outline already have draft files, respond with only the text: DRAFT_COMPLETE`;
+import { AUTO_DRAFT_PROMPT, MAX_AUDIT_FIX_RETRIES, MOTIF_AUDIT_CADENCE } from '@domain/constants';
 
 /** Safety valve: stop automatically after this many iterations regardless. */
 const MAX_ITERATIONS = 150;
-
-/** Motif/phrase audit cadence — run a full ledger audit every N chapters. */
-const MOTIF_AUDIT_CADENCE = 3;
 
 /**
  * Determine whether the fix pass should run based on audit severity.
@@ -58,13 +41,6 @@ const MAX_AUTO_DRAFT_DURATION_MS = 4 * 60 * 60 * 1000;
  *  "Verity did prep work but no actual chapter" loops that could otherwise
  *  run until MAX_ITERATIONS. */
 const MAX_NO_PROGRESS_RETRIES = 3;
-
-/** Max retry attempts for the audit/fix pass on transient failures
- *  (timeouts, aborts, network blips). The audit is critical — we retry
- *  instead of skipping — but we cap it so a persistently failing model
- *  doesn't stall the loop forever. After exhausting retries the chapter
- *  is recorded in skippedAudits and the loop continues. */
-const MAX_AUDIT_FIX_RETRIES = 3;
 
 // ── Per-Session State ────────────────────────────────────────────────────────
 

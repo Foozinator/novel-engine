@@ -184,6 +184,16 @@ Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. 
 | `verity:fixChapterWithAudit` | invoke | `chatService.fixChapter(params)` with parsed audit result | `void` |
 | `verity:runMotifAudit` | invoke | `chatService.runMotifAudit(params)` | `void` |
 
+### chapterJob:* (#73)
+
+| Channel | Direction | Handler | Returns |
+|---------|-----------|---------|---------|
+| `chapterJob:start` | invoke | `chapterJob.start(bookSlug)`. Rejects when a job is running or an agent is working on the book | `ChapterJobStatus` (running) |
+| `chapterJob:status` | invoke | `chapterJob.getStatus(bookSlug)` | `ChapterJobStatus` |
+| `chapterJob:stop` | invoke | `chapterJob.stop(bookSlug)` | `void` |
+
+`chat:send` and the `verity:*` channels run through `createChapterSteps()` (`src/main/chapterSteps.ts`), the same code the job uses for its agent calls.
+
 ### hot-take:*
 
 | Channel | Direction | Handler | Returns |
@@ -326,6 +336,7 @@ Events from main → renderer (not request/response).
 | `window:unmaximized` | (none) | Main window unmaximize event |
 | `import:generationProgress` | `SourceGenerationEvent` | SourceGenerationService during multi-agent source generation |
 | `motifLedger:normalizing` | `status: 'started' \| 'done' \| 'error', error?: string` | MotifLedgerService during CLI schema normalization |
+| `chapterJob:event` | `ChapterJobStatus` | ChapterDraftJobService on every status change (via `composeApp`), to every client |
 | `query:onStream` | `StreamEvent` | QueryService during Quill streaming (letter generation, target research, field fill) — sent to all windows. Also broadcast on `chat:streamEvent` with `source: 'query'` for CLI Activity panel visibility. |
 
 ---
@@ -482,6 +493,13 @@ window.novelEngine: {
     auditChapter(bookSlug, chapterSlug, opts?): Promise<AuditResult | null>
     fixChapter(bookSlug, chapterSlug, conversationId, auditResult?, callId?): Promise<void>
     runMotifAudit(bookSlug: string, callId?: string): Promise<void>
+  }
+
+  chapterJob: {
+    start(bookSlug: string): Promise<ChapterJobStatus>
+    status(bookSlug: string): Promise<ChapterJobStatus>
+    stop(bookSlug: string): Promise<void>
+    onEvent(callback: (status: ChapterJobStatus) => void): () => void
   }
 
   hotTake: {

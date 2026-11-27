@@ -248,6 +248,25 @@ Two safety valves (added 2026-07-23):
 
 `AutoDraftSession` type extended with `startedAt: number | null` and `noProgressCount: number` — all inline session literals must include both fields.
 
+### chapterJobStore (#73)
+
+File: `stores/chapterJobStore.ts`
+
+Mirrors the server-side "Draft next chapter" job. It runs no loop: the job lives on the server and finishes if the page closes.
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `statuses` | `Record<string, ChapterJobStatus>` | Last known status per book |
+
+| Action | What It Does |
+|--------|-------------|
+| `load(bookSlug)` | `chapterJob.status()`: a page that opens reads the job's progress or result. A failed read keeps the old value |
+| `start(bookSlug)` | `chapterJob.start()`; rejects with the server's reason when it refuses |
+| `stop(bookSlug)` | `chapterJob.stop()` |
+| `listen()` | Subscribes to `chapterJob:event` once, however often it is called. When a running job ends it refreshes the pipeline, the file list and word count (open book only), and reloads the open chat if it is the job's conversation (the job's stream events carry a call ID the page never made) |
+
+`usePhaseAction` uses it when `getRuntime().chapterJob` is true (browser only): the first-draft phase shows "Draft next chapter" / "Stop drafting" (two clicks, like Stop Auto Draft) and a progress row (stage, then "Chapter drafted", "Draft complete", "Draft failed" or "Draft stopped"). The row's `detail` line shows a failure reason or a skipped audit; `PipelineSpine` renders it. The desktop keeps Auto Draft.
+
 ### streamHandler (utility)
 
 File: `stores/streamHandler.ts`
@@ -461,7 +480,7 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | `changeDataFolder` | `false` | Settings → Data Folder (shows `dataDirEnv` note) |
 | `updateCli` | `false` | Settings update controls, `CliUpdateBanner` |
 | `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
-| `chapterJob` | `false` | Reserved for the server-side "Draft next chapter" job (not built yet) |
+| `chapterJob` | `true` | `usePhaseAction`, `chapterJobStore` ("Draft next chapter"). The desktop runtime has `false` and keeps Auto Draft |
 | `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
 
 ### bridge/web.ts

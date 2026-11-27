@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { PipelinePhase } from '@domain/types';
+import type { ChapterJobStatus, PipelinePhase } from '@domain/types';
 import { usePipelineStore } from '../../stores/pipelineStore';
 import { useViewStore } from '../../stores/viewStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useAutoDraftStore } from '../../stores/autoDraftStore';
+import { useChapterJobStore } from '../../stores/chapterJobStore';
 import { useRevisionQueueStore } from '../../stores/revisionQueueStore';
 import { getRuntime } from '../../runtime';
 import { useDashboardStore } from '../../stores/dashboardStore';
@@ -28,11 +29,30 @@ const PHASE_ACTION_LABELS: Record<string, string> = {
 
 const REVISION_QUEUE_PHASES: ReadonlySet<string> = new Set(['revision', 'mechanical-fixes']);
 
+/** The micro-progress row for a chapter job (#73). Values are short: the row is narrow. */
+function chapterJobMicro(job: ChapterJobStatus): { label: string; value: string; detail?: string } {
+  switch (job.state) {
+    case 'running':
+      return { label: job.stageLabel ?? 'Drafting…', value: job.chapterSlug ?? 'running' };
+    case 'failed':
+      return { label: 'Draft failed', value: 'see below', detail: job.error ?? 'No reason was recorded. Check the CLI activity.' };
+    case 'stopped':
+      return { label: 'Draft stopped', value: job.chapterSlug ?? 'no chapter' };
+    default: {
+      // A skipped audit or fix is worth a line: the chapter is there but unchecked.
+      const detail = job.warnings.length > 0 ? job.warnings.join(' ') : undefined;
+      return job.outcome === 'book-complete'
+        ? { label: 'Draft complete', value: 'no chapters left' }
+        : { label: 'Chapter drafted', value: job.chapterSlug ?? 'done', ...(detail ? { detail } : {}) };
+    }
+  }
+}
+
 export type PhaseActionState = {
   /** The contextual primary action for the phase, or null when phase is null. */
   primary: { label: string; icon?: 'play' | 'check'; onClick: () => void } | null;
   /** Micro-progress row (auto draft / revision tasks / gate hint), if any. */
-  micro: { label: string; value: string } | null;
+  micro: { label: string; value: string; detail?: string } | null;
   error: string | null;
   /** True while a pre-Quill build is running. */
   busy: boolean;
@@ -62,6 +82,11 @@ export function usePhaseAction(
   const { start: autoDraftStart, stop: autoDraftStop, resume: autoDraftResume } = useAutoDraftStore();
   const dashboardData = useDashboardStore((s) => s.data);
 
+  // The server-side "Draft next chapter" job (browser only, #73). The desktop keeps Auto Draft.
+  const chapterJobEnabled = getRuntime().chapterJob;
+  const chapterJob = useChapterJobStore((s) => (activeSlug ? s.statuses[activeSlug] ?? null : null));
+  const { start: chapterJobStart, stop: chapterJobStop, load: chapterJobLoad, listen: chapterJobListen } = useChapterJobStore();
+
   const [hasRevisionPlan, setHasRevisionPlan] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,6 +107,13 @@ export function usePhaseAction(
       setHasRevisionPlan(hasTasks || hasPrompts);
     });
   }, [activeSlug, phaseId, phaseStatus]);
+
+  // A page that opens (or reopens) shows the job's progress or result.
+  useEffect(() => {
+    if (!chapterJobEnabled || !activeSlug) return;
+    chapterJobListen();
+    void chapterJobLoad(activeSlug);
+  }, [chapterJobEnabled, activeSlug, chapterJobListen, chapterJobLoad]);
 
   const showError = (msg: string) => {
     setError(msg);
@@ -163,7 +195,19 @@ export function usePhaseAction(
       return;
     }
     setConfirming(null);
-    autoDraftStop(activeSlug);
+    if (chapterJobEnabled) {
+      chapterJobStop(activeSlug).catch((err: unknown) => {
+        showError(err instanceof Error ? err.message : 'Could not stop the job');
+      });
+    } else {
+      autoDraftStop(activeSlug);
+    }
+  };
+
+  const startChapterJob = () => {
+    chapterJobStart(activeSlug).catch((err: unknown) => {
+      showError(err instanceof Error ? err.message : 'Could not start the job');
+    });
   };
 
   const openRevisionQueue = () => {
@@ -191,7 +235,8 @@ export function usePhaseAction(
   const isFirstDraft = phaseId === 'first-draft';
   const isRevisionQueuePhase =
     phaseId !== null && REVISION_QUEUE_PHASES.has(phaseId) && hasRevisionPlan;
-  const autoDraftRunning = autoDraftSession?.isRunning ?? false;
+  const chapterJobRunning = chapterJobEnabled && chapterJob?.state === 'running';
+  const autoDraftRunning = (autoDraftSession?.isRunning ?? false) || chapterJobRunning;
   const autoDraftPaused = autoDraftSession?.isPaused ?? false;
   const revisionTasks =
     isRevisionQueuePhase && dashboardData?.bookSlug === activeSlug
@@ -199,8 +244,10 @@ export function usePhaseAction(
       : null;
 
   // Micro-progress row content
-  let micro: { label: string; value: string } | null = null;
-  if (isFirstDraft && autoDraftPaused) {
+  let micro: PhaseActionState['micro'] = null;
+  if (isFirstDraft && chapterJobEnabled && chapterJob && chapterJob.state !== 'idle' && (chapterJobRunning || !isPending)) {
+    micro = chapterJobMicro(chapterJob);
+  } else if (isFirstDraft && autoDraftPaused) {
     micro = {
       label: 'Auto Draft paused',
       value: autoDraftSession?.pauseReason?.slice(0, 32) ?? 'CLI error',
@@ -224,6 +271,10 @@ export function usePhaseAction(
   if (phase) {
     if (isPending) {
       primary = { label: 'Confirm & advance', icon: 'check', onClick: () => void handleConfirmAdvance() };
+    } else if (isFirstDraft && chapterJobEnabled) {
+      primary = chapterJobRunning
+        ? { label: confirming === 'stop' ? 'Confirm stop?' : 'Stop drafting', onClick: stopAutoDraft }
+        : { label: 'Draft next chapter', icon: 'play', onClick: startChapterJob };
     } else if (isFirstDraft && getRuntime().autoDraft) {
       if (autoDraftRunning) {
         primary = {

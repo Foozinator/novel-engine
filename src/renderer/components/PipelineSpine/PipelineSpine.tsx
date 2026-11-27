@@ -87,6 +87,11 @@ function CurrentPhaseCard({
           <b className="shrink-0 font-semibold text-ne-brass-hi">{action.micro.value}</b>
         </div>
       )}
+      {action.micro?.detail && (
+        <div className="mb-2 text-[10px] leading-snug text-ne-ink-dim" data-testid="micro-detail">
+          {action.micro.detail}
+        </div>
+      )}
       {action.primary && (
         <button className={PRIMARY_BTN_CLASS} onClick={action.primary.onClick} disabled={action.busy}>
           {action.primary.icon && <Icon name={action.primary.icon} size={11} strokeWidth={2.4} />}

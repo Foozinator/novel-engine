@@ -66,6 +66,7 @@ import type {
   ManuscriptAssembly,
   BookDashboardData,
   BookStatistics,
+  ChapterJobStatus,
   ClaudeCliUpdateReminder,
   ClaudeCliUpdateResult,
   FableProbeResult,
@@ -359,6 +360,16 @@ export function createNovelEngineApi(t: BridgeTransport) {
         : t.invoke('verity:fixChapter', bookSlug, chapterSlug, conversationId, callId),
     runMotifAudit: (bookSlug: string, callId?: string): Promise<void> =>
       t.invoke('verity:runMotifAudit', bookSlug, callId),
+  },
+
+  // Chapter job: "Draft next chapter" run on the server (#73)
+  chapterJob: {
+    start: (bookSlug: string): Promise<ChapterJobStatus> => t.invoke('chapterJob:start', bookSlug),
+    status: (bookSlug: string): Promise<ChapterJobStatus> => t.invoke('chapterJob:status', bookSlug),
+    stop: (bookSlug: string): Promise<void> => t.invoke('chapterJob:stop', bookSlug),
+    onEvent: (callback: (status: ChapterJobStatus) => void) => {
+      return t.on('chapterJob:event', (status: ChapterJobStatus) => callback(status));
+    },
   },
 
   // Hot Take

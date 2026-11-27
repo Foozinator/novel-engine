@@ -4,6 +4,46 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-11-27] — Headless server: "Draft next chapter" as a server-side job (#73, part 2)
+
+### Summary
+
+The desktop's Auto Draft loop lives in the page, so it stops when a browser tab closes or a tablet suspends it. For the browser, #73 replaces it with one server-side job per click: draft one chapter with Verity, audit it, fix it when the audit is moderate or heavy, and run the motif audit when the story's chapter count reaches a multiple of three. The job runs in the application layer, so it finishes if the page closes. A page that opens later reads the job's status (progress, or the result with warnings). A second job for a book is refused, as is a start while an agent is already working on the book. The agent calls the job makes share one implementation with the matching IPC channels (`src/main/chapterSteps.ts`), so connected pages see the job's calls like calls made by hand. The desktop Auto Draft loop and its UI are unchanged; it now takes its prompt from `@domain/constants`, which the job also uses. A real run in Chromium (Haiku, throwaway book) found a bug the unit tests could not: the chapter list includes the front-matter folders, which made the first chapter count as the third. The cadence now counts story chapters only. Restarting the server loses a running job (its CLI process dies with it), and the last status per book is kept in memory only.
+
+### Added
+- `src/application/ChapterDraftJobService.ts` — `ChapterDraftJobService`: one job per book, state `idle | running | done | failed | stopped`, status pushed on every step, retries a transient audit/fix failure up to `MAX_AUDIT_FIX_RETRIES`, records skipped audits and failed motif audits as warnings, quotes the start of Verity's reply when she writes no chapter. Exports `bodyChapterCount()` and `shouldFixSeverity()`.
+- `src/main/chapterSteps.ts` — `createChapterSteps()`: the draft, audit, fix and motif-audit calls with their stream-event broadcasting, notifications, file snapshots and word-count records. Used by `handlers.ts` and `composeApp`.
+- `src/renderer/stores/chapterJobStore.ts` — `useChapterJobStore`: mirrors the server job (`load`, `start`, `stop`, `listen`); refreshes the pipeline, files, word count and the open chat when a job ends.
+- Tests: `ChapterDraftJobService.test.ts`, `chapterSteps.test.ts`, `chapterJobStore.test.ts`, `usePhaseAction.test.tsx`; more cases in `handlers.test.ts`.
+
+### Changed
+- `src/domain/types.ts` — Added `ChapterJobState`, `ChapterJobStep`, `ChapterJobOutcome`, `ChapterJobStatus`.
+- `src/domain/interfaces.ts` — Added `IChapterJobService` and `IChapterJobSteps`.
+- `src/domain/channels.ts` — Added push channel `chapterJob:event`.
+- `src/domain/constants.ts` — Added `AUTO_DRAFT_PROMPT` (moved from the renderer store) and `MAX_AUDIT_FIX_RETRIES`.
+- `src/bridge/api.ts` — New `chapterJob` namespace: `start`, `status`, `stop`, `onEvent`.
+- `src/main/ipc/handlers.ts` — `chat:send` and the `verity:*` channels delegate to `createChapterSteps()` with the same behaviour; added `chapterJob:start|status|stop`; `IpcServices` gains `chapterJob`.
+- `src/main/composition.ts` — Builds `ChapterDraftJobService` and broadcasts its changes on `chapterJob:event`.
+- `src/server/http.ts` — The browser runtime sets `chapterJob: true`.
+- `src/server/rpc.ts` — A failed call logs one line (the message) instead of a stack; `SPUR_DEBUG` adds the stack.
+- `src/renderer/stores/autoDraftStore.ts` — Takes `AUTO_DRAFT_PROMPT`, `MOTIF_AUDIT_CADENCE` and `MAX_AUDIT_FIX_RETRIES` from `@domain/constants`. No behaviour change.
+- `src/renderer/components/PipelineSpine/usePhaseAction.ts` — In the browser the first-draft phase shows "Draft next chapter" / "Stop drafting" (two clicks to stop) and a progress row; `autoDraftRunning` includes a running job; the micro row can carry a `detail` line.
+- `src/renderer/components/PipelineSpine/PipelineSpine.tsx` — Shows the micro row's `detail` (failure reason, or a skipped audit).
+- `src/test/novelEngineMock.ts` — `chapterJob` namespace and `chapterJob:event` channel.
+- `docs/SERVER.md` — Describes the job; notes that opening Spur from a link on another site shows the login page once.
+
+### Architecture Impact
+- New service: `ChapterDraftJobService` → `IChatService`, `IFileSystemService`, `IChapterJobSteps` (`createChapterSteps()`).
+- New IPC channels: `chapterJob:start`, `chapterJob:status`, `chapterJob:stop`.
+- New push channel: `chapterJob:event`.
+- New Zustand store: `chapterJobStore`.
+- No schema change.
+
+### Migration Notes
+- None. The desktop app has the new channels but its UI still offers Auto Draft only.
+
+---
+
 ## [2026-11-27] — Headless server: serve the UI to browsers (#73, part 1)
 
 ### Summary

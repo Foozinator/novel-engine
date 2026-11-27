@@ -128,6 +128,7 @@ src/
 │   ├── FableAccessService.ts               # On-demand Fable access check; adds Fable to Claude models
 │   ├── QuotaService.ts                    # Latest quota snapshot per provider; idle refresh via probe
 │   ├── QueryService.ts                    # Query tracker I/O, target CRUD, AI query letter generation via Quill
+│   ├── ChapterDraftJobService.ts          # "Draft next chapter": draft, audit, fix, motif audit as one server-side job (#73)
 │   ├── import/
 │   │   └── ChapterDetector.ts               # Pure chapter break detection utility
 │   ├── context/
@@ -139,6 +140,7 @@ src/
 ├── main/                                    # LAYER 4: Electron main process
 │   ├── index.ts                             # Electron entry point: imports electron/main
 │   ├── composition.ts                       # COMPOSITION ROOT (Electron-free) — composeApp() builds every service
+│   ├── chapterSteps.ts                      # createChapterSteps(): chat/audit/fix/motif-audit calls with events, notifications, snapshots; shared by handlers and the chapter job (#73)
 │   ├── coverAsset.ts                        # resolveCoverPath(): cover containment check, shared by the desktop protocol and the server (#73)
 │   ├── host.ts                              # HostAdapter, EventSink, CallContext: what the platform must provide
 │   ├── modelDiscovery.ts                    # Startup model discovery for Codex, Ollama and llama-server
@@ -337,6 +339,11 @@ DataFolderImportService
 ├── paths: { userDataPath, booksDir, tmpRoot: os.tmpdir() }
 └── defaultAuthorProfile: AUTHOR_PROFILE_TEMPLATE (bootstrap.ts)
 
+ChapterDraftJobService
+├── IChatService (ChatService)
+├── IFileSystemService (FileSystemService)
+└── IChapterJobSteps (createChapterSteps → ChatService, AuditService, FileSystemService, SettingsService, NotificationManager, StatisticsService, VersionService, EventSink)
+
 SourceGenerationService
 ├── ISettingsService (SettingsService)
 ├── IAgentService (AgentService)
@@ -443,7 +450,7 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - Sign-out closes the session's open sockets, and each frame and heartbeat re-checks the session, so a revoked or expired login cannot keep a live socket
 - Uploads and downloads are named by random ID, sanitised, size-capped and swept after 24 hours; an upload cut off mid-body is deleted
 - An uncaught exception shuts the server down cleanly (lock and services released) and exits non-zero, for a supervisor to restart
-- One author: the active book is per data folder, so browser tabs share it
+- One author: the active book is per data folder, so browser tabs share it. A book runs one chapter job at a time, and a job will not start while an agent is working on the book
 
 ### Data Folder
 

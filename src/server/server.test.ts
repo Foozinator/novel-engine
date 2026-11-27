@@ -165,7 +165,7 @@ describe('a signed-in browser', () => {
     expect(index.headers.get('x-frame-options')).toBe('DENY');
 
     const rt = (await (await fetch(`${base}/api/runtime`, { headers: { Cookie: cookie } })).json()) as Record<string, unknown>;
-    expect(rt).toMatchObject({ kind: 'browser', windowControls: false, openFolders: false, webFetchLocked: false });
+    expect(rt).toMatchObject({ kind: 'browser', windowControls: false, openFolders: false, autoDraft: false, chapterJob: true, webFetchLocked: false });
 
     const cover = await fetch(`${base}/asset/cover/my-book`, { headers: { Cookie: cookie } });
     expect(await cover.text()).toBe('PNGDATA');

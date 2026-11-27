@@ -99,7 +99,7 @@ function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
   });
 }
 
-export function browserRuntime(config: ServerConfig, chapterJob = false): Runtime {
+export function browserRuntime(config: ServerConfig): Runtime {
   return {
     kind: 'browser',
     windowControls: false,
@@ -107,7 +107,7 @@ export function browserRuntime(config: ServerConfig, chapterJob = false): Runtim
     changeDataFolder: false,
     updateCli: false,
     autoDraft: false,
-    chapterJob,
+    chapterJob: true,
     webFetchLocked: config.allowWebFetch,
     dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
   };

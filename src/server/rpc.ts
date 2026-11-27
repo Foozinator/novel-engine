@@ -197,7 +197,11 @@ export class RpcServer {
         this.deliver(client.sessionKey, id, { t: 'result', id, ok: true, value: value ?? null, downloads: state.downloads });
       }
     } catch (err) {
-      if (!(err instanceof GuardError)) console.error(`[rpc] ${frame.ch} failed:`, err);
+      // A refusal (a job already running, a taken title) is an answer, not a fault: one line. SPUR_DEBUG adds the stack.
+      if (!(err instanceof GuardError)) {
+        console.warn(`[rpc] ${frame.ch} failed: ${errorMessage(err)}`);
+        if (process.env.SPUR_DEBUG) console.warn(err);
+      }
       fail(errorMessage(err));
     }
   }

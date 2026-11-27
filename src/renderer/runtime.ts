@@ -20,7 +20,7 @@ export interface Runtime {
   updateCli: boolean;
   /** The page-side auto-draft loop. Off in the browser: tablets suspend pages. */
   autoDraft: boolean;
-  /** The server-side "Draft next chapter" job. */
+  /** The server-side "Draft next chapter" job (browser only; the desktop keeps Auto Draft). */
   chapterJob: boolean;
   /** Set when the server fixes the web access setting. `null` means the user controls it. */
   webFetchLocked: boolean | null;

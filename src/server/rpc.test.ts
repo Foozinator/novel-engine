@@ -59,7 +59,7 @@ describe('RpcServer', () => {
 
   it('turns a thrown error into an error frame', async () => {
     const { router, rpc, connect } = await setup();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     router.handle('a:boom', () => {
       throw new Error('nope');
     });

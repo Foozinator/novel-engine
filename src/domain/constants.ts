@@ -1077,6 +1077,26 @@ export const VERITY_AUDIT_FIX_THRESHOLD: AuditSeverity = 'moderate';
  */
 export const MOTIF_AUDIT_CADENCE = 3;
 
+/**
+ * The message sent to Verity to write the next chapter. Used by the desktop
+ * auto-draft loop (renderer) and the server-side chapter job (#73).
+ *
+ * Verity reads the scene outline, finds the next unwritten chapter, writes the
+ * full prose, updates the story bible, and answers DRAFT_COMPLETE when every
+ * outlined chapter already has a draft.
+ */
+export const AUTO_DRAFT_PROMPT = `Write the next chapter of this novel according to the scene outline.
+
+Instructions:
+1. Read source/scene-outline.md to identify all planned chapters in order.
+2. Check the chapters/ directory to see which chapters already have a draft.md.
+3. Find the next chapter that is missing a draft.md and write the complete prose for it as chapters/[NN-slug]/draft.md. Use the correct zero-padded chapter number and a descriptive slug.
+4. After writing the chapter, update source/story-bible.md to record any new characters, locations, or significant plot developments introduced.
+5. If all chapters in the scene outline already have draft files, respond with only the text: DRAFT_COMPLETE`;
+
+/** Retries for the audit/fix pass of a drafted chapter after a transient failure (timeout, abort, network). */
+export const MAX_AUDIT_FIX_RETRIES = 3;
+
 // === Multi-Call Orchestration Step Schemas ===
 //
 // Agents listed here have their pipeline work broken into multiple smaller

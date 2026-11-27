@@ -294,6 +294,15 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `QueryResearchResult` | `{ addedTargets, targetNames, conversationId }` | QueryService, queryStore |
 | `QueryFieldFillResult` | `{ targetId, field, oldValue, newValue, conversationId }` | QueryService, queryStore |
 
+### Chapter Job (#73)
+
+| Type | Shape | Used By |
+|------|-------|---------|
+| `ChapterJobState` | `'idle' \| 'running' \| 'done' \| 'failed' \| 'stopped'` | ChapterDraftJobService, chapterJobStore |
+| `ChapterJobStep` | `'drafting' \| 'auditing' \| 'fixing' \| 'motif-audit'` | ChapterDraftJobService |
+| `ChapterJobOutcome` | `'drafted' \| 'book-complete'` | ChapterDraftJobService, usePhaseAction |
+| `ChapterJobStatus` | `{ bookSlug, state, step, stageLabel, conversationId, chapterSlug, outcome, auditSeverity, fixed, motifAuditRan, warnings, error, startedAt, finishedAt }` | `chapterJob:*` channels, chapterJobStore, usePhaseAction |
+
 ---
 
 ## Interfaces
@@ -735,6 +744,28 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `researchTargets` | `(bookSlug, onEvent) => Promise<QueryResearchResult>` | Quill researches targets via web search, writes to tracker, streams response |
 | `fillTargetField` | `(bookSlug, targetId, field, onEvent) => Promise<QueryFieldFillResult>` | Quill researches and fills a single field on an existing target |
 
+### IChapterJobService
+
+Implemented by: `ChapterDraftJobService` (`src/application/ChapterDraftJobService.ts`)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `start` | `(bookSlug) => Promise<ChapterJobStatus>` | The running status. Throws when the book already has a running job, or an agent is already working on it |
+| `stop` | `(bookSlug) => void` | Stops the running job and aborts its agent call |
+| `getStatus` | `(bookSlug) => ChapterJobStatus` | The current or last job, or an `idle` status |
+| `onChange` | `(listener) => () => void` | Subscribes to status changes (copies) |
+
+### IChapterJobSteps
+
+Implemented by: `createChapterSteps()` (`src/main/chapterSteps.ts`)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `sendChat` | `(params: SendMessageParams) => Promise<void>` | Streams, notifies, announces and snapshots changed files, like `chat:send` |
+| `auditChapter` | `({ bookSlug, chapterSlug, conversationId, callId }) => Promise<AuditResult \| null>` | Like `verity:auditChapter` |
+| `fixChapter` | `({ bookSlug, chapterSlug, conversationId, auditResult, callId }) => Promise<void>` | Like `verity:fixChapterWithAudit` |
+| `runMotifAudit` | `({ bookSlug, callId }) => Promise<void>` | Like `verity:runMotifAudit` |
+
 ---
 
 ## Constants
@@ -886,6 +917,8 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `VERITY_AUDIT_MODEL` | `CLAUDE_CLI_SECONDARY_MODEL` (`'sonnet'`) | Model for audit pass |
 | `VERITY_AUDIT_FIX_THRESHOLD` | `'moderate'` | Severity threshold for auto-fix |
 | `MOTIF_AUDIT_CADENCE` | 3 | Run motif/phrase audit every N chapters |
+| `AUTO_DRAFT_PROMPT` | string | The message that asks Verity for the next chapter, or `DRAFT_COMPLETE`. Used by the desktop auto-draft loop and the chapter job (#73) |
+| `MAX_AUDIT_FIX_RETRIES` | 3 | Retries for a drafted chapter's audit/fix pass after a transient failure |
 
 ### Prompt Templates (Extracted to Agent Files)
 

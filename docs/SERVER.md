@@ -43,9 +43,10 @@ All settings are environment variables.
 - **Files.** Import and cover pickers become uploads. Book and catalog exports become downloads. Folders can't be opened on the server, so "Open folder" buttons are hidden.
 - **Data folder.** It can't be changed from Settings. It is the one the server was started with.
 - **Claude CLI updates.** The Settings controls and the update banner are off. Update the CLI on the server.
-- **Auto Draft.** It runs in the page and stops when the page does, so it is off in the browser. Draft chapters in the Verity chat instead. A server-side "Draft next chapter" job is planned.
+- **Auto Draft** runs in the page and stops when the page does, so it is off in the browser. The First Draft phase has **Draft next chapter** instead. One click drafts one chapter with Verity, audits it, fixes it when the audit is moderate or heavy, and runs the motif audit on every third story chapter. It runs on the server, so it finishes if you close the page, and a page you open later shows its progress or result. Stop takes two clicks. A book runs one job at a time, and a job won't start while an agent is already working on the book. If Verity answers instead of writing (for example, she needs a voice profile), the progress row shows what she said and the chat has the full reply. Restarting the server ends a running job. Writing the whole book in one go is planned (#103).
 - **Window controls.** The title bar has no minimize, maximize or close.
 - **Notifications.** Desktop browsers use Web Notifications once you allow them. Chrome on Android doesn't allow the constructor, so a notice appears inside the page.
+- **Signing in again.** The session cookie is `SameSite=Strict`, so opening Spur from a link on another site (an email, a chat) shows the login page once. Reload the address and you're in.
 - **One author.** The active book is per data folder, so two tabs share it. Don't work on two books in different tabs.
 
 ## When the connection drops

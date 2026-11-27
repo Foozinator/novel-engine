@@ -39,7 +39,8 @@ export type BridgeChannel =
   | 'revision:event'
   | 'motifLedger:normalizing'
   | 'window:maximizeChange'
-  | 'query:onStream';
+  | 'query:onStream'
+  | 'chapterJob:event';
 
 type MockedMethods<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
@@ -421,6 +422,12 @@ export function installNovelEngineMock(overrides: BridgeOverrides = {}): NovelEn
       auditChapter: vi.fn(async () => null),
       fixChapter: vi.fn(async () => undefined),
       runMotifAudit: vi.fn(async () => undefined),
+    },
+    chapterJob: {
+      start: notStubbed('chapterJob.start'),
+      status: notStubbed('chapterJob.status'),
+      stop: vi.fn(async () => undefined),
+      onEvent: vi.fn((callback: (status: never) => void) => subscribe('chapterJob:event', callback)),
     },
     hotTake: {
       start: vi.fn(async () => ({ conversationId: '', callId: '' })),
