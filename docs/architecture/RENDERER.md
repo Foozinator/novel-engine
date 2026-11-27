@@ -1,8 +1,8 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-06 (#87)
+> Last updated: 2026-12-12 (#73)
 
-Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`.
+Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`, which is the Electron preload on desktop and the web bridge (`bridge/web.ts`) in a browser served by the headless server (#73). `main.tsx` installs the web bridge when `window.novelEngine` is missing, then imports `App`, so no module reads the runtime before it is set.
 
 > **Value Import Exception:** Pure data constants and pure functions from `@domain/constants` and `@domain/statusMessages` may be imported as values (not just types). See [ARCHITECTURE.md](./ARCHITECTURE.md) for criteria.
 
@@ -449,6 +449,39 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 ---
 
 ## Utilities
+
+### runtime.ts
+
+`getRuntime()` returns what the page may show. The desktop gets `DESKTOP_RUNTIME`. In a browser, `installWebBridge()` sets `window.__spurRuntime` from the server's `GET /api/runtime` before the app renders.
+
+| Field | Browser value | Used by |
+|-------|---------------|---------|
+| `windowControls` | `false` | `TitleBar` (no window buttons, no traffic-light spacer) |
+| `openFolders` | `false` | Open Folder / Open buttons in Settings, build outputs and the Explorer |
+| `changeDataFolder` | `false` | Settings → Data Folder (shows `dataDirEnv` note) |
+| `updateCli` | `false` | Settings update controls, `CliUpdateBanner` |
+| `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
+| `chapterJob` | `false` | Reserved for the server-side "Draft next chapter" job (not built yet) |
+| `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
+
+### bridge/web.ts
+
+| Export | Purpose |
+|--------|---------|
+| `WsTransport` | `BridgeTransport` over `/rpc`. Queues calls until the socket is open; reconnects with backoff (0.5 s to 10 s) and sends `resume` for pending calls; shows a "Reconnecting…" banner; reloads to the login page when the upgrade is refused with 401. `call(ch, args, uploads?)` also returns the call's downloads |
+| `installWebBridge()` | Fetches the runtime, connects, builds `createNovelEngineApi(transport)`, replaces the dialog methods with uploads, downloads and in-page choices, hooks notifications (Web Notification, in-page notice when the constructor throws or permission is not granted) and sets `window.novelEngine` |
+
+### utils/assetUrl.ts
+
+| Export | Purpose |
+|--------|---------|
+| `coverUrl(slug, cacheBust?)` | `novel-asset://cover/<slug>` on desktop, `/asset/cover/<slug>` in the browser. Every cover link uses it; #100 adds book images here |
+
+### utils/uuid.ts
+
+| Export | Purpose |
+|--------|---------|
+| `newId()` | `crypto.randomUUID()` when it exists, otherwise a v4 UUID from `crypto.getRandomValues()`. Plain-HTTP pages have no `randomUUID`. Replaces every renderer call |
 
 ### utils/markdown.ts
 

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useMotifLedgerStore } from '../../stores/motifLedgerStore';
+import { newId } from '../../utils/uuid';
 
 function generateId(): string {
-  return crypto.randomUUID();
+  return newId();
 }
 
 type MinorDraft = { character: string; motifs: string; notes: string };

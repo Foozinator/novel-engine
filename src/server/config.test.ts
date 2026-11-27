@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig } from './config';
+
+const base = { NOVEL_ENGINE_DATA_DIR: '/srv/data', SPUR_STATE_DIR: '/srv/state' };
+
+describe('loadConfig', () => {
+  it('needs absolute data and state folders', () => {
+    expect(() => loadConfig({}, '/app')).toThrow(/NOVEL_ENGINE_DATA_DIR is required/);
+    expect(() => loadConfig({ NOVEL_ENGINE_DATA_DIR: '/srv/data' }, '/app')).toThrow(/SPUR_STATE_DIR is required/);
+    expect(() => loadConfig({ NOVEL_ENGINE_DATA_DIR: 'data', SPUR_STATE_DIR: '/s' }, '/app')).toThrow(/absolute/);
+  });
+
+  it('refuses a state folder inside the data folder, or the reverse: agents can write to the data folder', () => {
+    expect(() => loadConfig({ ...base, SPUR_STATE_DIR: '/srv/data/state' }, '/app')).toThrow(/must not contain each other/);
+    expect(() => loadConfig({ ...base, NOVEL_ENGINE_DATA_DIR: '/srv/state/data' }, '/app')).toThrow(/must not contain each other/);
+  });
+
+  it('defaults to loopback, plain HTTP on localhost, a plain cookie and page fetching off', () => {
+    const c = loadConfig(base, '/app');
+    expect(c).toMatchObject({
+      bind: '127.0.0.1',
+      port: 8420,
+      allowWebFetch: false,
+      secureCookie: false,
+      importDir: null,
+      allowedOrigins: ['http://localhost:8420', 'http://127.0.0.1:8420'],
+      webRoot: '/app/.vite/web',
+    });
+  });
+
+  it('uses a Secure __Host- cookie when every origin is https', () => {
+    const c = loadConfig({ ...base, SPUR_BIND: '0.0.0.0', SPUR_ALLOWED_ORIGINS: 'https://spur.example.net, https://other.example.net:8443' }, '/app');
+    expect(c.secureCookie).toBe(true);
+    expect(c.allowedOrigins).toEqual(['https://spur.example.net', 'https://other.example.net:8443']);
+  });
+
+  it('refuses plain HTTP for anything but loopback, so a LAN login can never lose its Secure cookie quietly', () => {
+    expect(() => loadConfig({ ...base, SPUR_ALLOWED_ORIGINS: 'http://192.168.1.79:8420' }, '/app')).toThrow(ConfigError);
+    expect(() => loadConfig({ ...base, SPUR_BIND: '0.0.0.0' }, '/app')).toThrow(/plain-HTTP/);
+    expect(() => loadConfig({ ...base, SPUR_ALLOWED_ORIGINS: 'https://a.example, http://localhost:8420' }, '/app')).toThrow(/mixes|plain-HTTP/);
+  });
+
+  it('validates the port, origins and upload limit', () => {
+    expect(() => loadConfig({ ...base, SPUR_PORT: 'abc' }, '/app')).toThrow(/SPUR_PORT/);
+    expect(() => loadConfig({ ...base, SPUR_ALLOWED_ORIGINS: 'ftp://x' }, '/app')).toThrow(/http\(s\)/);
+    expect(() => loadConfig({ ...base, SPUR_ALLOWED_ORIGINS: 'not a url' }, '/app')).toThrow(/invalid origin/);
+    expect(() => loadConfig({ ...base, SPUR_MAX_UPLOAD_MB: '0' }, '/app')).toThrow(/SPUR_MAX_UPLOAD_MB/);
+    expect(loadConfig({ ...base, SPUR_MAX_UPLOAD_MB: '2' }, '/app').maxUploadBytes).toBe(2 * 1024 * 1024);
+  });
+
+  it('reads the page-fetch switch and the import folder', () => {
+    const c = loadConfig({ ...base, SPUR_ALLOW_WEB_FETCH: 'true', SPUR_IMPORT_DIR: '/mnt/import' }, '/app');
+    expect(c.allowWebFetch).toBe(true);
+    expect(c.importDir).toBe('/mnt/import');
+    expect(() => loadConfig({ ...base, SPUR_IMPORT_DIR: 'rel' }, '/app')).toThrow(/SPUR_IMPORT_DIR/);
+  });
+});

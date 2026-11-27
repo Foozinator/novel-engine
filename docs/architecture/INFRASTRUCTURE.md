@@ -282,6 +282,17 @@ Key behavior:
 
 ---
 
+### Server state folder (headless server, #73)
+
+Not an infrastructure module: files the server (`src/server/`) keeps in `SPUR_STATE_DIR`, outside the data folder so agents cannot read or write them.
+
+| Path | Contents |
+|------|----------|
+| `access-token.json` | `{ salt, hash }`: scrypt of the access token. Mode 0600. Written at first start or `--reset-token` |
+| `sessions.json` | `[{ id, expires }]`: SHA-256 of each session ID, 30-day expiry. Mode 0600 |
+| `uploads/<id>/<name>` | Files the browser uploaded; swept after 24 hours |
+| `downloads/<id>/<name>` | Files a save dialog would have written (book zip, catalog zip); swept after 24 hours |
+
 ## Schema
 
 ### `conversations`

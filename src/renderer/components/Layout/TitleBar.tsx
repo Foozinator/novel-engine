@@ -6,8 +6,9 @@ import { useBookStore } from '../../stores/bookStore';
 import { usePaletteStore } from '../../stores/paletteStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { PIPELINE_PHASES } from '@domain/constants';
+import { getRuntime } from '../../runtime';
 
-const isMac = navigator.userAgent.includes('Macintosh');
+const isMacUserAgent = navigator.userAgent.includes('Macintosh');
 
 const VIEW_LABELS: Record<string, string> = {
   library: 'Library',
@@ -143,6 +144,9 @@ function WindowControls(): React.ReactElement {
 }
 
 export function TitleBar(): React.ReactElement {
+  // In a browser there is no window frame: no traffic-light spacer and no window buttons (#73).
+  const hasWindowFrame = getRuntime().windowControls;
+  const isMac = hasWindowFrame && isMacUserAgent;
   return (
     <div className="drag-region flex h-8 w-full shrink-0 items-center justify-between bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
       {/* Left spacer — accounts for macOS traffic lights */}
@@ -163,7 +167,7 @@ export function TitleBar(): React.ReactElement {
       <div className="flex shrink-0 items-center gap-2.5 pr-2">
         <WordCount />
         <CommandPill />
-        {!isMac && <WindowControls />}
+        {hasWindowFrame && !isMac && <WindowControls />}
       </div>
     </div>
   );

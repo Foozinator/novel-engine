@@ -4,6 +4,7 @@ import { useViewStore } from './viewStore';
 import { useBookStore } from './bookStore';
 import { useChatStore } from './chatStore';
 import { useFileChangeStore } from './fileChangeStore';
+import { newId } from '../utils/uuid';
 
 /**
  * The prompt sent to Verity on every auto-draft iteration.
@@ -348,7 +349,7 @@ export const useAutoDraftStore = create<AutoDraftState>((set, get) => ({
 
         // Each CLI call gets a unique callId — this is the primary isolation
         // mechanism. No two concurrent auto-draft loops will ever share a callId.
-        const callId = crypto.randomUUID();
+        const callId = newId();
 
         // If the user is currently watching this auto-draft conversation,
         // attach to chatStore so they see live thinking + text streaming.
@@ -416,7 +417,7 @@ export const useAutoDraftStore = create<AutoDraftState>((set, get) => ({
                 patch({ stageLabel: `Auditing ${newChapterSlug}${auditFixAttempt > 1 ? ` (retry ${auditFixAttempt}/${MAX_AUDIT_FIX_RETRIES})` : ''}…` });
                 console.log(`[auto-draft] Starting audit for ${newChapterSlug}${auditFixAttempt > 1 ? ` (retry ${auditFixAttempt})` : ''}`);
 
-                const auditCallId = crypto.randomUUID();
+                const auditCallId = newId();
                 const userIsWatchingAudit = useChatStore.getState().activeConversation?.id === conversationId;
                 if (userIsWatchingAudit) {
                   useChatStore.getState().attachToExternalStream(auditCallId, conversationId, `[Auto-audit${auditFixAttempt > 1 ? ` retry ${auditFixAttempt}` : ''}: ${newChapterSlug}]`);
@@ -440,7 +441,7 @@ export const useAutoDraftStore = create<AutoDraftState>((set, get) => ({
                     patch({ stageLabel: `Fixing ${auditResult.summary.total} violations in ${newChapterSlug}${auditFixAttempt > 1 ? ` (retry ${auditFixAttempt}/${MAX_AUDIT_FIX_RETRIES})` : ''}…` });
                     console.log(`[auto-draft] Starting fix for ${newChapterSlug}`);
 
-                    const fixCallId = crypto.randomUUID();
+                    const fixCallId = newId();
                     const userIsWatchingFix = useChatStore.getState().activeConversation?.id === conversationId;
                     if (userIsWatchingFix) {
                       useChatStore.getState().attachToExternalStream(fixCallId, conversationId, `[Auto-fix${auditFixAttempt > 1 ? ` retry ${auditFixAttempt}` : ''}: ${auditResult.summary.total} violations in ${newChapterSlug}]`);
@@ -513,7 +514,7 @@ export const useAutoDraftStore = create<AutoDraftState>((set, get) => ({
               try {
                 await waitForCliIdle(bookSlug);
                 patch({ stageLabel: 'Running motif audit…' });
-                const auditCallId = crypto.randomUUID();
+                const auditCallId = newId();
                 const userIsWatchingAudit = useChatStore.getState().activeConversation?.id === conversationId;
                 if (userIsWatchingAudit) {
                   useChatStore.getState().attachToExternalStream(auditCallId, conversationId, '[Running motif audit…]');

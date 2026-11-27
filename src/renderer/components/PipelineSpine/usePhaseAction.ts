@@ -5,6 +5,7 @@ import { useViewStore } from '../../stores/viewStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useAutoDraftStore } from '../../stores/autoDraftStore';
 import { useRevisionQueueStore } from '../../stores/revisionQueueStore';
+import { getRuntime } from '../../runtime';
 import { useDashboardStore } from '../../stores/dashboardStore';
 
 /** Contextual primary-action labels per phase (visual contract: mock spine). */
@@ -223,7 +224,7 @@ export function usePhaseAction(
   if (phase) {
     if (isPending) {
       primary = { label: 'Confirm & advance', icon: 'check', onClick: () => void handleConfirmAdvance() };
-    } else if (isFirstDraft) {
+    } else if (isFirstDraft && getRuntime().autoDraft) {
       if (autoDraftRunning) {
         primary = {
           label: confirming === 'stop' ? 'Confirm stop?' : 'Stop Auto Draft',

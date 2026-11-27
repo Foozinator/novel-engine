@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-12 (#73)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -23,6 +23,8 @@ DOMAIN ← INFRASTRUCTURE ← APPLICATION ← IPC/MAIN ← RENDERER
 - **Infrastructure** (`src/infrastructure/`) — Implements domain interfaces. Isolated modules.
 - **Application** (`src/application/`) — Orchestrates infrastructure through injected interfaces.
 - **Main/IPC** (`src/main/`, `src/preload/`) — Composition root + thin IPC adapters.
+- **Server** (`src/server/`) — Headless entry point (#73). Calls the same composition root and handlers, serves the renderer over HTTP and carries IPC over a WebSocket.
+- **Bridge** (`src/bridge/`) — `window.novelEngine` built once over a transport. Shared by the preload, the browser and the server's frame types.
 - **Renderer** (`src/renderer/`) — React + Zustand. Talks to backend only through preload bridge.
 
 ---
@@ -137,6 +139,7 @@ src/
 ├── main/                                    # LAYER 4: Electron main process
 │   ├── index.ts                             # Electron entry point: imports electron/main
 │   ├── composition.ts                       # COMPOSITION ROOT (Electron-free) — composeApp() builds every service
+│   ├── coverAsset.ts                        # resolveCoverPath(): cover containment check, shared by the desktop protocol and the server (#73)
 │   ├── host.ts                              # HostAdapter, EventSink, CallContext: what the platform must provide
 │   ├── modelDiscovery.ts                    # Startup model discovery for Codex, Ollama and llama-server
 │   ├── electron/                            # The only place in src/main that imports `electron`
@@ -152,16 +155,39 @@ src/
 │   ├── runLogReport.ts                      # Run log reports → console + {userData}/logs/run-log.jsonl (#87)
 │   ├── appUrl.ts                            # createAppUrlMatcher(): the app's own page, for the window lock and IPC sender check
 │   └── ipc/
-│       ├── router.ts                        # ChannelRouter: transport-neutral channel → handler table
+│       ├── router.ts                        # ChannelRouter: transport-neutral channel → handler table (table, has, kind, dispatch)
 │       └── handlers.ts                      # Thin adapter: channel → service call, registered into a router
 │
+├── bridge/                                  # window.novelEngine, built once (#73)
+│   ├── api.ts                               # createNovelEngineApi(transport), BridgeTransport, NovelEngineAPI type
+│   └── protocol.ts                          # WebSocket frame types (ClientFrame, ServerFrame), CHANNEL_PATTERN
+│
 ├── preload/
-│   └── index.ts                             # contextBridge: typed API for renderer
+│   └── index.ts                             # contextBridge: ipcRenderer transport over createNovelEngineApi()
+│
+├── server/                                  # Headless server (#73): `npm run serve`
+│   ├── main.ts                              # Entry: config, folder lock, composeApp, handlers, listen, shutdown
+│   ├── app.ts                               # createServerApp(): auth + guard + RPC + HTTP around a router
+│   ├── config.ts                            # Environment → ServerConfig; refuses unsafe combinations
+│   ├── auth.ts                              # AuthStore (token hash, persisted sessions), LoginThrottle, cookies
+│   ├── origin.ts                            # checkOrigin(): Host and Origin against the allowed list
+│   ├── http.ts                              # Login, session gate, static files, cover, upload, download, /rpc upgrade
+│   ├── rpc.ts                               # RpcServer: socket frames → router, result cache for resume
+│   ├── channelGuard.ts                      # Per-channel rules before the router sees a call
+│   ├── WebHost.ts                           # HostAdapter for a browser: uploads for pickers, downloads for save dialogs
+│   ├── ClientRegistry.ts                    # Open sockets; the EventSink for composeApp
+│   └── FileStore.ts                         # Uploads and downloads in the state folder, by ID
+│
 │
 └── renderer/                                # LAYER 5: React UI
     ├── App.tsx                              # Root component, onboarding gate
-    ├── main.tsx                             # React 18 createRoot entry
+    ├── main.tsx                             # Entry: installs the web bridge when there is no preload, then renders App
+    ├── runtime.ts                           # getRuntime(): desktop or browser, and what each may show (#73)
+    ├── bridge/
+    │   └── web.ts                           # Browser transport (WebSocket, reconnect, resume) and dialog replacements
     ├── utils/
+    │   ├── assetUrl.ts                      # coverUrl(): novel-asset:// or /asset/cover/
+    │   ├── uuid.ts                          # newId(): randomUUID without needing a secure context
     │   ├── bookTitle.ts                     # findTitleConflictMessage(), ipcErrorMessage(), PitchToBookResult (#79)
     │   ├── handleReplyLinkClick.ts          # onClick for rendered replies (#117)
     │   ├── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
@@ -225,7 +251,20 @@ src/
 
 ## Service Dependencies
 
-Composition root: `composeApp()` in `src/main/composition.ts` (Electron-free). `src/main/electron/main.ts` calls it with an `ElectronHost` and an `ElectronEventSink`.
+Composition root: `composeApp()` in `src/main/composition.ts` (Electron-free). `src/main/electron/main.ts` calls it with an `ElectronHost` and an `ElectronEventSink`. `src/server/main.ts` (#73) calls it with a `WebHost` and a `ClientRegistry`, then registers the same handlers into a `ChannelRouter`:
+
+```
+src/server/main.ts
+├── acquireDataFolderLock(dataDir)          # one process per data folder (#75)
+├── composeApp({ host: WebHost, events: ClientRegistry })
+├── registerIpcHandlers(router, host, events, services, paths)
+└── createServerApp(config, router, booksDir)
+    ├── AuthStore(stateDir) + LoginThrottle
+    ├── FileStore(stateDir)
+    ├── createGuard({ uploadsDir, importDir, allowWebFetch })
+    ├── RpcServer(router, guard, files, clients)
+    └── createHttpServer(config, auth, throttle, files, rpc, booksDir)
+```
 
 ```
 SettingsService(userDataPath)
@@ -397,6 +436,13 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - All renderer↔main communication through the preload bridge
 - Custom `novel-asset://` protocol for serving local files (cover images) to renderer
 
+**Headless server (#73):**
+- No session, no access: an anonymous visitor gets the login page only. Login trades the access token for a random session ID in an `HttpOnly`, `SameSite=Strict` cookie, `__Host-` prefixed and `Secure` unless the server is bound to loopback with loopback origins only (browsers refuse `__Host-` over `http:`, even on localhost). Only a scrypt hash of the token and SHA-256 hashes of session IDs are stored, in `SPUR_STATE_DIR`, which must not contain or be inside the data folder
+- Host and Origin are checked on every request and on the socket upgrade, against exact origins (scheme, host, port). A POST or upgrade without an `Origin` is refused. Plain-HTTP origins that are not loopback are a startup error
+- `channelGuard.ts` refuses `claudeCli:runUpdate`, `dataFolder:change|reset` and `shell:openPath`; drops `window:*` sends; limits `import:preview`/`seriesPreview` to files the server received as uploads and `import:dataFolderPreview|Commit` to the import folder; pins `allowWebFetch` to `SPUR_ALLOW_WEB_FETCH`
+- Uploads and downloads are named by random ID, sanitised, size-capped and swept after 24 hours
+- One author: the active book is per data folder, so browser tabs share it
+
 ### Data Folder
 
 `{userData}` below is the **data folder**. All app data derives from it. `src/main/electron/main.ts` resolves it before `app.whenReady()` with `resolveDataDir()` (`src/main/dataLocation.ts`) and calls `app.setPath('userData', …)` when it differs from Electron's default. Priority:
@@ -472,6 +518,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Markdown | marked | ^15.0.0 |
 | HTML sanitizer | dompurify | 3.4.18 |
 | Archive | archiver | ^7.0.1 |
+| WebSocket server | ws | ^8 |
 | Build Tool | Electron Forge | ^7.11.1 |
 | Unit tests | Vitest | ^4.1.10 |
 | E2E tests | Playwright (`@playwright/test`, `_electron`) | ~1.64.0 |
@@ -482,7 +529,8 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 
 | Command | What runs | Where |
 |---------|-----------|-------|
-| `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
+| `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload,server,bridge}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
+| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`) and the server (`.vite/server/main.cjs`); runs the server (rebuilds better-sqlite3 for Node first) | `vite.web.config.ts`, `vite.server.config.ts` |
 | `npm run test:coverage` | Same, with coverage thresholds | `vitest.config.ts` |
 | `npm run test:e2e` | `pretest:e2e` packages the app (`electron-forge package`), then Playwright launches the packaged binary under `out/` | `e2e/*.spec.ts`, `playwright.config.ts` |
 

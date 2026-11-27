@@ -89,20 +89,20 @@ describe('channel table', () => {
   const quoted = (source: string, call: string): string[] =>
     [...source.matchAll(new RegExp(`${call}\\(\\s*'([^']+)'`, 'g'))].map((m) => m[1]);
 
-  it('matches the preload bridge exactly: every invoke/send has a route and every route has a caller', async () => {
-    const preloadSource = await readFile(new URL('../../preload/index.ts', import.meta.url), 'utf-8');
+  it('matches the shared bridge (preload and browser) exactly: every invoke/send has a route and every route has a caller', async () => {
+    const bridgeSource = await readFile(new URL('../../bridge/api.ts', import.meta.url), 'utf-8');
     const table = router.table();
-    const invoked = quoted(preloadSource, 'ipcRenderer\\.invoke');
-    const sent = quoted(preloadSource, 'ipcRenderer\\.send');
+    const invoked = quoted(bridgeSource, 't\\.invoke');
+    const sent = quoted(bridgeSource, 't\\.send');
 
     const routed = (kind: 'invoke' | 'send') => table.filter((r) => r.kind === kind).map((r) => r.channel).sort();
-    expect(routed('invoke'), 'invoke routes vs preload invoke()').toEqual([...new Set(invoked)].sort());
-    expect(routed('send'), 'send routes vs preload send()').toEqual([...new Set(sent)].sort());
+    expect(routed('invoke'), 'invoke routes vs bridge invoke()').toEqual([...new Set(invoked)].sort());
+    expect(routed('send'), 'send routes vs bridge send()').toEqual([...new Set(sent)].sort());
   });
 
-  it('push channels match the events the preload bridge subscribes to', async () => {
-    const preloadSource = await readFile(new URL('../../preload/index.ts', import.meta.url), 'utf-8');
-    const subscribed = [...new Set(quoted(preloadSource, 'ipcRenderer\\.on'))].sort();
+  it('push channels match the events the shared bridge subscribes to', async () => {
+    const bridgeSource = await readFile(new URL('../../bridge/api.ts', import.meta.url), 'utf-8');
+    const subscribed = [...new Set(quoted(bridgeSource, 't\\.on'))].sort();
     expect(subscribed).toEqual([...PUSH_CHANNELS].sort());
   });
 

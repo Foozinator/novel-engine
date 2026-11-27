@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Conversation, Message, StreamEvent } from '@domain/types';
 import { randomRespondingStatus } from '@domain/statusMessages';
 import { createStreamHandler } from './streamHandler';
+import { newId } from '../utils/uuid';
 
 type HelperState = {
   // Visibility
@@ -83,7 +84,7 @@ export const useHelperStore = create<HelperState>((set, get) => ({
     const { conversation } = get();
     if (!conversation) return;
 
-    const callId = crypto.randomUUID();
+    const callId = newId();
     const tempMessage: Message = {
       id: 'temp-' + Date.now(),
       role: 'user',

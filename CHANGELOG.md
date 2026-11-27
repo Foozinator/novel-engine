@@ -4,6 +4,63 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-11-27] — Headless server: serve the UI to browsers (#73, part 1)
+
+### Summary
+
+A second entry point next to the Electron app. `npm run serve` starts a Node server that reuses `composeApp()` and `registerIpcHandlers()` from #72 and serves the renderer to browsers: HTTP for the page, covers, uploads and downloads, and one WebSocket for every channel. The browser gets the same `window.novelEngine` object as the desktop, built by one shared factory over a different transport. Access is a token (only its scrypt hash is stored, outside the data folder) traded for a session cookie, with Host and Origin checks on HTTP and on the socket upgrade. A call keeps running when the browser closes; a reconnecting page asks for its result. Native dialogs become uploads and downloads, and desktop-only controls are hidden or disabled in the browser. The desktop app is unchanged in behaviour. Auto-draft stays a desktop feature and is hidden in the browser; the server-side "Draft next chapter" job is the next PR. Testing was on `http://localhost` only: LAN access needs HTTPS, which is #94. The server refuses plain-HTTP origins that are not loopback. Real-browser checks (Chromium) found two bugs in the first draft, both fixed here: `Referrer-Policy: no-referrer` makes browsers send `Origin: null` on the login form, and Chromium rejects a `__Host-` cookie over `http://localhost`, so the plain cookie name is used only when both the bind address and every allowed origin are loopback.
+
+### Added
+- `src/bridge/api.ts` — `createNovelEngineApi(transport)`: the whole `window.novelEngine` object, moved out of the preload. `BridgeTransport` is `{ invoke, send, on }`.
+- `src/bridge/protocol.ts` — WebSocket frame types shared by server and browser.
+- `src/server/main.ts` — Server entry: config, data-folder lock, `composeApp`, handlers, HTTP and socket, shutdown.
+- `src/server/app.ts` — `createServerApp()`: wires auth, guard, RPC and HTTP around a router (tests use it with fake handlers).
+- `src/server/config.ts` — Environment settings and their validation (state folder outside the data folder, plain HTTP only on loopback).
+- `src/server/auth.ts` — Token hash, persisted sessions (30 days), login throttle, cookie helpers.
+- `src/server/origin.ts` — Host and Origin check.
+- `src/server/http.ts` — Login page, session gate, static files, `/api/runtime`, `/api/import-dirs`, `/asset/cover/:slug`, `/upload`, `/download/:id/:name`, `/rpc` upgrade.
+- `src/server/rpc.ts` — Socket RPC on the router; results kept 10 minutes per session for `resume`.
+- `src/server/channelGuard.ts` — Refuses desktop-only channels, limits path arguments to uploads or the import folder, pins `allowWebFetch`.
+- `src/server/WebHost.ts` — `HostAdapter` for a browser.
+- `src/server/ClientRegistry.ts` — Open sockets; `EventSink` for `composeApp`.
+- `src/server/FileStore.ts` — Upload and download folders in the state folder, swept after 24 hours.
+- `src/renderer/bridge/web.ts` — Browser transport (reconnect, resume), dialog replacements, notification fallback.
+- `src/renderer/runtime.ts` — `getRuntime()`: what the page may show (`desktop` or `browser`).
+- `src/renderer/utils/assetUrl.ts` — `coverUrl()`: `novel-asset://` on desktop, `/asset/cover/` in the browser.
+- `src/renderer/utils/uuid.ts` — `newId()`: works without a secure context.
+- `src/main/coverAsset.ts` — `resolveCoverPath()`: the cover containment check, shared by the desktop protocol handler and the server.
+- `vite.web.config.ts`, `vite.server.config.ts` — Web renderer to `.vite/web/`, server to `.vite/server/main.cjs`.
+- `docs/SERVER.md` — Running the server.
+- Tests for each server module, the browser transport, `newId`, `coverUrl` and `resolveCoverPath`.
+
+### Changed
+- `src/preload/index.ts` — Now a thin Electron transport over `createNovelEngineApi()`.
+- `src/main/ipc/router.ts` — Added `ChannelRouter.kind(channel)`.
+- `src/main/ipc/handlers.test.ts` — The channel-table checks read `src/bridge/api.ts` instead of the preload.
+- `src/main/electron/main.ts` — The `novel-asset://cover` handler uses `resolveCoverPath()`. Same behaviour.
+- `src/renderer/main.tsx` — Installs the web bridge first when there is no preload, then imports `App`.
+- `src/renderer/components/Library/BookCard.tsx`, `PipelineSpine/PipelineSpine.tsx`, `Files/AboutJsonViewer.tsx` — Cover links through `coverUrl()`.
+- 14 renderer files (stores, MotifLedger tabs, `ProviderSection.tsx`, `useChapterDeepDive.ts`) — `crypto.randomUUID()` replaced with `newId()`.
+- `src/renderer/components/Layout/TitleBar.tsx` — No window buttons or traffic-light spacer in the browser.
+- `src/renderer/components/Settings/SettingsView.tsx` — In the browser: CLI update controls replaced by a note, Web Access read-only, data folder change/reset and open-folder buttons hidden.
+- `src/renderer/components/Exports/buildShared.tsx`, `Files/FileBrowser.tsx` — Open-file and open-folder buttons hidden in the browser; zip export says "Downloaded".
+- `src/renderer/components/CliUpdate/CliUpdateBanner.tsx` — No update check or banner in the browser.
+- `src/renderer/components/PipelineSpine/usePhaseAction.ts` — The first-draft phase shows Auto Draft only where `runtime.autoDraft` is true.
+- `package.json` — `ws` and `@types/ws`; scripts `build:web`, `build:server`, `serve`.
+- `vitest.config.ts` — The node project includes `src/server` and `src/bridge`; `src/server/main.ts` is excluded from coverage.
+
+### Architecture Impact
+- New entry point: `src/server/main.ts`, a second composition root caller of `composeApp()`.
+- New dependency: `ws` (runtime).
+- New layer folder: `src/bridge/` (shared by `src/preload/`, `src/renderer/` and `src/server/`).
+- No new IPC channels and no new push channels.
+- No schema change.
+
+### Migration Notes
+- None for the desktop app. The server needs `NOVEL_ENGINE_DATA_DIR` and `SPUR_STATE_DIR` (see `docs/SERVER.md`). The access token is printed once at first start; `--reset-token` replaces it and ends every session.
+
+---
+
 ## [2026-12-06] — Refresh six Dependabot bumps on current main
 
 ### Summary

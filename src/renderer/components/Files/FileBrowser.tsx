@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import type { FileEntry } from '@domain/types';
 import { useBookStore } from '../../stores/bookStore';
 import { useFileChangeStore } from '../../stores/fileChangeStore';
+import { getRuntime } from '../../runtime';
 import { DeleteConfirmModal, useDeleteFile } from './DeleteConfirmModal';
 
 type FileBrowserProps = {
@@ -139,7 +140,7 @@ function FileCard({
     >
       {/* Quick actions (hover) */}
       <div className="absolute right-2 top-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        {isDist && !entry.isDirectory && (
+        {isDist && !entry.isDirectory && getRuntime().openFolders && (
           <button
             onClick={handleOpenExternal}
             className="rounded bg-zinc-200 dark:bg-zinc-700 p-1 text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-300 dark:hover:bg-zinc-600"

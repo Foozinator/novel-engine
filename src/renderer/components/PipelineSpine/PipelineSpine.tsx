@@ -10,6 +10,7 @@ import { Icon } from '../common/Icon';
 import { PhaseDot, PhaseNode } from './PhaseNode';
 import { STAGES } from './stages';
 import { usePhaseAction } from './usePhaseAction';
+import { coverUrl } from '../../utils/assetUrl';
 
 const SPINE_DEFAULT = 282;
 const SPINE_MIN = 220;
@@ -230,7 +231,7 @@ export function PipelineSpine(): React.ReactElement {
                 </div>
               ) : (
                 <img
-                  src={`novel-asset://cover/${book.slug}`}
+                  src={coverUrl(book.slug)}
                   alt=""
                   className="h-[57px] w-[38px] shrink-0 rounded border border-ne-line object-cover shadow-md"
                   onError={() => setCoverError(true)}

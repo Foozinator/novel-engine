@@ -13,6 +13,9 @@ describe('ChannelRouter', () => {
     ]);
     expect(router.has('a:one')).toBe(true);
     expect(router.has('c:three')).toBe(false);
+    expect(router.kind('a:one')).toBe('invoke');
+    expect(router.kind('b:two')).toBe('send');
+    expect(router.kind('c:three')).toBeUndefined();
   });
 
   it('dispatches with the context first, then the args, and returns the result', async () => {

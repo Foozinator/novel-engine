@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { renderMarkdown } from '../../utils/markdown';
+import { getRuntime } from '../../runtime';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useCliUpdateStore } from '../../stores/cliUpdateStore';
 import { useBookStore } from '../../stores/bookStore';
@@ -143,6 +144,14 @@ function ClaudeCliUpdateControls(): React.ReactElement {
   const checkNow = useCliUpdateStore((s) => s.checkNow);
   const running = useCliUpdateStore((s) => s.running);
   const reminderOn = settings?.claudeCliUpdateReminder ?? true;
+
+  if (!getRuntime().updateCli) {
+    return (
+      <div className="space-y-2 pt-1">
+        <HelpText>The Claude CLI version is set by the server image. Update the image to update the CLI.</HelpText>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2 pt-1">
@@ -528,15 +537,17 @@ function NotificationsSection(): React.ReactElement {
 
 function WebAccessSection(): React.ReactElement {
   const { settings, update } = useSettingsStore();
-  const enabled = settings?.allowWebFetch ?? true;
+  const locked = getRuntime().webFetchLocked;
+  const enabled = locked ?? settings?.allowWebFetch ?? true;
 
   return (
     <section className="space-y-3">
       <SectionHeading>Web Access</SectionHeading>
-      <label className="flex cursor-pointer items-center gap-3">
+      <label className={`flex items-center gap-3 ${locked === null ? 'cursor-pointer' : 'opacity-70'}`}>
         <input
           type="checkbox"
           checked={enabled}
+          disabled={locked !== null}
           onChange={(e) => update({ allowWebFetch: e.target.checked })}
           className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-600 bg-zinc-100 dark:bg-zinc-800 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0"
         />
@@ -547,6 +558,12 @@ function WebAccessSection(): React.ReactElement {
       <HelpText>
         Agents can always search the web. Turn this off to stop them opening the pages they find (the Claude CLI&apos;s WebFetch tool). Applies from the next agent call.
       </HelpText>
+      {locked !== null && (
+        <HelpText>
+          On this server the setting is read-only. The operator sets it with SPUR_ALLOW_WEB_FETCH in the compose file
+          and restarts the server.
+        </HelpText>
+      )}
     </section>
   );
 }
@@ -818,13 +835,17 @@ function CatalogExportSection(): React.ReactElement {
       </button>
       {lastExport && (
         <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
-          <span>Saved to:</span>
-          <button
-            onClick={() => window.novelEngine.shell.openPath(lastExport)}
-            className="underline decoration-green-600/30 dark:decoration-green-400/30 hover:text-green-700 dark:hover:text-green-300"
-          >
-            {lastExport}
-          </button>
+          <span>{getRuntime().openFolders ? 'Saved to:' : 'Downloaded:'}</span>
+          {getRuntime().openFolders ? (
+            <button
+              onClick={() => window.novelEngine.shell.openPath(lastExport)}
+              className="underline decoration-green-600/30 dark:decoration-green-400/30 hover:text-green-700 dark:hover:text-green-300"
+            >
+              {lastExport}
+            </button>
+          ) : (
+            <span>{lastExport}</span>
+          )}
         </div>
       )}
     </section>
@@ -886,18 +907,27 @@ function DataFolderSection(): React.ReactElement {
               A startup override is active, so the folder can't be changed here.
             </p>
           )}
+          {!getRuntime().changeDataFolder && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              This server's data folder is set by {getRuntime().dataDirEnv}. Change it in the compose file.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <button className={SECONDARY_BUTTON} onClick={() => window.novelEngine.shell.openPath(info.current)}>
-              Open Folder
-            </button>
-            <button
-              className={SECONDARY_BUTTON}
-              disabled={busy || overridden}
-              onClick={() => run(window.novelEngine.dataFolder.change)}
-            >
-              Change…
-            </button>
-            {info.source === 'pointer' && (
+            {getRuntime().openFolders && (
+              <button className={SECONDARY_BUTTON} onClick={() => window.novelEngine.shell.openPath(info.current)}>
+                Open Folder
+              </button>
+            )}
+            {getRuntime().changeDataFolder && (
+              <button
+                className={SECONDARY_BUTTON}
+                disabled={busy || overridden}
+                onClick={() => run(window.novelEngine.dataFolder.change)}
+              >
+                Change…
+              </button>
+            )}
+            {getRuntime().changeDataFolder && info.source === 'pointer' && (
               <button
                 className={SECONDARY_BUTTON}
                 disabled={busy}
@@ -948,9 +978,11 @@ function AgentPromptsSection(): React.ReactElement {
           ) : (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">All prompts match the bundled versions.</p>
           )}
-          <button className={SECONDARY_BUTTON} onClick={() => window.novelEngine.shell.openPath(status.agentsDir)}>
-            Open Prompts Folder
-          </button>
+          {getRuntime().openFolders && (
+            <button className={SECONDARY_BUTTON} onClick={() => window.novelEngine.shell.openPath(status.agentsDir)}>
+              Open Prompts Folder
+            </button>
+          )}
         </>
       )}
     </section>
