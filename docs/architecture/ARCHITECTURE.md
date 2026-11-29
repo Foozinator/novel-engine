@@ -151,7 +151,10 @@ src/
     ├── main.tsx                             # React 18 createRoot entry
     ├── utils/
     │   ├── bookTitle.ts                     # findTitleConflictMessage(), ipcErrorMessage(), PitchToBookResult (#79)
-    │   └── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
+    │   ├── handleReplyLinkClick.ts          # onClick for rendered replies (#117)
+    │   ├── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
+    │   ├── openReference.ts                 # Opens the companion pane at a reply link's target (#117)
+    │   └── replyLinks.ts                    # Parses file / chapter+line / Task N references in replies; linkifyReplyHtml() (#117)
     ├── stores/
     │   ├── settingsStore.ts
     │   ├── bookStore.ts

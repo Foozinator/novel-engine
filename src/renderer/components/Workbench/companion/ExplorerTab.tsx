@@ -7,6 +7,7 @@ import { FileBrowser } from '../../Files/FileBrowser';
 import { Icon } from '../../common/Icon';
 import { ProseViewer, useBookFile } from '../../common/ProseViewer';
 import { VersionHistoryModal } from '../../common/VersionHistoryModal';
+import type { CompanionDocRequest } from '../CompanionPane';
 
 /** Verity-authored chapter drafts (body chapters 02+) are read-only in the UI. */
 function isVerityDraft(path: string): boolean {
@@ -60,7 +61,7 @@ function formatJson(raw: string): string {
  * previews selected files read-only in ProseViewer. The Edit affordance
  * hands off to the manuscript editor (fully wired in SESSION-11).
  */
-export function ExplorerTab(): React.ReactElement {
+export function ExplorerTab({ request = null }: { request?: CompanionDocRequest | null }): React.ReactElement {
   const activeSlug = useBookStore((s) => s.activeSlug);
   const { navigate } = useViewStore();
   const [dirPath, setDirPath] = useState('');
@@ -68,6 +69,17 @@ export function ExplorerTab(): React.ReactElement {
   /** Size of the previewed file, from its listing entry (null when unknown). */
   const [previewSize, setPreviewSize] = useState<number | null>(null);
   const [historyPath, setHistoryPath] = useState<string | null>(null);
+  const [focusLine, setFocusLine] = useState<{ line: number; nonce: number } | null>(null);
+
+  // Links from chat replies open the file's preview at the cited line.
+  useEffect(() => {
+    if (request?.tab !== 'explorer') return;
+    const slash = request.path.lastIndexOf('/');
+    setDirPath(slash === -1 ? '' : request.path.slice(0, slash));
+    setPreviewPath(request.path);
+    setPreviewSize(null);
+    setFocusLine(request.line ? { line: request.line, nonce: request.nonce } : null);
+  }, [request]);
 
   // Book switch → back to the root listing.
   useEffect(() => {
@@ -136,7 +148,11 @@ export function ExplorerTab(): React.ReactElement {
           ) : loading ? (
             <div className="pt-8 text-center text-sm text-ne-ink-faint">Loading…</div>
           ) : (
-            <ProseViewer content={isJson ? formatJson(content) : content} raw={!isMarkdown} />
+            <ProseViewer
+              content={isJson ? formatJson(content) : content}
+              raw={!isMarkdown}
+              focusLine={focusLine}
+            />
           )}
         </div>
 
