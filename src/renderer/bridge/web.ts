@@ -126,6 +126,7 @@ export class WsTransport implements BridgeTransport {
   private readonly pending = new Map<string, Pending>();
   private readonly listeners = new Map<string, Set<(...args: unknown[]) => void>>();
   private readonly notifyHandlers = new Set<(title: string, body: string) => void>();
+  private readonly reconnectHandlers = new Set<() => void>();
   private readonly waiters: Array<() => void> = [];
   private backoff = MIN_BACKOFF_MS;
   private failedAttempts = 0;
@@ -152,6 +153,7 @@ export class WsTransport implements BridgeTransport {
         return;
       }
       if (frame.t === 'ready') {
+        const reconnected = this.opened;
         ready = true;
         this.opened = true;
         this.backoff = MIN_BACKOFF_MS;
@@ -160,6 +162,8 @@ export class WsTransport implements BridgeTransport {
         this.sendFrame({ t: 'visibility', visible: !document.hidden });
         if (this.pending.size > 0) this.sendFrame({ t: 'resume', ids: [...this.pending.keys()] });
         for (const w of this.waiters.splice(0)) w();
+        // Push events sent while the socket was down are not replayed: tell the app to re-read what it shows.
+        if (reconnected) for (const h of this.reconnectHandlers) h();
         onFirstReady?.();
       } else this.onFrame(frame);
     });
@@ -245,9 +249,17 @@ export class WsTransport implements BridgeTransport {
   onNotify(handler: (title: string, body: string) => void): void {
     this.notifyHandlers.add(handler);
   }
+
+  /** Called each time the socket is back after a drop (not on the first connection). */
+  onReconnect(handler: () => void): void {
+    this.reconnectHandlers.add(handler);
+  }
 }
 
 // ── Install ──────────────────────────────────────────────────────────────
+
+/** Fired on `window` each time the web bridge reconnects. */
+export const RECONNECTED_EVENT = 'spur:reconnected';
 
 const MANUSCRIPT_ACCEPT = '.md,.markdown,.docx';
 const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif';
@@ -325,6 +337,8 @@ export async function installWebBridge(): Promise<void> {
   api.shell.openPath = async () => 'Opening files on the server is not supported. Use the download button instead.';
 
   transport.onNotify(showNotification);
+  // Stores listen for this to re-read state whose push events were missed while offline.
+  transport.onReconnect(() => window.dispatchEvent(new Event(RECONNECTED_EVENT)));
   document.addEventListener(
     'click',
     () => {

@@ -333,6 +333,37 @@ describe('ChapterDraftJobService: stop', () => {
     expect(steps.auditChapter).not.toHaveBeenCalled();
   });
 
+  it('a stop before the conversation is known cancels the job without spending a draft call', async () => {
+    const { service, steps, chat } = setup();
+    let release: () => void = () => {};
+    chat.getConversations.mockImplementation(() => new Promise((r) => (release = () => r([]))));
+
+    const done = finished(service);
+    await service.start(BOOK);
+    service.stop(BOOK); // the conversation id is not known yet: nothing to abort, but the flag is set
+    expect(chat.abortStream).not.toHaveBeenCalled();
+    release();
+
+    const status = await done;
+    expect(status.state).toBe('stopped');
+    expect(steps.sendChat).not.toHaveBeenCalled();
+  });
+
+  it('a stop during the chapter-list read also cancels before drafting', async () => {
+    const { service, steps, fs } = setup();
+    let release: () => void = () => {};
+    fs.countWordsPerChapter.mockImplementation(() => new Promise((r) => (release = () => r([]))));
+
+    const done = finished(service);
+    await service.start(BOOK);
+    await vi.waitFor(() => expect(service.getStatus(BOOK).conversationId).toBe('conv-1'));
+    service.stop(BOOK);
+    release();
+
+    expect((await done).state).toBe('stopped');
+    expect(steps.sendChat).not.toHaveBeenCalled();
+  });
+
   it('does nothing for a book with no running job', () => {
     const { service, chat } = setup();
     service.stop(BOOK);

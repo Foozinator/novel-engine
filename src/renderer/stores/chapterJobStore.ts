@@ -31,6 +31,10 @@ type ChapterJobState = {
 };
 
 let unsubscribe: (() => void) | null = null;
+let onReconnected: (() => void) | null = null;
+
+/** Same string as `RECONNECTED_EVENT` in `bridge/web.ts`; not imported so the desktop bundle does not load the web bridge. */
+const RECONNECTED_EVENT = 'spur:reconnected';
 
 function refreshAfterJob(status: ChapterJobStatus): void {
   const { bookSlug, conversationId } = status;
@@ -52,8 +56,11 @@ export const useChapterJobStore = create<ChapterJobState>((set, get) => ({
 
   load: async (bookSlug) => {
     try {
+      const was = get().statuses[bookSlug];
       const status = await window.novelEngine.chapterJob.status(bookSlug);
       set((s) => ({ statuses: { ...s.statuses, [bookSlug]: status } }));
+      // A job that ended while this page was away (a locked tablet) never pushed its end here.
+      if (was?.state === 'running' && status.state !== 'running') refreshAfterJob(status);
     } catch (err) {
       console.error('Failed to load the chapter job status:', err);
     }
@@ -70,6 +77,11 @@ export const useChapterJobStore = create<ChapterJobState>((set, get) => ({
 
   listen: () => {
     if (unsubscribe) return;
+    // Pushes sent while the page was offline are lost: after a reconnect, read the status of every book we know of.
+    onReconnected = () => {
+      for (const slug of Object.keys(get().statuses)) void get().load(slug);
+    };
+    window.addEventListener(RECONNECTED_EVENT, onReconnected);
     unsubscribe = window.novelEngine.chapterJob.onEvent((status) => {
       const was = get().statuses[status.bookSlug];
       set((s) => ({ statuses: { ...s.statuses, [status.bookSlug]: status } }));
@@ -83,4 +95,6 @@ export const useChapterJobStore = create<ChapterJobState>((set, get) => ({
 export function resetChapterJobListener(): void {
   unsubscribe?.();
   unsubscribe = null;
+  if (onReconnected) window.removeEventListener(RECONNECTED_EVENT, onReconnected);
+  onReconnected = null;
 }

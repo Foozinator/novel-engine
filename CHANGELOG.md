@@ -32,6 +32,13 @@ The desktop's Auto Draft loop lives in the page, so it stops when a browser tab 
 - `src/test/novelEngineMock.ts` — `chapterJob` namespace and `chapterJob:event` channel.
 - `docs/SERVER.md` — Describes the job; notes that opening Spur from a link on another site shows the login page once.
 
+### Fixed
+- `src/application/ChapterDraftJobService.ts` — A Stop clicked in the first seconds was ignored until the whole draft call finished, because the job can only abort a stream once the conversation is known. The job now checks the stop flag after resolving the conversation and again before the draft call.
+- `src/renderer/stores/chapterJobStore.ts`, `src/renderer/bridge/web.ts` — A page whose connection dropped while a job ended (a locked tablet) kept showing "Stop drafting" and the old word count, because the end event was missed. The web bridge now fires `spur:reconnected` when the socket is back; the store re-reads the status of every book it knows, and refreshes the pipeline, files, word count and open chat when a job ended meanwhile.
+
+### Known limitation
+- Stop cannot cancel the periodic motif audit: it runs under its own conversation ID, which the job does not hold. The desktop Auto Draft loop has the same limit. Stop takes effect when the audit ends.
+
 ### Architecture Impact
 - New service: `ChapterDraftJobService` → `IChatService`, `IFileSystemService`, `IChapterJobSteps` (`createChapterSteps()`).
 - New IPC channels: `chapterJob:start`, `chapterJob:status`, `chapterJob:stop`.

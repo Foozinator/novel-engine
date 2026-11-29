@@ -125,6 +125,23 @@ describe('WsTransport', () => {
     await expect(p).resolves.toBe('the reply');
   });
 
+  it('tells the app when the socket is back, but not on the first connection', async () => {
+    vi.useFakeTimers();
+    const t = new WsTransport();
+    const onReconnect = vi.fn();
+    t.onReconnect(onReconnect);
+    const ready = t.connect();
+    const first = FakeSocket.instances[FakeSocket.instances.length - 1];
+    first.receive({ t: 'ready' });
+    await ready;
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    first.drop();
+    await vi.advanceTimersByTimeAsync(600);
+    FakeSocket.instances[FakeSocket.instances.length - 1].receive({ t: 'ready' });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('reports whether the page is visible when it connects', async () => {
     const { socket } = await connected();
     expect(socket.sent).toContainEqual({ t: 'visibility', visible: true });

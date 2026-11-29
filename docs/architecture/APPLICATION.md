@@ -699,7 +699,7 @@ Flow: find or create Verity's first-draft conversation → list chapters → `se
 - a reply containing `DRAFT_COMPLETE` → `done`, outcome `book-complete`;
 - any other reply → `failed`, quoting the first 300 characters of the reply.
 
-After a drafted chapter: audit (up to `MAX_AUDIT_FIX_RETRIES` tries; only failures containing `timed out`, `aborted`, `network` or `fetch` are retried), fix when the severity is at or above `VERITY_AUDIT_FIX_THRESHOLD`, then the motif audit when `bodyChapterCount()` is a multiple of `MOTIF_AUDIT_CADENCE`. `bodyChapterCount()` leaves out front matter (`00-<n>-…`) and back matter (`z<n>…`). A failed audit, fix or motif audit is a warning and the job still ends `done`. A stop ends the job as `stopped`.
+After a drafted chapter: audit (up to `MAX_AUDIT_FIX_RETRIES` tries; only failures containing `timed out`, `aborted`, `network` or `fetch` are retried), fix when the severity is at or above `VERITY_AUDIT_FIX_THRESHOLD`, then the motif audit when `bodyChapterCount()` is a multiple of `MOTIF_AUDIT_CADENCE`. `bodyChapterCount()` leaves out front matter (`00-<n>-…`) and back matter (`z<n>…`). A failed audit, fix or motif audit is a warning and the job still ends `done`. A stop ends the job as `stopped`. The stop flag is checked after the conversation is resolved, after the chapter list is read, before the draft call, after it, and before each later step. `stop()` aborts only the draft conversation, so a stop during the periodic motif audit (its own conversation ID) takes effect when the audit ends; the desktop auto-draft loop has the same limit.
 
 Before each audit, fix and motif audit it waits (up to 30 s) for the CLI to be idle.
 

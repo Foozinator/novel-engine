@@ -113,6 +113,47 @@ describe('chapterJobStore', () => {
     expect(setActiveConversation).not.toHaveBeenCalled();
   });
 
+  it('re-reads every known book after a reconnect, since pushes sent while offline were lost', async () => {
+    useChapterJobStore.setState({ statuses: { [BOOK]: status(), 'book-y': status({ bookSlug: 'book-y', state: 'done' }) } });
+    mock.chapterJob.status.mockImplementation(async (slug: string) => status({ bookSlug: slug, state: 'done', outcome: 'drafted' }));
+
+    useChapterJobStore.getState().listen();
+    window.dispatchEvent(new Event('spur:reconnected'));
+
+    await vi.waitFor(() => expect(mock.chapterJob.status).toHaveBeenCalledTimes(2));
+    expect(mock.chapterJob.status).toHaveBeenCalledWith(BOOK);
+    expect(mock.chapterJob.status).toHaveBeenCalledWith('book-y');
+    await vi.waitFor(() => expect(useChapterJobStore.getState().statuses[BOOK]?.state).toBe('done'));
+  });
+
+  it('refreshes the book when the re-read shows a job ended while the page was away', async () => {
+    const loadPipeline = vi.fn(() => Promise.resolve());
+    usePipelineStore.setState({ loadPipeline } as never);
+    useChapterJobStore.setState({ statuses: { [BOOK]: status() } });
+    mock.chapterJob.status.mockResolvedValue(status({ state: 'done', outcome: 'drafted', chapterSlug: '03-storm' }));
+
+    await useChapterJobStore.getState().load(BOOK);
+    expect(loadPipeline).toHaveBeenCalledWith(BOOK);
+  });
+
+  it('does not refresh when a re-read finds the job unchanged', async () => {
+    const loadPipeline = vi.fn(() => Promise.resolve());
+    usePipelineStore.setState({ loadPipeline } as never);
+    useChapterJobStore.setState({ statuses: { [BOOK]: status() } });
+    mock.chapterJob.status.mockResolvedValue(status());
+    await useChapterJobStore.getState().load(BOOK);
+    expect(loadPipeline).not.toHaveBeenCalled();
+  });
+
+  it('stops listening for reconnects after the listener is reset', async () => {
+    useChapterJobStore.setState({ statuses: { [BOOK]: status() } });
+    useChapterJobStore.getState().listen();
+    resetChapterJobListener();
+    window.dispatchEvent(new Event('spur:reconnected'));
+    await Promise.resolve();
+    expect(mock.chapterJob.status).not.toHaveBeenCalled();
+  });
+
   it('does not refresh the open book\'s files for another book\'s job', () => {
     const notifyChange = vi.fn();
     useFileChangeStore.setState({ notifyChange } as never);

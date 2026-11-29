@@ -148,9 +148,12 @@ export class ChapterDraftJobService implements IChapterJobService {
     try {
       const conversationId = await this.findOrCreateConversation(bookSlug);
       patch({ conversationId });
+      // `stop()` can only abort a stream once the conversation is known. A stop that came earlier set the flag; honour it.
+      if (stopped()) return this.finish(job, 'stopped');
 
       const slugsBefore = new Set(await this.chapterSlugs(bookSlug));
       const assistantBefore = (await this.chat.getMessages(conversationId)).filter((m) => m.role === 'assistant').length;
+      if (stopped()) return this.finish(job, 'stopped');
 
       // ── Draft ───────────────────────────────────────────────────
       step('drafting', 'Drafting the next chapter…');

@@ -263,7 +263,7 @@ Mirrors the server-side "Draft next chapter" job. It runs no loop: the job lives
 | `load(bookSlug)` | `chapterJob.status()`: a page that opens reads the job's progress or result. A failed read keeps the old value |
 | `start(bookSlug)` | `chapterJob.start()`; rejects with the server's reason when it refuses |
 | `stop(bookSlug)` | `chapterJob.stop()` |
-| `listen()` | Subscribes to `chapterJob:event` once, however often it is called. When a running job ends it refreshes the pipeline, the file list and word count (open book only), and reloads the open chat if it is the job's conversation (the job's stream events carry a call ID the page never made) |
+| `listen()` | Subscribes to `chapterJob:event` once, however often it is called, and to `window`'s `spur:reconnected` event (fired by `bridge/web.ts` each time the socket comes back): push events sent while offline are lost, so it re-reads the status of every known book. When a running job ends, whether by a push or found by a re-read, it refreshes the pipeline, the file list and word count (open book only), and reloads the open chat if it is the job's conversation (the job's stream events carry a call ID the page never made) |
 
 `usePhaseAction` uses it when `getRuntime().chapterJob` is true (browser only): the first-draft phase shows "Draft next chapter" / "Stop drafting" (two clicks, like Stop Auto Draft) and a progress row (stage, then "Chapter drafted", "Draft complete", "Draft failed" or "Draft stopped"). The row's `detail` line shows a failure reason or a skipped audit; `PipelineSpine` renders it. The desktop keeps Auto Draft.
 
@@ -488,6 +488,7 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | Export | Purpose |
 |--------|---------|
 | `WsTransport` | `BridgeTransport` over `/rpc`. Queues calls until the socket is open; reconnects with backoff (0.5 s to 10 s) and sends `resume` for pending calls; shows a "Reconnecting…" banner; reloads to the login page when the upgrade is refused with 401. `call(ch, args, uploads?)` also returns the call's downloads |
+| `onReconnect(handler)` | Called each time the socket is back after a drop, not on the first connection. `installWebBridge()` turns it into a `spur:reconnected` event on `window` (`RECONNECTED_EVENT`) |
 | `installWebBridge()` | Fetches the runtime, connects, builds `createNovelEngineApi(transport)`, replaces the dialog methods with uploads, downloads and in-page choices, hooks notifications (Web Notification, in-page notice when the constructor throws or permission is not granted) and sets `window.novelEngine` |
 
 ### utils/assetUrl.ts

@@ -117,7 +117,7 @@ These appear in the phase header and on the spine's current-phase card:
 
 ### Auto Draft (First Draft)
 
-**Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**. Auto Draft isn't available when you use Spur in a browser (section 20).
+**Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**. Auto Draft isn't available when you use Spur in a browser; use **Draft next chapter** (section 20).
 
 ### Earlier Reports Are Kept
 
@@ -556,7 +556,7 @@ Spur can also run on a server and open in a web browser. Whoever runs the server
 - **Signing in.** Paste the access token the server printed the first time it started. If you lose it, the person running the server can make a new one, which signs everyone out.
 - **Files.** Pickers for importing a manuscript or choosing a cover become uploads. Exports and **Export All Books to ZIP** download to your browser instead of saving to a folder, so there are no **Open Folder** buttons.
 - **Settings.** The data folder is fixed by the server, **Web Access** is read-only, and the Claude CLI is updated on the server, so the update controls are replaced by a note.
-- **Auto Draft** isn't available. It runs in the page and would stop when the page does.
+- **Auto Draft** isn't available. It runs in the page and would stop when the page does. Use **Draft next chapter** in the First Draft phase instead. One click has Verity write the next chapter, then the chapter is audited and fixed as in Auto Draft, and Lumen updates the motif ledger every third chapter. It runs on the server, so it finishes if you close the page. Click **Stop drafting** twice to stop it; the motif ledger update, if it has started, finishes first. If Verity answers with a question instead of writing (for example, she needs a voice profile), the progress row says what she replied, and the chat holds her full answer.
 - **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
 - **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
 - **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.
