@@ -58,4 +58,6 @@ An agent call keeps running on the server if the browser closes or loses its con
 - The session cookie is `HttpOnly` and `SameSite=Strict`. Under HTTPS it is also `Secure` and has the `__Host-` prefix. On plain `http://localhost` browsers refuse that prefix, so a plain cookie name is used there, and only there.
 - The server checks the `Host` and `Origin` of every request and of the WebSocket upgrade.
 - Repeated wrong tokens are slowed down.
+- Signing out, or a session expiring after 30 days, also closes the page's open connection.
+- If the server hits an unexpected error it shuts down and exits non-zero. Run it under something that restarts it (a container's restart policy does).
 - Browser calls can't reach files by path. Imports use files the browser uploaded, or a folder under `SPUR_IMPORT_DIR`.

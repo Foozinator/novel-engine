@@ -31,6 +31,8 @@ export interface RpcDeps {
   guard: (channel: string, args: unknown[]) => GuardResult;
   files: FileStore;
   clients: ClientRegistry;
+  /** Whether a login session is still valid. A socket whose session ended (sign-out, expiry) is closed. */
+  isSessionActive?: (sessionKey: string) => boolean;
   now?: () => number;
 }
 
@@ -53,6 +55,7 @@ export class RpcServer {
       },
       visible: false,
       send: (frame) => ws.send(JSON.stringify(frame)),
+      close: () => ws.close(4401, 'Signed out'),
     };
     this.deps.clients.add(client);
 
@@ -61,6 +64,7 @@ export class RpcServer {
       alive = true;
     });
     const heartbeat = setInterval(() => {
+      if (!this.sessionActive(sessionKey)) return ws.close(4401, 'Session ended');
       if (!alive) return ws.terminate();
       alive = false;
       ws.ping();
@@ -87,6 +91,12 @@ export class RpcServer {
 
   /** Visible for tests. */
   onFrame(client: ClientSocket, frame: ClientFrame): void {
+    // A session ended by sign-out or expiry must not keep a live socket.
+    if (!this.sessionActive(client.sessionKey)) {
+      this.deps.clients.remove(client);
+      client.close();
+      return;
+    }
     switch (frame?.t) {
       case 'visibility':
         client.visible = frame.visible === true;
@@ -99,6 +109,10 @@ export class RpcServer {
         void this.call(client, frame);
         return;
     }
+  }
+
+  private sessionActive(key: string): boolean {
+    return this.deps.isSessionActive ? this.deps.isSessionActive(key) : true;
   }
 
   private session(key: string): SessionState {

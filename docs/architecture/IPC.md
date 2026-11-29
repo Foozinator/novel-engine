@@ -630,6 +630,7 @@ Verity pipeline handlers (`verity:auditChapter`, `verity:fixChapter`, `verity:fi
 
 Behaviour:
 - A call keeps running when its socket closes. The result is kept for 10 minutes (200 per session) under the login session; `resume` replays it, and a call still running is delivered to the session's new socket when it finishes. An unknown ID gets an error saying the result is unknown. Push events sent while a page was disconnected are not replayed: pages re-sync from `chat:getActiveStream` and the other status channels.
+- A socket is closed (code 4401) when its login session ends: on `POST /logout`, or when the session is found revoked or expired on a frame or a 30-second heartbeat.
 - Results are JSON: `undefined` becomes `null` and Dates arrive as strings.
 - `ChannelRouter.kind(channel)` rejects an invoke on a send channel and the reverse.
 - `channelGuard.ts` runs before dispatch (see ARCHITECTURE → Security). Refused channels return an error frame.

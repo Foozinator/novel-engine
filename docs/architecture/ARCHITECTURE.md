@@ -440,7 +440,9 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - No session, no access: an anonymous visitor gets the login page only. Login trades the access token for a random session ID in an `HttpOnly`, `SameSite=Strict` cookie, `__Host-` prefixed and `Secure` unless the server is bound to loopback with loopback origins only (browsers refuse `__Host-` over `http:`, even on localhost). Only a scrypt hash of the token and SHA-256 hashes of session IDs are stored, in `SPUR_STATE_DIR`, which must not contain or be inside the data folder
 - Host and Origin are checked on every request and on the socket upgrade, against exact origins (scheme, host, port). A POST or upgrade without an `Origin` is refused. Plain-HTTP origins that are not loopback are a startup error
 - `channelGuard.ts` refuses `claudeCli:runUpdate`, `dataFolder:change|reset` and `shell:openPath`; drops `window:*` sends; limits `import:preview`/`seriesPreview` to files the server received as uploads and `import:dataFolderPreview|Commit` to the import folder; pins `allowWebFetch` to `SPUR_ALLOW_WEB_FETCH`
-- Uploads and downloads are named by random ID, sanitised, size-capped and swept after 24 hours
+- Sign-out closes the session's open sockets, and each frame and heartbeat re-checks the session, so a revoked or expired login cannot keep a live socket
+- Uploads and downloads are named by random ID, sanitised, size-capped and swept after 24 hours; an upload cut off mid-body is deleted
+- An uncaught exception shuts the server down cleanly (lock and services released) and exits non-zero, for a supervisor to restart
 - One author: the active book is per data folder, so browser tabs share it
 
 ### Data Folder

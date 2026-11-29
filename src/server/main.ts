@@ -22,6 +22,25 @@ import { WebHost } from './WebHost';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * What must be undone on the way out: the data-folder lock, and the services
+ * (watchers, database). Set as startup proceeds, so a failure at any point
+ * releases whatever was already taken.
+ */
+const cleanup: { lock: (() => void) | null; dispose: (() => void) | null } = { lock: null, dispose: null };
+
+function releaseEverything(): void {
+  for (const step of [cleanup.dispose, cleanup.lock]) {
+    try {
+      step?.();
+    } catch (err) {
+      console.error('[server] cleanup failed:', err);
+    }
+  }
+  cleanup.dispose = null;
+  cleanup.lock = null;
+}
+
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
 
@@ -34,6 +53,7 @@ async function main(): Promise<void> {
   if (!lock.acquired) {
     throw new ConfigError(`The data folder is already in use by ${describeHolder(lock.holder)}: ${config.dataDir}`);
   }
+  cleanup.lock = lock.release;
 
   const files = new FileStore(config.stateDir);
   const clients = new ClientRegistry();
@@ -50,10 +70,10 @@ async function main(): Promise<void> {
       events: clients,
     });
   } catch (err) {
-    lock.release();
     if (err instanceof MigrationBackupError) throw new ConfigError(`Cannot start: ${err.message}`);
     throw err;
   }
+  cleanup.dispose = composition.dispose;
 
   // The deployment decides page fetching, not the page (#73).
   await composition.services.settings.update({ allowWebFetch: config.allowWebFetch });
@@ -103,18 +123,24 @@ async function main(): Promise<void> {
     clearInterval(sweeper);
     app.server.close();
     app.server.closeAllConnections();
-    composition.dispose();
-    lock.release();
+    releaseEverything();
     process.exit(0);
   };
   process.on('SIGINT', () => stop('SIGINT'));
   process.on('SIGTERM', () => stop('SIGTERM'));
 }
 
-process.on('uncaughtException', (err) => console.error('[server] uncaught exception:', err));
+// An uncaught exception can leave a request, a job or a half-written file in an unknown state. Unlike
+// the desktop app, the server has a supervisor (a container's restart policy), so stop cleanly and let it restart.
+process.on('uncaughtException', (err) => {
+  console.error('[server] uncaught exception, shutting down:', err);
+  releaseEverything();
+  process.exit(1);
+});
 process.on('unhandledRejection', (err) => console.error('[server] unhandled rejection:', err));
 
 main().catch((err) => {
   console.error(err instanceof ConfigError ? `[server] ${err.message}` : err);
+  releaseEverything();
   process.exit(1);
 });

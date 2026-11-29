@@ -100,6 +100,12 @@ export class AuthStore {
     return key;
   }
 
+  /** True while the session behind a key (from `sessionKey`) exists and has not expired. */
+  isKeyActive(key: string): boolean {
+    const expires = this.sessions.get(key);
+    return expires !== undefined && expires > this.now();
+  }
+
   revoke(raw: string | undefined): void {
     if (raw && this.sessions.delete(sha256(raw))) this.saveSessions();
   }

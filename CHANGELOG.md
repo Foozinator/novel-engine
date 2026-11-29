@@ -48,6 +48,12 @@ A second entry point next to the Electron app. `npm run serve` starts a Node ser
 - `src/renderer/components/PipelineSpine/usePhaseAction.ts` — The first-draft phase shows Auto Draft only where `runtime.autoDraft` is true.
 - `package.json` — `ws` and `@types/ws`; scripts `build:web`, `build:server`, `serve`.
 - `vitest.config.ts` — The node project includes `src/server` and `src/bridge`; `src/server/main.ts` is excluded from coverage.
+- `docs/USER_GUIDE.md` — New section 20, "Using Spur in a Browser", and a pointer from the Auto Draft section. `agents/HELPER.md` is unchanged: it indexes desktop phases, views and buttons, none of which changed.
+
+### Fixed
+- `src/server/http.ts`, `src/server/rpc.ts`, `src/server/ClientRegistry.ts`, `src/server/auth.ts` — Sign-out revoked the cookie but left an already-open socket serving every channel. Sign-out now closes the session's sockets, and every frame and heartbeat re-checks the session (`AuthStore.isKeyActive()`), so an expired session also ends its socket.
+- `src/server/http.ts` — An upload cut off mid-body (a tablet losing Wi-Fi) left a half-written file and an open stream until the 24-hour sweep. It is now removed when the request closes early.
+- `src/server/main.ts` — The data-folder lock was released only on some failed starts. It, and the services, are now released on any failure after they are taken. An uncaught exception now shuts down cleanly and exits non-zero so a supervisor restarts the server, instead of logging and carrying on.
 
 ### Architecture Impact
 - New entry point: `src/server/main.ts`, a second composition root caller of `composeApp()`.

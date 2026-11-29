@@ -232,10 +232,36 @@ describe('a signed-in browser', () => {
     expect((await openSocket({ Cookie: cookie })).status).toBe(403);
   });
 
-  it('is signed out by /logout and by a token reset', async () => {
+  it('is signed out by /logout', async () => {
     const cookie = await login();
     const out = await fetch(`${base}/logout`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: originHeader } });
     expect(out.status).toBe(303);
     expect((await fetch(`${base}/api/runtime`, { headers: { Cookie: cookie } })).status).toBe(401);
+  });
+
+  it('closes a socket that was already open when the browser signs out', async () => {
+    const cookie = await login();
+    const { ws } = await openSocket({ Origin: originHeader, Cookie: cookie });
+    const socket = ws as WebSocket;
+    const closed = new Promise<number>((resolve) => socket.on('close', (code) => resolve(code)));
+
+    await fetch(`${base}/logout`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: originHeader } });
+    expect(await closed).toBe(4401);
+  });
+
+  it('removes the partial file when an upload is cut off', async () => {
+    const cookie = await login();
+    await new Promise<void>((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1', port: config.port, path: '/upload', method: 'POST',
+        headers: { Host: `localhost:${config.port}`, Origin: originHeader, Cookie: cookie, 'X-Filename': 'half.docx', 'Content-Length': '1000000' },
+      });
+      req.on('error', () => resolve()); // the cut-off is the point
+      req.write(Buffer.alloc(1000, 'a'), () => setTimeout(() => { req.destroy(); resolve(); }, 150));
+      req.on('socket', () => undefined);
+      setTimeout(() => reject(new Error('upload test timed out')), 4000);
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fs.readdirSync(app.files.uploadsDir)).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ import {
   type LoginThrottle,
 } from './auth';
 import type { ServerConfig } from './config';
+import type { ClientRegistry } from './ClientRegistry';
 import type { FileStore } from './FileStore';
 import { checkOrigin } from './origin';
 import type { RpcServer } from './rpc';
@@ -30,6 +31,8 @@ export interface HttpDeps {
   throttle: LoginThrottle;
   files: FileStore;
   rpc: RpcServer;
+  /** Open sockets: sign-out closes the session's. */
+  clients: ClientRegistry;
   /** Needed for `/asset/cover/:slug`. */
   booksDir: string;
 }
@@ -111,7 +114,7 @@ export function browserRuntime(config: ServerConfig, chapterJob = false): Runtim
 }
 
 export function createHttpServer(deps: HttpDeps): http.Server {
-  const { config, auth, throttle, files, rpc, booksDir } = deps;
+  const { config, auth, throttle, files, rpc, clients, booksDir } = deps;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
   const send = (res: http.ServerResponse, status: number, body: string, headers: http.OutgoingHttpHeaders = {}): void => {
@@ -189,6 +192,13 @@ export function createHttpServer(deps: HttpDeps): http.Server {
       }
     });
     req.pipe(out);
+    // A client that disconnects mid-body (a tablet losing Wi-Fi) never ends the request.
+    req.on('close', () => {
+      if (req.complete || aborted) return;
+      aborted = true;
+      out.destroy();
+      fs.rmSync(path.dirname(target.path), { recursive: true, force: true });
+    });
     out.on('finish', () => {
       // The path is what the import channels take; the channel guard accepts only paths in the uploads folder.
       if (!aborted) sendJson(res, 200, { id: target.id, name: target.name, path: target.path });
@@ -247,6 +257,8 @@ export function createHttpServer(deps: HttpDeps): http.Server {
 
       if (url.pathname === '/logout' && method === 'POST') {
         auth.revoke(cookieOf(req));
+        // Revoking the cookie is not enough: a socket opened earlier would keep serving every channel.
+        clients.closeSession(sessionKey);
         res.writeHead(303, { ...BASE_HEADERS, Location: '/login', 'Set-Cookie': clearSessionCookie(config.secureCookie), 'Cache-Control': 'no-store' });
         return void res.end();
       }

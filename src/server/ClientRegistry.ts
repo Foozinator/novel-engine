@@ -9,6 +9,8 @@ export interface ClientSocket {
   /** Whether the page reported itself as visible. */
   visible: boolean;
   send(frame: object): void;
+  /** Close the connection. */
+  close(): void;
 }
 
 /**
@@ -25,6 +27,22 @@ export class ClientRegistry implements EventSink {
 
   remove(client: ClientSocket): void {
     this.clients.delete(client);
+  }
+
+  /** Close every socket of a session, e.g. on sign-out. They are removed as their `close` events arrive. */
+  closeSession(sessionKey: string): number {
+    let closed = 0;
+    for (const c of [...this.clients]) {
+      if (c.sessionKey !== sessionKey) continue;
+      try {
+        c.close();
+      } catch {
+        // Already closing.
+      }
+      this.clients.delete(c);
+      closed++;
+    }
+    return closed;
   }
 
   forSession(sessionKey: string): ClientSocket[] {

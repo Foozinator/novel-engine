@@ -66,6 +66,25 @@ describe('AuthStore', () => {
     expect(restarted.sessionKey(undefined)).toBeNull();
   });
 
+  it('says whether a session key is still active, for sockets that outlive a login', async () => {
+    const dir = await makeTempDir();
+    let now = 1_000_000;
+    const auth = new AuthStore(dir, () => now);
+    await auth.init();
+    const raw = auth.createSession();
+    const key = auth.sessionKey(raw) as string;
+    expect(auth.isKeyActive(key)).toBe(true);
+    expect(auth.isKeyActive('unknown')).toBe(false);
+
+    auth.revoke(raw);
+    expect(auth.isKeyActive(key)).toBe(false);
+
+    const second = auth.createSession();
+    const secondKey = auth.sessionKey(second) as string;
+    now += SESSION_TTL_MS + 1;
+    expect(auth.isKeyActive(secondKey)).toBe(false);
+  });
+
   it('expires sessions after 30 days and can revoke one', async () => {
     const dir = await makeTempDir();
     let now = 1_000_000;

@@ -16,8 +16,13 @@ class FakeClient implements ClientSocket {
   isOpen = true;
   visible = false;
   constructor(readonly sessionKey: string) {}
+  closed = false;
   send(frame: object): void {
     this.frames.push(frame as ServerFrame);
+  }
+  close(): void {
+    this.closed = true;
+    this.isOpen = false;
   }
   results() {
     return this.frames.filter((f): f is Extract<ServerFrame, { t: 'result' }> => f.t === 'result');
@@ -206,6 +211,51 @@ describe('RpcServer', () => {
     expect(clients.anyVisible()).toBe(true);
     c.isOpen = false;
     expect(clients.anyVisible()).toBe(false);
+  });
+});
+
+describe('a session that has ended', () => {
+  it('closes its socket on the next frame and runs nothing', async () => {
+    const state = await makeTempDir();
+    const files = new FileStore(state);
+    const clients = new ClientRegistry();
+    const router = new ChannelRouter();
+    const handler = vi.fn(() => 'secret');
+    router.handle('files:read', handler);
+    let active = true;
+    const rpc = new RpcServer({
+      router,
+      guard: createGuard({ uploadsDir: files.uploadsDir, importDir: null, allowWebFetch: false }),
+      files,
+      clients,
+      isSessionActive: () => active,
+    });
+    const c = new FakeClient('s1');
+    clients.add(c);
+
+    rpc.onFrame(c, { t: 'invoke', id: '1', ch: 'files:read', args: [] });
+    await tick();
+    expect(c.results()).toHaveLength(1);
+
+    active = false; // signed out, or expired
+    rpc.onFrame(c, { t: 'invoke', id: '2', ch: 'files:read', args: [] });
+    await tick();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(c.closed).toBe(true);
+    expect(c.results()).toHaveLength(1);
+    expect(clients.size).toBe(0);
+  });
+});
+
+describe('ClientRegistry: closeSession', () => {
+  it('closes only that session\'s sockets', async () => {
+    const { clients, connect } = await setup();
+    const a1 = connect('s1');
+    const a2 = connect('s1');
+    const b = connect('s2');
+    expect(clients.closeSession('s1')).toBe(2);
+    expect([a1.closed, a2.closed, b.closed]).toEqual([true, true, false]);
+    expect(clients.size).toBe(1);
   });
 });
 
