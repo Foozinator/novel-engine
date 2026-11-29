@@ -4,6 +4,35 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-11-28] — Links from chat replies to files, chapter lines and tasks (#117)
+
+### Summary
+
+Replies cite file paths, "ch 12, line 40" and "Task 7", and the author had to find each by hand. Assistant messages (finished and streaming) now turn these into links that open the companion pane at that spot: a file path in the tab that shows it, a chapter plus line in the Chapter tab scrolled to that source line, and "Task N" in `source/project-tasks.md` at its `- [ ] **N.` line. The target block flashes briefly. The reply text is parsed as written and never rewritten; links are added to the rendered HTML only, and only while a book is active. Chapter lines are the same source lines the viewer tags with `data-line` (#35). Not yet checked by hand in the running app.
+
+### Added
+- `src/renderer/utils/replyLinks.ts` — Reference parser (`findReplyReferences`), DOM linkifier (`linkifyReplyHtml`), `refFromElement`, `chapterSlugForNumber`, `findTaskLine`.
+- `src/renderer/utils/openReference.ts` — Resolves a reference and opens the companion pane.
+- `src/renderer/utils/handleReplyLinkClick.ts` — Click handler for rendered replies.
+- `src/renderer/utils/replyLinks.test.ts` — Parser tests for each reference form, linkifier, chapter and task lookup.
+
+### Changed
+- `src/renderer/components/common/ProseViewer.tsx` — New `focusLine` prop (scroll to and flash a source line). `renderWithLineNumbers()` also tags top-level list items with `data-line`, so a task row can be targeted.
+- `src/renderer/components/Workbench/CompanionPane.tsx` — `CompanionDocRequest` gains `line` and the `chapter` / `explorer` tabs. New `openCompanionLocation(path, line?)` and `companionTabForPath()`. A request made before the pane mounts is delivered on mount.
+- `src/renderer/components/Workbench/companion/ChapterTab.tsx`, `ExplorerTab.tsx`, `ReportsTab.tsx`, `SourcesTab.tsx` — Handle a request with a line and pass `focusLine` to `ProseViewer`. Chapter selects the chapter; Explorer opens the file's preview.
+- `src/renderer/components/Chat/MessageBubble.tsx`, `src/renderer/components/Chat/StreamingMessage.tsx` — Linkify assistant HTML when a book is active; click opens the reference.
+- `src/renderer/styles/globals.css` — `.ne-reply-link` and `.ne-line-flash` styles.
+- `src/renderer/components/common/ProseViewer.test.tsx`, `src/renderer/components/Chat/MessageBubble.test.tsx` — Cover `focusLine`, list-item line tags and link clicks.
+- `docs/architecture/RENDERER.md` — New utils section; `ProseViewer` and `CompanionPane` rows.
+
+### Architecture Impact
+- None — no wiring changes, no IPC changes. Renderer only. `MessageBubble` and `StreamingMessage` now read `bookStore.activeSlug`.
+
+### Migration Notes
+- None.
+
+---
+
 ## [2026-11-28] — Forge: reply format and one numbering scheme (#116)
 
 ### Summary

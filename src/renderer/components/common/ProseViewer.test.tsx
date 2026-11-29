@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, renderHook, screen, waitFor, act } from '@testing-library/react';
 import { marked } from 'marked';
 import { DEFAULT_SETTINGS } from '@domain/constants';
@@ -66,6 +66,37 @@ describe('ProseViewer', () => {
   });
 });
 
+describe('ProseViewer focusLine', () => {
+  const src = '# Title\n\nOne\n\n- [ ] **1. A**\n- [ ] **2. B**\n\nEnd';
+
+  it('scrolls to and flashes the block holding the line, with no gutter numbers', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const { container } = render(<ProseViewer content={src} focusLine={{ line: 6, nonce: 9001 }} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).not.toContain('ne-prose-lines');
+    const flashed = root.querySelector('.ne-line-flash');
+    expect(flashed?.tagName).toBe('LI');
+    expect(flashed?.textContent).toContain('2. B');
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it('picks the block starting at or before a line inside a wrapped paragraph', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const { container } = render(<ProseViewer content={'A\nb\nc\n\nNext'} focusLine={{ line: 3, nonce: 9002 }} />);
+    expect(container.querySelector('.ne-line-flash')?.textContent).toContain('A');
+  });
+
+  it('does not replay a request it already handled when remounted', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const focus = { line: 1, nonce: 9003 };
+    render(<ProseViewer content={src} focusLine={focus} />).unmount();
+    render(<ProseViewer content={src} focusLine={focus} />);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+  });
+});
+
 describe('renderWithLineNumbers', () => {
   const lineOf = (html: string): string[] =>
     [...html.matchAll(/<(\w+) data-line="(\d+)"/g)].map((m) => `${m[1]}:${m[2]}`);
@@ -88,7 +119,12 @@ describe('renderWithLineNumbers', () => {
   });
 
   it('normalises CRLF line endings', () => {
-    expect(lineOf(renderWithLineNumbers('One\r\n\r\nTwo\r\n\r\n* a'))).toEqual(['p:1', 'p:3', 'ul:5']);
+    expect(lineOf(renderWithLineNumbers('One\r\n\r\nTwo\r\n\r\n* a'))).toEqual(['p:1', 'p:3', 'ul:5', 'li:5']);
+  });
+
+  it('tags each top-level list item with its own line, not nested ones', () => {
+    const src = '# Plan\n\n- [ ] **1. One**\n  - option a\n- [x] **2. Two**\n\nText';
+    expect(lineOf(renderWithLineNumbers(src))).toEqual(['h1:1', 'ul:3', 'li:3', 'li:5', 'p:7']);
   });
 
   it('skips a leading blank run', () => {
