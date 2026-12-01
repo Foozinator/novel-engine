@@ -145,6 +145,28 @@ describe('author edit tracking', () => {
     ]);
   });
 
+  it('tracks chapter 01 and keeps front matter and back matter out', async () => {
+    fs.files.set('book/chapters/01-one/draft.md', 'alpha\nbeta');
+    fs.files.set('book/chapters/00-1-dedication/draft.md', 'for you');
+    fs.files.set('book/chapters/z0-thanks/draft.md', 'thanks');
+    await service.snapshotContent('book', 'chapters/01-one/draft.md', 'alpha\nbeta', 'agent');
+    await service.snapshotContent('book', 'chapters/00-1-dedication/draft.md', 'for you', 'agent');
+    await service.snapshotContent('book', 'chapters/z0-thanks/draft.md', 'thanks', 'agent');
+    fs.files.set('book/chapters/01-one/draft.md', 'alpha\nAUTHOR');
+    fs.files.set('book/chapters/00-1-dedication/draft.md', 'for them');
+    fs.files.set('book/chapters/z0-thanks/draft.md', 'thanks!');
+
+    const statuses = await service.getChapterEditStatuses('book');
+    expect(statuses.map((s) => s.chapterSlug)).toContain('01-one');
+    expect(statuses.map((s) => s.chapterSlug)).not.toContain('00-1-dedication');
+    expect(statuses.map((s) => s.chapterSlug)).not.toContain('z0-thanks');
+
+    const section = await service.buildAuthorEditsSection('book');
+    expect(section).toContain('chapters/01-one/draft.md');
+    expect(section).not.toContain('dedication');
+    expect(section).not.toContain('z0-thanks');
+  });
+
   it('builds the author-edits prompt section with unified diffs, or null when clean', async () => {
     expect(await service.buildAuthorEditsSection('book')).toBeNull(); // no baseline → no edits
 

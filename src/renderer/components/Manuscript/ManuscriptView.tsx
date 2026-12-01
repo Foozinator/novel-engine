@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isTextFilePath } from '@domain/constants';
+import { isTextFilePath, isVerityDraftPath } from '@domain/constants';
 import type { ManuscriptAssembly } from '@domain/types';
 import { useBookStore } from '../../stores/bookStore';
 import { useCliActivityStore } from '../../stores/cliActivityStore';
@@ -15,12 +15,6 @@ import { ProseViewer, useBookFile } from '../common/ProseViewer';
 import { VersionHistoryModal } from '../common/VersionHistoryModal';
 import { ChapterRail, useChapterList } from './ChapterRail';
 import { UserEditsDiffModal } from './UserEditsDiffModal';
-
-/** Verity-authored chapter drafts (body chapters 02+) get tracked-edit UI: every change is versioned and surfaced to Verity. */
-function isVerityDraft(path: string): boolean {
-  const match = path.match(/^chapters\/(\d+)-[^/]+\/draft\.md$/);
-  return match !== null && parseInt(match[1], 10) >= 2;
-}
 
 type ReaderScope = 'chapter' | 'book';
 type Mode = 'reader' | 'editor';
@@ -252,7 +246,7 @@ export function ManuscriptView(): React.ReactElement {
   /** Bumped after a discard-revert to force the editor to reload from disk. */
   const [editorReloadKey, setEditorReloadKey] = useState(0);
   /** Tracked-edit UI for Verity drafts — editable, with every change versioned. */
-  const isTrackedDraft = editorPath !== null && isVerityDraft(editorPath);
+  const isTrackedDraft = editorPath !== null && isVerityDraftPath(editorPath);
   /**
    * Images and other binaries never reach the editor: it decodes them as
    * UTF-8, and saving that text back destroys the file (#83).

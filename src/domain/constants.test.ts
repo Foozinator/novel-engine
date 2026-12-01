@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAgentName } from '@domain/types';
 import {
+  isBodyChapterSlug,
+  isVerityDraftPath,
   toStoredBookPath,
   bookTitleFromPitch,
   describeBookTitleConflict,
@@ -561,5 +563,29 @@ describe('isTextFilePath', () => {
     expect(isTextFilePath('.md')).toBe(false);
     expect(isTextFilePath('notes.md/cover')).toBe(false);
     expect(isTextFilePath('')).toBe(false);
+  });
+});
+
+describe('isBodyChapterSlug / isVerityDraftPath', () => {
+  it('treats chapter 01 and up as body chapters', () => {
+    expect(isBodyChapterSlug('01-opening')).toBe(true);
+    expect(isBodyChapterSlug('02-the-burger')).toBe(true);
+    expect(isBodyChapterSlug('10-finale')).toBe(true);
+  });
+
+  it('keeps front matter and back matter out', () => {
+    expect(isBodyChapterSlug('00-0-copyright')).toBe(false);
+    expect(isBodyChapterSlug('00-1-dedication')).toBe(false);
+    expect(isBodyChapterSlug('z0-acknowledgments')).toBe(false);
+    expect(isBodyChapterSlug('notes')).toBe(false);
+  });
+
+  it('matches only a body chapter draft.md path', () => {
+    expect(isVerityDraftPath('chapters/01-opening/draft.md')).toBe(true);
+    expect(isVerityDraftPath('chapters\\01-opening\\draft.md')).toBe(true);
+    expect(isVerityDraftPath('chapters/00-0-copyright/draft.md')).toBe(false);
+    expect(isVerityDraftPath('chapters/z0-back/draft.md')).toBe(false);
+    expect(isVerityDraftPath('chapters/01-opening/notes.md')).toBe(false);
+    expect(isVerityDraftPath('source/pitch.md')).toBe(false);
   });
 });
