@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-11-22 (#79)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -132,6 +132,7 @@ Key behavior:
 | `StreamSessionTracker.ts` | Tracks active stream sessions for orphan detection/recovery. |
 | `ClaudeCliUpdater.ts` | Implements `IClaudeCliUpdater`. `getVersion()` parses `claude --version`; `update()` runs `claude update` (180s timeout) and re-reads the version → `updated` / `up-to-date` / `failed` (with stdout+stderr) / `busy` (an injected `isBusy()` — the composition root passes `claudeClient.hasActiveProcesses()`; a running `claude.exe` blocks the update on Windows) / `not-installed`. |
 | `FableProbe.ts` | Implements `IFableProbe`. Runs `claude -p` against the `fable` alias with the cheapest flag set available on subscription auth (`FABLE_PROBE_ARGS`: replacement `--system-prompt`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`), cwd `os.tmpdir()`, 60s timeout. `classifyFableProbeOutput()` → `unavailable` (CLI model-access message) / `available` (JSON with `is_error !== true`) / `error` (timeout, missing CLI, other). |
+| `quota.ts` | `parseRateLimitEvent()` reads the CLI's undocumented `rate_limit_event` (`unifiedWindows.five_hour` / `seven_day`, `utilization` as a fraction; checked against `/usage` on CLI 2.1.318); null when the shape differs. `parseUsageText()` reads the `Current session` and `Current week (all models)` lines of `/usage`. `ClaudeQuotaProbe` runs `claude -p /usage` (`QUOTA_PROBE_ARGS`, about 1.5s, 20s timeout): no model call, no tokens. `ClaudeCodeClient.setQuotaListener()` receives the snapshot from each event. |
 | `index.ts` | Barrel export |
 
 Key behavior:

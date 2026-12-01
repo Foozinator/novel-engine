@@ -35,7 +35,7 @@ If you used the original Novel Engine on this computer, the app first asks what 
 - **Icon rail** (left edge). Top: **Library**, **Workspace**, **Manuscript**, **Exports**, **Query Manager**. Bottom: **Help** (the lightbulb), **Statistics**, **Settings**. Workspace, Manuscript, Exports and Query Manager need a book selected.
 - **Title bar**: shows where you are. The **Search** pill opens the command palette.
 - **Command palette** (`Ctrl+K`, or `⌘K` on macOS): jump to any view, book, pipeline phase or chapter, or run an action such as New Book, Import, Hot Take, Find & Replace, Pitch an idea with Spark or Export as EPUB.
-- **Status bar** (bottom): the agent that's working, its model (for example "Opus 5.5"), the tool it's using and the file it's on, plus a token count. The button at the right opens the **activity drawer**, which shows each agent call in detail and lets you stop one.
+- **Status bar** (bottom): the agent that's working, its model (for example "Opus 5.5"), the tool it's using and the file it's on, plus a token count. On a Claude subscription it also shows how much of your usage limits you've used, like `5h 30% · wk 29%` (the five-hour and weekly limits). It turns amber near the limit and red close to it or when you're using extra usage. Hover for reset times. It refreshes after each agent call and every ten minutes. Pay-per-token accounts and local models show no usage there. The button at the right opens the **activity drawer**, which shows each agent call in detail and lets you stop one.
 - **Help** opens the Help & FAQ assistant, which answers questions about the app.
 
 ### Guided Tours

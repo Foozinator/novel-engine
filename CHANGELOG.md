@@ -4,6 +4,44 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-01] — Claude quota in the status bar (#51)
+
+### Summary
+
+The status bar now shows how much of a Claude subscription's five-hour and weekly limits is used (`5h 30% · wk 29%`). Figures come from the `rate_limit_event` the CLI sends on every call, and from an idle probe, `claude -p /usage`, which spends no tokens and returns in about 1.5s. The probe runs at launch and every 10 minutes while no agent is running. `utilization` is a fraction; it matches `/usage` (checked on CLI 2.1.318). Accounts with no quota (API key, local models) show nothing. Spend for pay-per-token accounts is not done; it waits on #15. Idle checks on other providers found nothing to read: `--version` and model lists carry no usage.
+
+### Added
+- `src/infrastructure/claude-cli/quota.ts` — `rate_limit_event` and `/usage` parsers, `ClaudeQuotaProbe`
+- `src/application/QuotaService.ts` — latest snapshot per provider, idle refresh, change callback
+- `src/renderer/stores/quotaStore.ts` — snapshots, subscription, refresh
+- `src/renderer/components/StatusBar/quotaDisplay.ts` — formatting, thresholds, reset handling
+- Tests: `quota.test.ts`, `QuotaService.test.ts`, `quotaDisplay.test.ts`
+
+### Changed
+- `src/domain/types.ts` — Added `QuotaWindow`, `QuotaSnapshot`
+- `src/domain/interfaces.ts` — Added `IQuotaProbe`, `IQuotaService`
+- `src/domain/channels.ts` — Added push channel `quota:changed`
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — `processStreamEvent` handles `rate_limit_event`; added `setQuotaListener()`
+- `src/main/composition.ts`, `src/main/ipc/handlers.ts`, `src/preload/index.ts` — wiring for `quota:get`, `quota:refresh`
+- `src/renderer/components/StatusBar/StatusBar.tsx` — centre quota section
+- `docs/USER_GUIDE.md`, `agents/HELPER.md` — status bar description
+
+### Fixed
+- `src/application/QuotaService.ts` — `record()` keeps a window the new snapshot lacks (a call may report one), and the idle probe keeps the overage flag from the last call. `refresh()` drops a probe result older than a snapshot recorded while it ran, and skips the probe when `canProbe` says no (composition: Claude CLI not detected, or a Claude call running)
+- `src/domain/types.ts` — `QuotaWindow.capturedAt`, so a carried-over window keeps its own age
+- `src/renderer/components/StatusBar/quotaDisplay.ts` — label-only (probe) windows are hidden after 30 minutes without a refresh instead of lingering for the full window length
+- `src/infrastructure/claude-cli/quota.ts` — strips ANSI codes before matching `/usage`, and logs once when non-empty output isn't recognised
+
+### Architecture Impact
+- New service: QuotaService → IQuotaProbe (ClaudeQuotaProbe); ClaudeCodeClient → QuotaService via `setQuotaListener`
+- New IPC channels: `quota:get`, `quota:refresh`; push event `quota:changed`
+- New Zustand store: `quotaStore`
+
+### Migration Notes
+None
+
+---
+
 ## [2026-12-01] — Stable book id, folders that stay put, one title page, no PDF (#125, #148, #132)
 
 ### Summary

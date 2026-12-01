@@ -7,9 +7,10 @@ import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { nanoid } from 'nanoid';
 
 import type { IClaudeClient, IModelProvider, IDatabaseService } from '@domain/interfaces';
-import type { AppSettings, MessageRole, StreamEvent, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
+import type { AppSettings, MessageRole, QuotaSnapshot, StreamEvent, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
 import { CHARS_PER_TOKEN, CLAUDE_CLI_ALLOWED_BASH_COMMANDS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
 import { StreamSessionTracker } from './StreamSessionTracker';
+import { parseRateLimitEvent } from './quota';
 
 const execFileAsync = promisify(execFile);
 
@@ -528,12 +529,26 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
    * blocks (thinking, text, tool_use). We translate these into the StreamEvent
    * types that the renderer expects.
    */
+  private quotaListener?: (snapshot: QuotaSnapshot) => void;
+
+  /** Receives the quota snapshot from each `rate_limit_event` (subscription accounts only). */
+  setQuotaListener(listener: (snapshot: QuotaSnapshot) => void): void {
+    this.quotaListener = listener;
+  }
+
   private processStreamEvent(
     event: Record<string, unknown>,
     tracker: StreamSessionTracker,
     onEvent: (event: StreamEvent) => void,
   ): void {
     const eventType = event.type as string;
+
+    // === rate_limit_event — quota windows; not part of the chat stream ===
+    if (eventType === 'rate_limit_event') {
+      const snapshot = parseRateLimitEvent(event);
+      if (snapshot) this.quotaListener?.(snapshot);
+      return;
+    }
 
     // === result — final summary with token usage ===
     if (eventType === 'result') {

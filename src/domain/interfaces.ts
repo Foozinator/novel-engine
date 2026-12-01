@@ -81,6 +81,7 @@ import type {
   WordCountSnapshot,
   FableProbeStatus,
   FableProbeResult,
+  QuotaSnapshot,
 } from './types';
 
 /** Reads the installed Claude CLI version and runs `claude update`. */
@@ -104,6 +105,20 @@ export interface IClaudeCliUpdateService {
 /** Sends one minimal request to the `fable` alias to see if this account can use it. Billed when it succeeds. */
 export interface IFableProbe {
   probe(): Promise<{ status: FableProbeStatus; detail?: string }>;
+}
+
+/** Reads quota without a model call (the CLI's `/usage` command). Returns null when the account has no quota or the output isn't recognised. */
+export interface IQuotaProbe {
+  probe(): Promise<QuotaSnapshot | null>;
+}
+
+export interface IQuotaService {
+  /** Latest snapshot per provider. Empty until a call has run or a refresh has succeeded. */
+  getSnapshots(): QuotaSnapshot[];
+  /** Records a snapshot from a provider's call and notifies listeners. */
+  record(snapshot: QuotaSnapshot): void;
+  /** Runs the idle probe. No tokens are spent. Returns the snapshots afterwards. */
+  refresh(): Promise<QuotaSnapshot[]>;
 }
 
 export interface IFableAccessService {

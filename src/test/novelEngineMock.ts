@@ -290,6 +290,11 @@ export function installNovelEngineMock(overrides: BridgeOverrides = {}): NovelEn
         checkedAt: '2026-11-12T12:00:00.000Z',
       })),
     },
+    quota: {
+      get: vi.fn(async () => []),
+      refresh: vi.fn(async () => []),
+      onChanged: vi.fn(() => () => {}),
+    },
     agents: {
       list: vi.fn(async () => []),
       get: vi.fn(async () => makeAgentMeta()),

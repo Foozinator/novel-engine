@@ -28,6 +28,7 @@ import type {
   IStatisticsService,
   IClaudeCliUpdateService,
   IFableAccessService,
+  IQuotaService,
   IQueryService,
 } from '@domain/interfaces';
 import type {
@@ -99,6 +100,7 @@ export interface IpcServices {
   query: IQueryService;
   claudeCliUpdate: IClaudeCliUpdateService;
   fableAccess: IFableAccessService;
+  quota: IQuotaService;
 }
 
 export interface IpcPaths {
@@ -170,6 +172,10 @@ export function registerIpcHandlers(
 
   // On demand only — a successful probe is a billed Fable request.
   handle('claudeCli:checkFableAccess', () => services.fableAccess.check());
+
+  // Quota: the latest snapshots, and an idle refresh that spends no tokens.
+  handle('quota:get', () => services.quota.getSnapshots());
+  handle('quota:refresh', () => services.quota.refresh());
 
   handle('settings:detectOllamaCli', () => services.settings.detectOllamaCli());
 
