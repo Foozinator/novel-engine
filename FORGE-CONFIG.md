@@ -17,7 +17,7 @@
 ## Stack
 
 **Language(s):** TypeScript 5
-**Runtime:** Node.js 22 (Electron 33)
+**Runtime:** Node.js 22 (Electron 45)
 **Framework(s):** Electron Forge, React 18, Tailwind CSS v4
 **Package manager:** npm
 **Build system:** Vite (via Electron Forge Vite plugin)

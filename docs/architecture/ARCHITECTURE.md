@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-11-25 (#72)
+> Last updated: 2026-12-01 (#42, #43)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -434,13 +434,13 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Shell | Electron | 33.4.11 |
+| Shell | Electron | 45.5.0 |
 | Bundler | Vite (via Electron Forge) | ^5.4.21 |
 | Framework | React | ^18.3.0 |
 | Language | TypeScript | ~5.5.0 |
 | Styling | Tailwind CSS | ^4.0.0 |
 | State | Zustand | ^5.0.0 |
-| Database | better-sqlite3 | ^11.0.0 |
+| Database | better-sqlite3 | ^13.2.0 (N-API; one prebuilt binary loads in both Node and Electron; needs Node 22+) |
 | AI Backend | Claude Code CLI, Codex CLI | (system-installed) |
 | Build | Pandoc | (bundled binary) |
 | IDs | nanoid | 3 |
@@ -466,6 +466,6 @@ E2E rules (`e2e/launch.ts`):
 - `findPackagedExecutable()` looks for `out/Novel Engine Spur-<platform>-<arch>/novel-engine-spur[.exe]` (names from `forge.config.ts`).
 - `settings.json` is seeded (`initialized`, all tours completed, CLI update reminder off) so onboarding and tours don't block the UI.
 - The environment is reduced to a GUI allow-list. PATH (and on Linux/macOS, SHELL, which `fixShellPath()` reads) point at stub `claude`/`codex`/`ollama` commands that exit 127. No model CLI runs and nothing is billed.
-- The packaged binary is used instead of `.vite/build/index.js` because it carries its own Electron-ABI better-sqlite3; the root `node_modules` copy may be built for Node after `npm test`.
+- The packaged binary is used because it is the artifact users run. better-sqlite3 is N-API, so the same binary loads under Node (Vitest) and Electron; there is no ABI rebuild step.
 - Packaging needs `resources/pandoc` (`npm run download-pandoc` once).
 - The release workflow (`.github/workflows/release.yml`) runs the same spec against the `make` output: required on Linux x64 (under `xvfb-run`), report-only on Windows.
