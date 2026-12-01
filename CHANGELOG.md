@@ -32,6 +32,12 @@ Every book now has an `id` (UUID) in `about.json`. The EPUB book ID is built fro
 - `FileSystemService.reconcileBookSlugs` and `DatabaseService.updateBookSlug` — Folders no longer follow titles, so nothing renames or migrates them.
 - #79 refusal of a title that matches an existing book — Replaced by folder suffixes.
 
+### Fixed
+- `src/main/ipc/handlers.ts` — `syncBooks` also runs after unarchive, restore pitch, promote pitch, manuscript, series and data-folder import, and `books:updateMeta` (keeps `books.title` current), so new books get `book_id` without a restart.
+- `src/infrastructure/database/DatabaseService.ts` — `syncBooks` no longer sets `book_id` to NULL for rows whose folder is gone; it warns when a book can't be registered (id or folder taken).
+- `src/infrastructure/filesystem/FileSystemService.ts` — `about.json` writes use a unique temp name and run one at a time per book (`updateBookMeta`, `ensureBookId`, `ensureBookIds`). `shelvePitch` and `shelvePitchDraft` pick a free name in `_pitches/` (`-2`, ...) so books with the same title no longer overwrite each other's shelved pitch; re-shelving the same book updates its own file.
+- Tests: `DatabaseService.books.test.ts`, `FileSystemService.books.test.ts`, `FileSystemService.pitches.test.ts`.
+
 ### Architecture Impact
 - New function: `syncBooks` (`src/application/syncBooks.ts`), called from `composition.ts` and `books:create`.
 - Schema change: new table `books(id PK, folder UNIQUE, title)`; `book_id` added to `conversations`, `file_versions`, `word_count_snapshots`, `stream_sessions`.

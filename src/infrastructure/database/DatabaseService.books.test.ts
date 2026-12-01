@@ -58,4 +58,22 @@ describe('syncBooks', () => {
       book_id: 'pseudo-pitch-room',
     });
   });
+
+  it('keeps book_id on rows whose folder vanished from disk (#148 review)', () => {
+    conv('c1', 'foo');
+    db.syncBooks([{ id: 'id-foo', folder: 'foo', title: 'Foo' }]);
+
+    expect(db.syncBooks([{ id: 'id-foo', folder: 'foo-v2', title: 'Foo' }])).toEqual([]);
+
+    expect(raw().prepare(`SELECT book_id FROM conversations WHERE id = 'c1'`).get()).toEqual({ book_id: 'id-foo' });
+  });
+
+  it('warns when a book cannot be registered', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    db.syncBooks([
+      { id: 'id-1', folder: 'foo', title: 'Foo' },
+      { id: 'id-1', folder: 'foo-copy', title: 'Foo' },
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"foo-copy"'));
+  });
 });

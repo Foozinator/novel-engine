@@ -365,3 +365,22 @@ describe('ensureBookId', () => {
     expect(await lib.service.ensureBookId('lacks')).toBe(minted);
   });
 });
+
+describe('about.json writes', () => {
+  it('concurrent updateBookMeta, ensureBookId and ensureBookIds lose nothing and leave no temp files', async () => {
+    await seedBook(lib, 'busy', { rawAbout: JSON.stringify({ title: 'Busy', genre: 'Horror' }) });
+
+    await Promise.all([
+      lib.service.updateBookMeta('busy', { title: 'Busier' }),
+      lib.service.ensureBookId('busy'),
+      lib.service.ensureBookIds(() => false),
+      lib.service.updateBookMeta('busy', { author: 'Jo' }),
+    ]);
+
+    const about = JSON.parse(await readFile(path.join(lib.booksDir, 'busy', 'about.json'), 'utf-8'));
+    expect(about).toMatchObject({ title: 'Busier', author: 'Jo', genre: 'Horror' });
+    expect(about.id).toMatch(/^[0-9a-f-]{36}$/);
+    const { readdir } = await import('node:fs/promises');
+    expect((await readdir(path.join(lib.booksDir, 'busy'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});

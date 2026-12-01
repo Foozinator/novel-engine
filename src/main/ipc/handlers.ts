@@ -268,6 +268,13 @@ export function registerIpcHandlers(
 
   // === Books ===
 
+  /** Re-registers books after a handler added, restored or retitled one (#148). Never fails the handler. */
+  const resyncBooks = (): Promise<void> =>
+    syncBooks(services.fs, services.db).then(
+      () => undefined,
+      (err) => console.warn('[books] syncBooks failed:', err),
+    );
+
   handle('books:list', () => services.fs.listBooks());
 
   handle('books:getActiveSlug', () => services.fs.getActiveBookSlug());
@@ -280,7 +287,7 @@ export function registerIpcHandlers(
   handle('books:create', async (_, title: string) => {
     const settings = await services.settings.load();
     const meta = await services.fs.createBook(title, settings.authorName);
-    await syncBooks(services.fs, services.db).catch((err) => console.warn('[books:create] syncBooks failed:', err));
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -292,7 +299,9 @@ export function registerIpcHandlers(
   handle('books:getMeta', (_, slug: string) => services.fs.getBookMeta(slug));
 
   handle('books:updateMeta', async (_, slug: string, partial: Partial<BookMeta>) => {
-    return services.fs.updateBookMeta(slug, partial);
+    const updated = await services.fs.updateBookMeta(slug, partial);
+    await resyncBooks(); // keeps books.title current
+    return updated;
   });
 
   handle('books:wordCount', (_, slug: string) => services.fs.countWordsPerChapter(slug));
@@ -320,6 +329,7 @@ export function registerIpcHandlers(
 
   handle('books:unarchive', async (_, slug: string) => {
     const meta = await services.fs.unarchiveBook(slug);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -352,6 +362,7 @@ export function registerIpcHandlers(
 
   handle('import:commit', async (_, config: ImportCommitConfig) => {
     const result = await services.manuscriptImport.commit(config);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(result.bookSlug);
     return result;
   });
@@ -395,9 +406,11 @@ export function registerIpcHandlers(
     services.dataFolderImport.preview(sourcePath),
   );
 
-  handle('import:dataFolderCommit', (_, config: DataFolderImportConfig) =>
-    services.dataFolderImport.commit(config),
-  );
+  handle('import:dataFolderCommit', async (_, config: DataFolderImportConfig) => {
+    const result = await services.dataFolderImport.commit(config);
+    await resyncBooks();
+    return result;
+  });
 
   // ── Series Import ──────────────────────────────────────────────────
 
@@ -426,6 +439,7 @@ export function registerIpcHandlers(
 
   handle('import:seriesCommit', async (_, config: SeriesImportCommitConfig) => {
     const result = await services.seriesImport.commit(config);
+    await resyncBooks();
 
     // Set the first book as active so the user lands somewhere useful
     if (result.volumeResults.length > 0) {
@@ -791,6 +805,7 @@ export function registerIpcHandlers(
 
   handle('pitches:restore', async (_, pitchSlug: string, title?: string) => {
     const meta = await services.fs.restorePitch(pitchSlug, typeof title === 'string' ? title : undefined);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -809,6 +824,7 @@ export function registerIpcHandlers(
 
   handle('pitchRoom:promote', async (_, convId: string, title?: string) => {
     const meta = await services.fs.promotePitchToBook(convId, typeof title === 'string' ? title : undefined);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });

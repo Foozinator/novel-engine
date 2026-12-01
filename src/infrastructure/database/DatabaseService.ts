@@ -492,12 +492,17 @@ export class DatabaseService implements IDatabaseService {
       const insert = this.db.prepare(
         'INSERT OR IGNORE INTO books (id, folder, title) VALUES (?, ?, ?)',
       );
-      for (const b of books) insert.run(b.id, b.folder, b.title);
+      for (const b of books) {
+        if (insert.run(b.id, b.folder, b.title).changes === 0) {
+          console.warn(`[syncBooks] book "${b.folder}" (${b.id}) not registered: its id or folder is already taken`);
+        }
+      }
       for (const t of tables) {
         this.db
           .prepare(
             `UPDATE ${t} SET book_id = (SELECT id FROM books WHERE folder = ${t}.book_slug)
-             WHERE book_id IS NOT (SELECT id FROM books WHERE folder = ${t}.book_slug)`,
+             WHERE EXISTS (SELECT 1 FROM books WHERE folder = ${t}.book_slug)
+               AND book_id IS NOT (SELECT id FROM books WHERE folder = ${t}.book_slug)`,
           )
           .run();
       }

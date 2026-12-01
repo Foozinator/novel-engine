@@ -74,10 +74,24 @@ const KNOWN_BOOK_META_KEYS: ReadonlySet<keyof BookMeta> = new Set([
 ]);
 
 export class FileSystemService implements IFileSystemService {
+  /** Tail of the pending about.json writes per file, so read-modify-write cycles run one at a time. */
+  private aboutLocks = new Map<string, Promise<unknown>>();
+
   constructor(
     private booksDir: string,
     private userDataDir: string,
   ) {}
+
+  private withAboutLock<T>(aboutPath: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.aboutLocks.get(aboutPath) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    this.aboutLocks.set(aboutPath, tail);
+    void tail.then(() => {
+      if (this.aboutLocks.get(aboutPath) === tail) this.aboutLocks.delete(aboutPath);
+    });
+    return run;
+  }
 
   getBooksPath(): string {
     return this.booksDir;
@@ -306,6 +320,11 @@ export class FileSystemService implements IFileSystemService {
   }
 
   async updateBookMeta(slug: string, partial: Partial<BookMeta>): Promise<BookMeta> {
+    const aboutPath = resolveBookPath(this.booksDir, slug, 'about.json');
+    return this.withAboutLock(aboutPath, () => this.updateBookMetaLocked(slug, partial));
+  }
+
+  private async updateBookMetaLocked(slug: string, partial: Partial<BookMeta>): Promise<BookMeta> {
     // Keep the whole parsed file: agents add keys BookMeta doesn't model
     // (genre, subgenre, audience, comp titles) and later agents read them.
     const about = await this.readAboutJson(slug);
@@ -335,17 +354,25 @@ export class FileSystemService implements IFileSystemService {
 
   /** Write about.json through a temp file and rename, so a crash never leaves it half-written. */
   private async writeAboutAtomic(aboutPath: string, about: Record<string, unknown>): Promise<void> {
-    const tmp = `${aboutPath}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(about, null, 2), 'utf-8');
-    await fs.rename(tmp, aboutPath);
+    const tmp = `${aboutPath}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(tmp, JSON.stringify(about, null, 2), 'utf-8');
+      await fs.rename(tmp, aboutPath);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 
   async ensureBookId(slug: string): Promise<string> {
-    const about = await this.readAboutJson(slug);
-    if (typeof about.id === 'string' && about.id) return about.id;
-    const id = randomUUID();
-    await this.writeAboutAtomic(resolveBookPath(this.booksDir, slug, 'about.json'), { ...about, id });
-    return id;
+    const aboutPath = resolveBookPath(this.booksDir, slug, 'about.json');
+    return this.withAboutLock(aboutPath, async () => {
+      const about = await this.readAboutJson(slug);
+      if (typeof about.id === 'string' && about.id) return about.id;
+      const id = randomUUID();
+      await this.writeAboutAtomic(aboutPath, { ...about, id });
+      return id;
+    });
   }
 
   // ── Project Manifest ─────────────────────────────────────────────
@@ -850,10 +877,19 @@ export class FileSystemService implements IFileSystemService {
       needNew.push(...group.slice(1));
     }
 
+    let written = 0;
     for (const e of needNew) {
-      await this.writeAboutAtomic(e.aboutPath, { ...e.about, id: randomUUID() });
+      // Re-read under the lock: skip a file that changed since the scan.
+      await this.withAboutLock(e.aboutPath, async () => {
+        const fresh = JSON.parse(await fs.readFile(e.aboutPath, 'utf-8')) as Record<string, unknown>;
+        if (fresh.id !== e.about.id) return;
+        await this.writeAboutAtomic(e.aboutPath, { ...fresh, id: randomUUID() });
+        written++;
+      }).catch((err: unknown) => {
+        console.warn(`[FileSystemService] ensureBookIds: could not update "${e.slug}":`, err);
+      });
     }
-    return needNew.length;
+    return written;
   }
 
   async getCoverImageAbsolutePath(bookSlug: string): Promise<string | null> {
@@ -937,7 +973,9 @@ export class FileSystemService implements IFileSystemService {
     }
 
     const meta = await this.getBookMeta(bookSlug);
-    const slug = this.slugify(meta.title);
+    // Books may share a title, so a taken name gets a suffix. Shelving the same
+    // book again replaces its own earlier pitch.
+    const slug = await this.freePitchSlug(this.slugify(meta.title), bookSlug);
     const now = new Date().toISOString();
 
     // Extract logline from first non-heading paragraph if not provided
@@ -970,6 +1008,27 @@ export class FileSystemService implements IFileSystemService {
       shelvedAt: now,
       shelvedFrom: bookSlug,
     };
+  }
+
+  /**
+   * A shelved-pitch name not yet used in `_pitches/`: `base`, then `base-2`, ...
+   * A file shelved from `sameBook` counts as free, so re-shelving updates it.
+   */
+  private async freePitchSlug(base: string, sameBook?: string): Promise<string> {
+    const root = base || 'untitled';
+    const pitchesDir = path.join(this.booksDir, '_pitches');
+    for (let n = 1; ; n++) {
+      const slug = n === 1 ? root : `${root}-${n}`;
+      let existing: string;
+      try {
+        existing = await fs.readFile(path.join(pitchesDir, `${slug}.md`), 'utf-8');
+      } catch {
+        return slug; // ENOENT
+      }
+      if (sameBook && existing.split(/\r?\n/).includes(`shelvedFrom: ${sameBook}`)) {
+        return slug;
+      }
+    }
   }
 
   async restorePitch(pitchSlug: string, title?: string): Promise<BookMeta> {
@@ -1072,7 +1131,7 @@ export class FileSystemService implements IFileSystemService {
     // Extract title from first heading
     const titleMatch = pitchContent.match(/^#\s+(.+)$/m);
     const title = titleMatch?.[1]?.trim() || 'Untitled Pitch';
-    const slug = this.slugify(title);
+    const slug = await this.freePitchSlug(this.slugify(title));
     const now = new Date().toISOString();
 
     // Extract logline from first non-heading paragraph if not provided
