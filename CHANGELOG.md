@@ -51,6 +51,31 @@ Every book now has an `id` (UUID) in `about.json`. The EPUB book ID is built fro
 
 ---
 
+## [2026-12-01] — Author edits to chapter 01 are tracked (#135)
+
+### Summary
+
+Four places treated "chapter number 2 or higher" as the Verity drafts, a rule from when `01-dedication` was front matter. Story chapters now start at 01, so chapter 01 had no tracked-edit bar, no editing pause while an agent worked, an Edit button in the Explorer, and its author edits were left out of Verity's "Author Edits Since Your Last Draft" section. The rule is now one domain helper. `BuildService` had the same threshold and refused to build a book whose only body chapter was 01; it uses the helper too. A pre-2026-03-21 book that still has `01-dedication` now gets that chapter tracked like any other. That is harmless, so there is no migration.
+
+### Added
+- `src/domain/constants.ts` — `isBodyChapterSlug()` and `isVerityDraftPath()`
+- `src/domain/constants.test.ts` — tests for both helpers, including front and back matter
+
+### Changed
+- `src/renderer/components/Manuscript/ManuscriptView.tsx` — uses `isVerityDraftPath()`; chapter 01 gets the tracked bar, **View my changes** and the agent-activity pause
+- `src/renderer/components/Workbench/companion/ExplorerTab.tsx` — uses `isVerityDraftPath()`; no Edit button on chapter 01
+- `src/application/VersionService.ts` — `getChapterEditStatuses()` uses `isBodyChapterSlug()`
+- `src/application/BuildService.ts` — body-chapter check uses `isBodyChapterSlug()`
+- `src/renderer/components/Manuscript/ManuscriptView.test.tsx`, `src/renderer/components/Workbench/companion/ExplorerTab.test.tsx`, `src/application/VersionService.test.ts`, `src/application/BuildService.test.ts` — chapter 01 cases
+
+### Architecture Impact
+- None — no wiring changes
+
+### Migration Notes
+- None
+
+---
+
 ## [2026-11-28] — Links from chat replies to files, chapter lines and tasks (#117)
 
 ### Summary

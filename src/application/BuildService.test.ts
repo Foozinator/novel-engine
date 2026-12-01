@@ -127,6 +127,16 @@ describe('build', () => {
     expect(progress).toContainEqual(expect.stringContaining('No story chapters found'));
   });
 
+  it('builds a book whose only body chapter is 01', async () => {
+    fs.files.delete('book/chapters/02-the-turn/draft.md');
+    fs.files.delete('book/chapters/10-finale/draft.md');
+    fs.files.set('book/chapters/01-opening/draft.md', 'opening prose here');
+
+    const result = await build();
+
+    expect(result.success).toBe(true);
+  });
+
   it('one failing format leaves the other successful; both failing means failure', async () => {
     wirePandoc(['epub3']);
     const partial = await build();
