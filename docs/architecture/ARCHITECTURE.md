@@ -98,7 +98,7 @@ src/
 │   ├── ChapterValidator.ts                  # Validates/corrects chapter file placement
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
-│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB/PDF
+│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
 │   ├── UsageService.ts                      # Token tracking, cost estimation
 │   ├── RevisionQueueService.ts              # Parses Forge output, executes revision sessions
 │   ├── revisionGate.ts                      # Revision-queue completion marker check + gate classification

@@ -80,7 +80,7 @@ When an agent's files exist, the phase shows as finished, and the user clicks **
 - Chat with an agent: Workspace → pick the phase on the spine → chat. A fresh phase shows a starter card with **Common starting points**.
 - Read or edit chapters: Manuscript (Reader / Editor). Other book files: Workspace → companion pane → Explorer.
 - Revision queue: **Open Revision Queue** (Revision and Mechanical Fixes phases) or the **Ad Hoc Revisions** chip.
-- Build Word and EPUB files: Exports → **Build manuscript**. No PDF is built.
+- Build Word and EPUB files: Exports → **Build manuscript**.
 - Series and series bible: Library → **Manage series**.
 - Models, thinking, web access: Settings → Writing. Reading font and size: Settings → Appearance → Reading. Data folder and agent prompts: Settings → Profile.
 

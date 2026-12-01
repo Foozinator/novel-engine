@@ -103,6 +103,41 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    description: 'Add books table and book_id to conversations, file_versions, word_count_snapshots, stream_sessions (#148)',
+    sql: '',
+    apply: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS books (
+          id      TEXT PRIMARY KEY,
+          folder  TEXT NOT NULL UNIQUE,
+          title   TEXT NOT NULL DEFAULT ''
+        );
+        INSERT OR IGNORE INTO books (id, folder, title) VALUES
+          ('pseudo-pitch-room', '__pitch-room__', 'Pitch Room'),
+          ('pseudo-helper', '__helper__', 'Helper');
+      `);
+      // book_slug stays; book_id is filled by DatabaseService.syncBooks (the
+      // folder -> id map lives in about.json, which SQL can't read) and by the
+      // triggers below for rows written afterwards.
+      for (const table of ['conversations', 'file_versions', 'word_count_snapshots', 'stream_sessions']) {
+        if (!tableExists(db, table)) continue;
+        addColumnIfMissing(db, table, 'book_id', 'TEXT');
+        db.exec(`
+          CREATE INDEX IF NOT EXISTS idx_${table}_book_id ON ${table}(book_id);
+          CREATE TRIGGER IF NOT EXISTS trg_${table}_book_id
+            AFTER INSERT ON ${table}
+            WHEN NEW.book_id IS NULL
+            BEGIN
+              UPDATE ${table}
+                SET book_id = (SELECT id FROM books WHERE folder = NEW.book_slug)
+                WHERE rowid = NEW.rowid;
+            END;
+        `);
+      }
+    },
+  },
 ];
 
 /** Highest version in `MIGRATIONS` — the schema version this build migrates to. */

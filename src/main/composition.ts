@@ -42,6 +42,7 @@ import { ClaudeCliUpdateService } from '@app/ClaudeCliUpdateService';
 import { FableAccessService } from '@app/FableAccessService';
 import { QueryService } from '@app/QueryService';
 import { AutoTurnResumer } from '@app/AutoTurnResumer';
+import { syncBooks } from '@app/syncBooks';
 
 import type { EventSink, HostAdapter } from './host';
 import type { IpcServices } from './ipc/handlers';
@@ -241,17 +242,15 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
 
   const providers = new AutoTurnResumer(providerRegistry);
 
-  // 3.5 Auto-reconcile any book folders whose name diverged from the
-  //      title stored in about.json (e.g. after a direct on-disk edit).
-  //      This runs once at startup before the window opens, so it is
-  //      transparent to the user.
+  // 3.5 Give every book an id and rebuild the books table (#148). The
+  //     folder name no longer follows the title, so nothing is renamed here.
   try {
-    const slugMigrations = await fs.reconcileBookSlugs();
-    for (const { oldSlug, newSlug } of slugMigrations) {
-      db.updateBookSlug(oldSlug, newSlug);
+    const orphans = await syncBooks(fs, db);
+    if (orphans.length > 0) {
+      console.warn('[startup] history rows reference folders with no book:', orphans.join(', '));
     }
   } catch (err) {
-    console.warn('[startup] reconcileBookSlugs failed:', err);
+    console.warn('[startup] syncBooks failed:', err);
   }
 
   // 4. Instantiate application services

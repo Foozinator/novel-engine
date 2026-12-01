@@ -482,10 +482,42 @@ export class DatabaseService implements IDatabaseService {
     return rows.map(mapUsageRow);
   }
 
-  // === Book slug migration ===
+  // === Books table (#148) ===
 
-  updateBookSlug(oldSlug: string, newSlug: string): void {
-    this.db.prepare('UPDATE conversations SET book_slug = ? WHERE book_slug = ?').run(newSlug, oldSlug);
+  syncBooks(books: Array<{ id: string; folder: string; title: string }>): string[] {
+    const tables = ['conversations', 'file_versions', 'word_count_snapshots', 'stream_sessions'];
+    const run = this.db.transaction(() => {
+      // Pseudo-books keep their fixed ids; everything else is rebuilt.
+      this.db.prepare(`DELETE FROM books WHERE id NOT LIKE 'pseudo-%'`).run();
+      const insert = this.db.prepare(
+        'INSERT OR IGNORE INTO books (id, folder, title) VALUES (?, ?, ?)',
+      );
+      for (const b of books) insert.run(b.id, b.folder, b.title);
+      for (const t of tables) {
+        this.db
+          .prepare(
+            `UPDATE ${t} SET book_id = (SELECT id FROM books WHERE folder = ${t}.book_slug)
+             WHERE book_id IS NOT (SELECT id FROM books WHERE folder = ${t}.book_slug)`,
+          )
+          .run();
+      }
+      const orphans = new Set<string>();
+      for (const t of tables) {
+        const rows = this.db
+          .prepare(`SELECT DISTINCT book_slug FROM ${t} WHERE book_id IS NULL`)
+          .all() as { book_slug: string }[];
+        for (const r of rows) orphans.add(r.book_slug);
+      }
+      return [...orphans].sort();
+    });
+    return run();
+  }
+
+  hasBookHistory(bookSlug: string): boolean {
+    for (const t of ['conversations', 'file_versions', 'word_count_snapshots']) {
+      if (this.db.prepare(`SELECT 1 FROM ${t} WHERE book_slug = ? LIMIT 1`).get(bookSlug)) return true;
+    }
+    return false;
   }
 
   // === Stream Events ===

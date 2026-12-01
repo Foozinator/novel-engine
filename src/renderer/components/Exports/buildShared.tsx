@@ -9,11 +9,10 @@ export const FORMAT_LABELS: Record<BuildFormat, string> = {
   md: 'Markdown',
   docx: 'Word Document',
   epub: 'EPUB',
-  pdf: 'PDF',
 };
 
 /** Formats produced by BuildService, in display order. */
-export const KNOWN_FORMATS: BuildFormat[] = ['md', 'docx', 'epub', 'pdf'];
+export const KNOWN_FORMATS: BuildFormat[] = ['md', 'docx', 'epub'];
 
 /** Build output filenames based on the book slug. */
 export function getOutputFilename(slug: string, format: BuildFormat): string {

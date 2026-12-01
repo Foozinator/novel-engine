@@ -165,16 +165,14 @@ describe('books namespace', () => {
     expect(result).toEqual({ slug: 'new-book', title: 'My Title' });
   });
 
-  it('books:updateMeta migrates conversations and refires the hook only on slug change', async () => {
-    svc.fs.updateBookMeta.mockResolvedValue({ slug: 'old-slug', title: 'Same' });
-    await invoke('books:updateMeta', 'old-slug', { title: 'Same' });
-    expect(svc.db.updateBookSlug).not.toHaveBeenCalled();
-    expect(hooks.onActiveBookChanged).not.toHaveBeenCalled();
+  it('books:updateMeta saves the metadata and never refires the active-book hook (the folder stays put, #148)', async () => {
+    svc.fs.updateBookMeta.mockResolvedValue({ slug: 'old-slug', title: 'Renamed' });
 
-    svc.fs.updateBookMeta.mockResolvedValue({ slug: 'new-slug', title: 'Renamed' });
-    await invoke('books:updateMeta', 'old-slug', { title: 'Renamed' });
-    expect(svc.db.updateBookSlug).toHaveBeenCalledWith('old-slug', 'new-slug');
-    expect(hooks.onActiveBookChanged).toHaveBeenCalledWith('new-slug');
+    const result = await invoke('books:updateMeta', 'old-slug', { title: 'Renamed' });
+
+    expect(svc.fs.updateBookMeta).toHaveBeenCalledWith('old-slug', { title: 'Renamed' });
+    expect(result).toEqual({ slug: 'old-slug', title: 'Renamed' });
+    expect(hooks.onActiveBookChanged).not.toHaveBeenCalled();
   });
 
   it('books:uploadCover returns null on a canceled dialog and saves the picked file', async () => {

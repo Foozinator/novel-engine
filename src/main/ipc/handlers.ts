@@ -65,6 +65,7 @@ import type {
   PromptSyncResult,
   PromptSyncStatus,
 } from '@domain/types';
+import { syncBooks } from '@app/syncBooks';
 import type { NotificationManager } from '../notifications';
 import { chooseDataFolder, resetDataFolder } from '../dataFolderDialogs';
 import type { EventSink, HostAdapter } from '../host';
@@ -279,6 +280,7 @@ export function registerIpcHandlers(
   handle('books:create', async (_, title: string) => {
     const settings = await services.settings.load();
     const meta = await services.fs.createBook(title, settings.authorName);
+    await syncBooks(services.fs, services.db).catch((err) => console.warn('[books:create] syncBooks failed:', err));
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -290,12 +292,7 @@ export function registerIpcHandlers(
   handle('books:getMeta', (_, slug: string) => services.fs.getBookMeta(slug));
 
   handle('books:updateMeta', async (_, slug: string, partial: Partial<BookMeta>) => {
-    const updated = await services.fs.updateBookMeta(slug, partial);
-    if (updated.slug !== slug) {
-      services.db.updateBookSlug(slug, updated.slug);
-      hooks?.onActiveBookChanged?.(updated.slug);
-    }
-    return updated;
+    return services.fs.updateBookMeta(slug, partial);
   });
 
   handle('books:wordCount', (_, slug: string) => services.fs.countWordsPerChapter(slug));
