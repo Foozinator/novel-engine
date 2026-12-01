@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-01 (#42, #43)
+> Last updated: 2026-12-01 (#42, #43, #51)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -67,6 +67,7 @@ src/
 │   │   ├── StreamSessionTracker.ts          # Tracks active stream sessions for orphan recovery
 │   │   ├── ClaudeCliUpdater.ts              # `claude --version` / `claude update` (refused while busy)
 │   │   ├── FableProbe.ts                    # On-demand minimal request to the `fable` alias
+│   │   ├── quota.ts                         # `rate_limit_event` + `/usage` parsers; ClaudeQuotaProbe (idle, no tokens)
 │   │   └── index.ts
 │   ├── codex-cli/
 │   │   ├── CodexCliClient.ts                # Spawns `codex exec --json`, streams events, lifecycle
@@ -98,7 +99,7 @@ src/
 │   ├── ChapterValidator.ts                  # Validates/corrects chapter file placement
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
-│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB/PDF
+│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
 │   ├── UsageService.ts                      # Token tracking, cost estimation
 │   ├── RevisionQueueService.ts              # Parses Forge output, executes revision sessions
 │   ├── revisionGate.ts                      # Revision-queue completion marker check + gate classification
@@ -114,6 +115,7 @@ src/
 │   ├── streamUsage.ts                      # StreamUsage helpers: add across attempts, pick fields for recording
 │   ├── ClaudeCliUpdateService.ts           # Weekly Claude CLI update reminder + runs the update
 │   ├── FableAccessService.ts               # On-demand Fable access check; adds Fable to Claude models
+│   ├── QuotaService.ts                    # Latest quota snapshot per provider; idle refresh via probe
 │   ├── QueryService.ts                    # Query tracker I/O, target CRUD, AI query letter generation via Quill
 │   ├── import/
 │   │   └── ChapterDetector.ts               # Pure chapter break detection utility
@@ -312,6 +314,10 @@ FableAccessService
 ├── ISettingsService (SettingsService)
 ├── IFableProbe (FableProbe)
 └── IProviderRegistry (ProviderRegistry)
+
+QuotaService
+└── IQuotaProbe (ClaudeQuotaProbe)
+    (ClaudeCodeClient.setQuotaListener → QuotaService.record; onChange → `quota:changed`)
 
 BookWatcher(booksDir, callback)
 BooksDirWatcher(booksDir, callback)

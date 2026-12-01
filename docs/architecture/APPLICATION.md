@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-11-23 (#61)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -258,15 +258,19 @@ Dependencies: `IFileSystemService`, `pandocPath: string`, `booksDir: string`
 
 | Method | What It Does |
 |--------|-------------|
-| `build(bookSlug, onProgress)` | Concatenates chapters → writes output.md → runs Pandoc for DOCX/EPUB/PDF |
+| `build(bookSlug, onProgress)` | Concatenates chapters → writes output.md → runs Pandoc for DOCX/EPUB |
 | `isPandocAvailable()` | Checks if Pandoc binary exists and is executable |
 
 **Build flow:**
 1. Read all chapters in order from `chapters/` directory
 2. Concatenate into `dist/output.md` with chapter headings
-3. Run Pandoc for each requested format (DOCX, EPUB, PDF)
+3. Run Pandoc for DOCX and EPUB, each with `--metadata=identifier:urn:uuid:<about.json id>` (`ensureBookId`, saved on the first build, #125). The assembled markdown has no title page of its own: it starts with a YAML block (title, author, lang, identifier, JSON-quoted) and Pandoc builds the one title page
 4. Report progress via callback
 5. Return `BuildResult` with paths and any errors
+
+### syncBooks (function)
+
+File: `src/application/syncBooks.ts`. `syncBooks(fs, db)` runs `fs.ensureBookIds`, lists live and archived books, then `db.syncBooks`. Called at startup (`composition.ts`) and after `books:create` (#148). Returns orphan folders.
 
 ### ClaudeCliUpdateService
 
@@ -290,6 +294,18 @@ Dependencies: `ISettingsService`, `IFableProbe`, `IProviderRegistry`, optional c
 | `check()` | Runs the probe, saves `{ status, checkedAt, detail? }` to `lastFableProbe`. On `available`, appends `FABLE_MODEL_INFO` to the `claude-cli` provider's models via `updateProviderConfig` (persisted) unless already listed. Never removes Fable on a negative result. |
 
 Only the Settings button calls it. Nothing probes at launch: a successful probe is a billed Fable request.
+
+### QuotaService
+
+File: `src/application/QuotaService.ts`
+
+Dependencies: `IQuotaProbe`, an `onChange(snapshots)` callback (the composition root passes `events.broadcast('quota:changed', …)`), a `canProbe()` gate (composition: Claude CLI detected and no Claude call running), optional clock
+
+| Method | What It Does |
+|--------|-------------|
+| `getSnapshots()` | Latest `QuotaSnapshot` per provider. Empty until a call has run or a refresh succeeded. Never persisted. |
+| `record(snapshot)` | Stores it and calls `onChange`. Windows the snapshot lacks are kept from the previous one; a probe snapshot keeps the previous overage flag. `ClaudeCodeClient.setQuotaListener` feeds it from each `rate_limit_event`. |
+| `refresh()` | Runs the probe (`claude -p /usage`, no model call) and records a non-null result. Keeps the old snapshot otherwise, and drops a result older than a snapshot recorded while it ran. Does nothing when `canProbe()` is false. |
 
 ### UsageService
 

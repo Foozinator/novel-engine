@@ -23,6 +23,12 @@ const TREE: FileEntry[] = [
     isDirectory: true,
     children: [
       {
+        name: '01-opening',
+        path: 'chapters/01-opening',
+        isDirectory: true,
+        children: [{ name: 'draft.md', path: 'chapters/01-opening/draft.md', isDirectory: false }],
+      },
+      {
         name: '02-the-burger',
         path: 'chapters/02-the-burger',
         isDirectory: true,
@@ -101,9 +107,19 @@ describe('ExplorerTab', () => {
 
     fireEvent.click(await screen.findByText('chapters'));
     // Chapter card exposes a Draft quick-access button
-    fireEvent.click(await screen.findByRole('button', { name: 'Draft' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Draft' }))[1]);
 
     expect(await screen.findByText('Chapter prose.')).toBeInTheDocument();
+    expect(screen.queryByTitle(/in the manuscript editor/)).toBeNull();
+  });
+
+  it('hides the Edit affordance for chapter 01 too', async () => {
+    renderExplorer({ 'chapters/01-opening/draft.md': 'Opening prose.' });
+
+    fireEvent.click(await screen.findByText('chapters'));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Draft' }))[0]);
+
+    expect(await screen.findByText('Opening prose.')).toBeInTheDocument();
     expect(screen.queryByTitle(/in the manuscript editor/)).toBeNull();
   });
 

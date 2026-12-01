@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-11-22 (#79)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -43,7 +43,7 @@ Key behavior:
 | File | Purpose |
 |------|---------|
 | `schema.ts` | CREATE TABLE statements, WAL mode, foreign keys, migration guards |
-| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v5) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
+| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v6) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
 | `backup.ts` | Pre-migration snapshot (#58): `backupBeforeMigrations`, `pruneMigrationBackups`, `MigrationBackupError` |
 | `DatabaseService.ts` | Implements `IDatabaseService`. Prepared statements for all queries. |
 | `bookHistory.ts` | Per-book history snapshots: export, merge, revert, stats (#37; the seam for #36 archives) |
@@ -56,7 +56,7 @@ Key behavior:
 - Explicit snake_case → camelCase mapping in every query method
 - `pruneStreamEvents(olderThanDays)` deletes old event data
 - `persistStreamEventBatch()` wraps inserts in a transaction for bulk efficiency
-- `updateBookSlug` migrates conversation references on slug rename. It does not rewrite `file_versions`, `word_count_snapshots` or `stream_sessions` (known gap, spike #36).
+- `syncBooks(books)` (#148) rebuilds the `books` table (keeping the two pseudo-book rows), sets `book_id` where it is NULL or stale from the `folder` match, and returns folders that history rows use but no book has. Orphan rows are kept. `hasBookHistory(slug)` backs the duplicate-id rule. Queries still key on `book_slug`; the folder never changes now, so `book_id` is the stable handle for later work.
 
 Pre-migration snapshot (`backup.ts`, #58):
 - `new DatabaseService(dbPath, { migrationBackupDir })` calls `backupBeforeMigrations` on the fresh connection, before `initializeSchema`. Only `src/main/composition.ts` passes the option (`{userData}/backups`). Tests and the `SourceDataFolder` temp copy don't.
@@ -107,12 +107,12 @@ Key behavior:
 
 Key behavior:
 - `FileSystemService` constructor takes `booksDir` and `userDataPath`
-- `createBook` generates slug from title (`slugifyBookTitle`), creates directory structure with `about.json`. It never writes into an existing book (#79): it throws `describeBookTitleConflict()` when `findTitleConflict(title)` finds one, then claims the folder with a non-recursive `mkdir` so a folder that appears after the check fails with `EEXIST`
-- `findTitleConflict(title)` scans `books/` and `books/_archived/`: an entry whose name lowercases to the slug, or whose `about.json` title slugifies to it. Reserved `_`/`.` folders are skipped. It reads every `about.json`, so it is O(books)
+- `createBook` picks the folder once: `slugifyBookTitle(title)`, with `-2`, `-3` added while a live or archived folder of that name exists (any case), then claims it with a non-recursive `mkdir`. It mints `about.json.id` (UUID). Two books may share a title (#148)
+- `findTitleConflict(title)` always returns null. Kept for callers that warn before creating
 - `getBookMeta` throws when `about.json` is missing, isn't valid JSON, or isn't a JSON object
-- `updateBookMeta` writes the five `BookMeta` fields (`title`, `author`, `status`, `created`, `coverImage`) over the parsed `about.json`. Other keys (genre, subgenre, audience, comp titles written by agents) keep their values and their position. Unknown keys in the `partial` are ignored. A title that changes the slug renames the folder first, after the same check as `createBook` (live and archived, any case), skipping the book's own folder
+- `updateBookMeta` writes the `BookMeta` fields (`title`, `author`, `status`, `created`, `coverImage`) over the parsed `about.json`, atomically (temp file + rename). Other keys (genre, subgenre, audience, comp titles, `id`) keep their values and position. Unknown keys, `slug` and `id` in the `partial` are ignored. A title change never renames the folder
 - `restorePitch(pitchSlug, title?)` and `promotePitchToBook(conversationId, title?)` take an optional replacement title for when the pitch's own title is taken
-- `reconcileBookSlugs` renames folders whose name no longer matches the slugified title
+- `ensureBookIds(hasHistory)` gives every live and archived book an `id`. Duplicate ids (hand-copied folders): the folder `hasHistory` reports keeps it, else the older `created`, else the first name; the rest get new ids. `ensureBookId(slug)` does one book (BuildService calls it). Writes are atomic
 - `saveCoverImage` copies image into book directory, updates `about.json` through `updateBookMeta`
 - `archiveBook`/`unarchiveBook` moves books to/from `_archived/` subdirectory; `unarchiveBook` removes the book's `.claude/` folder
 - Every book-relative path goes through `resolveBookPath()` (read/write/delete/rename/exists/list, covers, word counts, manifest). Pitch slugs and draft IDs go through `safeSegment()`. A `coverImage` outside the book reads as no cover
@@ -132,6 +132,7 @@ Key behavior:
 | `StreamSessionTracker.ts` | Tracks active stream sessions for orphan detection/recovery. |
 | `ClaudeCliUpdater.ts` | Implements `IClaudeCliUpdater`. `getVersion()` parses `claude --version`; `update()` runs `claude update` (180s timeout) and re-reads the version → `updated` / `up-to-date` / `failed` (with stdout+stderr) / `busy` (an injected `isBusy()` — the composition root passes `claudeClient.hasActiveProcesses()`; a running `claude.exe` blocks the update on Windows) / `not-installed`. |
 | `FableProbe.ts` | Implements `IFableProbe`. Runs `claude -p` against the `fable` alias with the cheapest flag set available on subscription auth (`FABLE_PROBE_ARGS`: replacement `--system-prompt`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`), cwd `os.tmpdir()`, 60s timeout. `classifyFableProbeOutput()` → `unavailable` (CLI model-access message) / `available` (JSON with `is_error !== true`) / `error` (timeout, missing CLI, other). |
+| `quota.ts` | `parseRateLimitEvent()` reads the CLI's undocumented `rate_limit_event` (`unifiedWindows.five_hour` / `seven_day`, `utilization` as a fraction; checked against `/usage` on CLI 2.1.318); null when the shape differs. `parseUsageText()` reads the `Current session` and `Current week (all models)` lines of `/usage`. `ClaudeQuotaProbe` runs `claude -p /usage` (`QUOTA_PROBE_ARGS`, about 1.5s, 20s timeout): no model call, no tokens. `ClaudeCodeClient.setQuotaListener()` receives the snapshot from each event. |
 | `index.ts` | Barrel export |
 
 Key behavior:
@@ -289,6 +290,16 @@ Key behavior:
 | `updated_at` | TEXT | NOT NULL | ISO 8601, defaults to datetime('now') |
 
 Index: `idx_conversations_book_slug` on `book_slug`
+
+Migration v6 (#148) adds `book_id TEXT` (indexed) to `conversations`, `file_versions`, `word_count_snapshots` and `stream_sessions`, plus an AFTER INSERT trigger on each that fills it from `books.folder = book_slug`.
+
+### `books`
+
+| Column | Type | Constraints | Notes |
+|--------|------|-------------|-------|
+| `id` | TEXT | PK | `about.json.id`; `pseudo-pitch-room` and `pseudo-helper` for the two pseudo-books |
+| `folder` | TEXT | NOT NULL UNIQUE | Folder name (`book_slug` in other tables) |
+| `title` | TEXT | NOT NULL DEFAULT '' | Copy of the title, refreshed by `syncBooks` |
 
 ### `messages`
 

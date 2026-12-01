@@ -6,7 +6,7 @@ import { SettingsService } from '@infra/settings';
 import { DatabaseService, makeSourceDataFolderOpener } from '@infra/database';
 import { AgentService } from '@infra/agents';
 import { FileSystemService, BookWatcher, BooksDirWatcher } from '@infra/filesystem';
-import { ClaudeCodeClient, ClaudeCliUpdater, FableProbe } from '@infra/claude-cli';
+import { ClaudeCodeClient, ClaudeCliUpdater, FableProbe, ClaudeQuotaProbe } from '@infra/claude-cli';
 import { CodexCliClient } from '@infra/codex-cli';
 import { OllamaCodeClient, OllamaCliRunner } from '@infra/ollama-cli';
 import { LlamaServerClient } from '@infra/llama-server';
@@ -40,8 +40,10 @@ import { DashboardService } from '@app/DashboardService';
 import { StatisticsService } from '@app/StatisticsService';
 import { ClaudeCliUpdateService } from '@app/ClaudeCliUpdateService';
 import { FableAccessService } from '@app/FableAccessService';
+import { QuotaService } from '@app/QuotaService';
 import { QueryService } from '@app/QueryService';
 import { AutoTurnResumer } from '@app/AutoTurnResumer';
+import { syncBooks } from '@app/syncBooks';
 
 import type { EventSink, HostAdapter } from './host';
 import type { IpcServices } from './ipc/handlers';
@@ -241,17 +243,15 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
 
   const providers = new AutoTurnResumer(providerRegistry);
 
-  // 3.5 Auto-reconcile any book folders whose name diverged from the
-  //      title stored in about.json (e.g. after a direct on-disk edit).
-  //      This runs once at startup before the window opens, so it is
-  //      transparent to the user.
+  // 3.5 Give every book an id and rebuild the books table (#148). The
+  //     folder name no longer follows the title, so nothing is renamed here.
   try {
-    const slugMigrations = await fs.reconcileBookSlugs();
-    for (const { oldSlug, newSlug } of slugMigrations) {
-      db.updateBookSlug(oldSlug, newSlug);
+    const orphans = await syncBooks(fs, db);
+    if (orphans.length > 0) {
+      console.warn('[startup] history rows reference folders with no book:', orphans.join(', '));
     }
   } catch (err) {
-    console.warn('[startup] reconcileBookSlugs failed:', err);
+    console.warn('[startup] syncBooks failed:', err);
   }
 
   // 4. Instantiate application services
@@ -293,6 +293,12 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   );
   // Fable access is checked only on demand from Settings: the probe is billed.
   const fableAccess = new FableAccessService(settings, new FableProbe(), providerRegistry);
+  // Quota figures arrive with each Claude call; the probe reads them at idle without a model call.
+  const quota = new QuotaService(new ClaudeQuotaProbe(), (snapshots) => events.broadcast('quota:changed', snapshots),
+    // No probe without the Claude CLI, or while a Claude call is running.
+    async () => (await settings.load()).hasClaudeCli && !claudeClient.hasActiveProcesses(),
+  );
+  claudeClient.setQuotaListener((snapshot) => quota.record(snapshot));
   const queryService = new QueryService(fs, chat);
   const notifications = new NotificationManager(settings, host);
 
@@ -363,7 +369,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
       settings, agents, db, fs, chat, audit, pipeline, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
-      query: queryService, claudeCliUpdate, fableAccess,
+      query: queryService, claudeCliUpdate, fableAccess, quota,
     },
     booksDir,
     promptSync,

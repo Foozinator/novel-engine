@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-11-22 (#79)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between application services and the renderer.
 
@@ -30,6 +30,13 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | `claudeCli:checkUpdateReminder` | invoke | `claudeCliUpdate.checkReminder()` — due when the reminder is on, the CLI is installed, and the last offer was ≥ 7 days ago (records the offer time) | `ClaudeCliUpdateReminder` |
 | `claudeCli:runUpdate` | invoke | `claudeCliUpdate.runUpdate()` — runs `claude update` unless a Claude CLI process is active (`busy`) | `ClaudeCliUpdateResult` |
 | `claudeCli:checkFableAccess` | invoke | `fableAccess.check()` — on-demand Fable probe (billed when it succeeds); adds Fable to the Claude CLI models when available | `FableProbeResult` |
+
+### quota:*
+
+| Channel | Direction | Handler | Returns |
+|---------|-----------|---------|---------|
+| `quota:get` | invoke | `quota.getSnapshots()` | `QuotaSnapshot[]` |
+| `quota:refresh` | invoke | `quota.refresh()` — runs `claude -p /usage`; no model call, no tokens | `QuotaSnapshot[]` |
 
 ### providers:*
 
@@ -69,7 +76,7 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | `books:create` | invoke | `fs.createBook(title, authorName)` + triggers watcher switch. Rejects a taken title (#79) | `BookMeta` |
 | `books:findTitleConflict` | invoke | `fs.findTitleConflict(title)` | `BookTitleConflict \| null` |
 | `books:getMeta` | invoke | `fs.getBookMeta(slug)` | `BookMeta` |
-| `books:updateMeta` | invoke | `fs.updateBookMeta(slug, partial)` + handles slug migration | `BookMeta` |
+| `books:updateMeta` | invoke | `fs.updateBookMeta(slug, partial)` | `BookMeta` |
 | `books:wordCount` | invoke | `fs.countWordsPerChapter(slug)` | `{slug, wordCount}[]` |
 | `books:uploadCover` | invoke | `dialog.showOpenDialog()` → `fs.saveCoverImage()` | `string \| null` |
 | `books:getCoverImagePath` | invoke | `fs.getCoverImageAbsolutePath(slug)` | `string \| null` |
@@ -312,6 +319,7 @@ Events from main → renderer (not request/response).
 | `chat:streamEvent` | `StreamEvent & { callId, conversationId, source?: StreamEventSource }` | ChatService during CLI streaming — broadcast to all windows via `isWebContentsAlive()` guard (skips disposed render frames). `source` discriminates origin (`'chat'`, `'auto-draft'`, `'hot-take'`, `'adhoc-revision'`, `'revision'`, `'audit'`, `'fix'`, `'motif-audit'`, `'query'`). |
 | `chat:filesChanged` | `string[], bookSlug?` | BookWatcher on file change, or post-sendMessage |
 | `books:changed` | (none) | BooksDirWatcher on folder add/remove |
+| `quota:changed` | `QuotaSnapshot[]` | QuotaService when a call's `rate_limit_event` or an idle refresh records a snapshot |
 | `build:progress` | `string` | BuildService during Pandoc execution |
 | `revision:event` | `RevisionQueueEvent` | RevisionQueueService during queue processing |
 | `window:maximized` | (none) | Main window maximize event |
@@ -342,6 +350,12 @@ window.novelEngine: {
     checkUpdateReminder(): Promise<ClaudeCliUpdateReminder>
     runUpdate(): Promise<ClaudeCliUpdateResult>
     checkFableAccess(): Promise<FableProbeResult>
+  }
+
+  quota: {
+    get(): Promise<QuotaSnapshot[]>
+    refresh(): Promise<QuotaSnapshot[]>
+    onChanged(cb: (snapshots: QuotaSnapshot[]) => void): () => void
   }
 
   agents: {

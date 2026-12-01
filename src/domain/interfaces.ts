@@ -81,6 +81,7 @@ import type {
   WordCountSnapshot,
   FableProbeStatus,
   FableProbeResult,
+  QuotaSnapshot,
 } from './types';
 
 /** Reads the installed Claude CLI version and runs `claude update`. */
@@ -104,6 +105,20 @@ export interface IClaudeCliUpdateService {
 /** Sends one minimal request to the `fable` alias to see if this account can use it. Billed when it succeeds. */
 export interface IFableProbe {
   probe(): Promise<{ status: FableProbeStatus; detail?: string }>;
+}
+
+/** Reads quota without a model call (the CLI's `/usage` command). Returns null when the account has no quota or the output isn't recognised. */
+export interface IQuotaProbe {
+  probe(): Promise<QuotaSnapshot | null>;
+}
+
+export interface IQuotaService {
+  /** Latest snapshot per provider. Empty until a call has run or a refresh has succeeded. */
+  getSnapshots(): QuotaSnapshot[];
+  /** Records a snapshot from a provider's call and notifies listeners. */
+  record(snapshot: QuotaSnapshot): void;
+  /** Runs the idle probe. No tokens are spent. Returns the snapshots afterwards. */
+  refresh(): Promise<QuotaSnapshot[]>;
 }
 
 export interface IFableAccessService {
@@ -160,8 +175,16 @@ export interface IDatabaseService {
   getUsageSummary(bookSlug?: string): UsageSummary;
   getUsageByConversation(conversationId: string): UsageRecord[];
 
-  // Book slug migration
-  updateBookSlug(oldSlug: string, newSlug: string): void;
+  // Books table (#148)
+  /**
+   * Rebuilds the `books` table from `books` (live and archived) and backfills
+   * `book_id` on conversations, file_versions, word_count_snapshots and
+   * stream_sessions rows whose folder matches. Idempotent. Returns the folders
+   * that history rows point at but no book has (reported, never deleted).
+   */
+  syncBooks(books: Array<{ id: string; folder: string; title: string }>): string[];
+  /** Whether any history row (conversation, version, snapshot) exists for the folder. */
+  hasBookHistory(bookSlug: string): boolean;
 
   // Per-book history snapshots (#37; the seam #36 archive/backup builds on)
   /**
@@ -302,10 +325,10 @@ export interface IFileSystemService {
   unarchiveBook(slug: string): Promise<BookMeta>;
   listArchivedBooks(): Promise<BookSummary[]>;
 
-  // Slug reconciliation — renames folders whose name no longer matches the
-  // slugified title stored in about.json. Returns every migration performed
-  // so callers can update the database accordingly.
-  reconcileBookSlugs(): Promise<Array<{ oldSlug: string; newSlug: string }>>;
+  // Book ids (#148) — see FileSystemService.ensureBookIds for the duplicate rule.
+  ensureBookIds(hasHistory: (slug: string) => boolean): Promise<number>;
+  /** The book's id; mints and saves one if about.json has none. */
+  ensureBookId(slug: string): Promise<string>;
 
   // Author profile path — absolute path for the global author-profile.md
   getAuthorProfilePath(): string;

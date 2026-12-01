@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-11-28
+> Last updated: 2026-12-01
 
 ---
 
@@ -35,7 +35,7 @@ If you used the original Novel Engine on this computer, the app first asks what 
 - **Icon rail** (left edge). Top: **Library**, **Workspace**, **Manuscript**, **Exports**, **Query Manager**. Bottom: **Help** (the lightbulb), **Statistics**, **Settings**. Workspace, Manuscript, Exports and Query Manager need a book selected.
 - **Title bar**: shows where you are. The **Search** pill opens the command palette.
 - **Command palette** (`Ctrl+K`, or `⌘K` on macOS): jump to any view, book, pipeline phase or chapter, or run an action such as New Book, Import, Hot Take, Find & Replace, Pitch an idea with Spark or Export as EPUB.
-- **Status bar** (bottom): the agent that's working, its model (for example "Opus 5.5"), the tool it's using and the file it's on, plus a token count. The button at the right opens the **activity drawer**, which shows each agent call in detail and lets you stop one.
+- **Status bar** (bottom): the agent that's working, its model (for example "Opus 5.5"), the tool it's using and the file it's on, plus a token count. On a Claude subscription it also shows how much of your usage limits you've used, like `5h 30% · wk 29%` (the five-hour and weekly limits). It turns amber near the limit and red close to it or when you're using extra usage. Hover for reset times. It refreshes after each agent call and every ten minutes. Pay-per-token accounts and local models show no usage there. The button at the right opens the **activity drawer**, which shows each agent call in detail and lets you stop one.
 - **Help** opens the Help & FAQ assistant, which answers questions about the app.
 
 ### Guided Tours
@@ -55,7 +55,7 @@ Edit it in **Settings → Profile → Author Profile**. **Set Up with Verity** (
 The **Library** is your bookshelf. It shows each book's cover, title, pipeline position ("Phase 6 of 15") and word count. Books in a series are grouped under the series name.
 
 - **Open a book**: click its card. The app makes it the active book and opens the Workspace.
-- **New Book**: the dashed **New Book** card, or **New Book** in the command palette. Enter a title and click **Create**. The folder name comes from the title. A title that matches an existing book, archived books included, is refused, even if it differs only in capitals or punctuation. Choose another title.
+- **New Book**: the dashed **New Book** card, or **New Book** in the command palette. Enter a title and click **Create**. The folder name comes from the title once, when the book is created, and never changes afterwards, so editing the title later keeps your chats, version history and word-count chart. Two books can share a title; the second folder gets `-2` on the end.
 - **Change a cover**: click the cover image and pick a picture.
 - **Book actions** (the `⋯` button on a card): **Book info** shows the book's `about.json` details (title, author, status, genre and the other fields Spark fills in). **Archive** moves the book off the shelf.
 - **Archived**: lists archived books. **Restore** puts one back.
@@ -67,7 +67,7 @@ The **Library** is your bookshelf. It shows each book's cover, title, pipeline p
 Click **Import** in the Library (or **Import…** in the palette) and choose:
 
 - **Single Book**: a manuscript file (`.md`, `.markdown` or `.docx`). The app finds chapter breaks and shows a preview. Rename, merge or remove chapters, set the title and author, then click **Import**. Afterwards, **Generate Source Documents** has the agents write a pitch, scene outline and story bible, voice profile and motif ledger from your chapters. Each step reads the whole manuscript and can take several minutes. Or click **Open Book** and skip it.
-- **Series**: several manuscripts at once, as the volumes of a new series. Any volume whose title is already taken must be renamed first.
+- **Series**: several manuscripts at once, as the volumes of a new series.
 - **From another Novel Engine folder…**: copies books from another data folder, such as an old install, a copy from another computer, or a backup. Each book shows its word count, chats and history size. Chosen books come with their chats, token usage, version history and word-count history. The other folder is only read, never changed. A book whose title clashes can be renamed or skipped. You can also copy the series those books belong to, and the author profile (only if yours is still empty). Agent prompts and settings are never copied.
 
 An imported book's pipeline starts at the first phase whose files are missing. Use **Mark done** to skip phases you don't need (section 4).
@@ -264,7 +264,7 @@ The queue opens as a panel over the app. Drag its left edge to make it wider; do
 Open **Exports** on the rail.
 
 1. Click **Build manuscript**. The app joins all chapters in order and runs Pandoc. Progress shows as it goes.
-2. The build writes `dist/<book>.md` (Markdown), `dist/<book>.docx` (Word) and `dist/<book>.epub` (EPUB, with your cover). PDF is listed but isn't built in this version; make a PDF from the Word file if you need one.
+2. The build writes `dist/<book>.md` (Markdown), `dist/<book>.docx` (Word) and `dist/<book>.epub` (EPUB, with your cover). Word and EPUB open with one title page, made from the book's title and author. Every EPUB build of a book carries the same book ID, so reading apps treat a rebuild as the same book.
 3. Click an output to open it, open the `dist` folder, or **Download All** to save a ZIP.
 
 Word and EPUB need **Pandoc**. The app bundles it where it can. If it's missing, the Exports view says so and links to pandoc.org.
@@ -291,7 +291,7 @@ Targets are saved in `source/query-tracker.md`.
 The Pitch Room is free brainstorming with Spark, separate from any book. Open it from the Library's **Pitch an idea with Spark** card, or from the palette (**Pitch Room**, **New Pitch**).
 
 - **New Pitch** starts a session. Sessions are listed on the left and can be deleted.
-- When Spark has written a pitch, **Promote to Book →** creates a new book with that pitch in place. If the title is taken, you're asked for another.
+- When Spark has written a pitch, **Promote to Book →** creates a new book with that pitch in place. 
 - **Shelved pitches** are pitches saved for later. **Shelve Current Pitch** saves a copy of the active book's pitch to the shelf. Each shelved pitch has **Preview**, **Restore** (creates a new book from it) and **Delete**.
 
 ---
@@ -430,7 +430,7 @@ There are also a few small files the app manages itself, such as `active-book.js
 
 ```
 books/my-novel/
-  about.json              # Title, author, status, cover, plus Spark's genre and comp details
+  about.json              # Book id, title, author, status, cover, plus Spark's genre and comp details
   source/
     pitch.md              # Spark
     scene-outline.md      # Verity
