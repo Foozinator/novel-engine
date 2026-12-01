@@ -54,6 +54,23 @@ afterEach(() => {
 const build = () => service.build('book', (m) => progress.push(m));
 
 describe('build', () => {
+  it('quotes a title with a colon and quotes in the YAML block', async () => {
+    fs = makeFakeFs({ 'chapters/02-a/draft.md': 'words' }, { bookSlug: 'book', title: 'He said: "Go"' });
+    service = new BuildService(fs, '/fake/pandoc', '/fake/books');
+    await build();
+    expect(fs.files.get('book/dist/book.md')).toContain('title: "He said: \\"Go\\""');
+  });
+
+  it('passes the same identifier on every build', async () => {
+    const ids = () => pandocCalls.flatMap((c) => c.args.filter((a) => a.startsWith('--metadata=identifier:')));
+    await build();
+    const first = ids();
+    pandocCalls = [];
+    await build();
+    expect(first).toHaveLength(2);
+    expect(ids()).toEqual(first);
+  });
+
   it('assembles chapters in order, runs pandoc for docx + epub3, and reports success', async () => {
     const result = await build();
 
@@ -63,7 +80,10 @@ describe('build', () => {
     expect(result.wordCount).toBe(7); // front matter counts 0
 
     const assembled = fs.files.get('book/dist/book.md') ?? '';
-    expect(assembled.startsWith('# My Novel\n\n**Test Author**')).toBe(true);
+    // No title page of our own: Pandoc builds it from the metadata (#125).
+    expect(assembled.startsWith('---\ntitle: "My Novel"\nauthor: "Test Author"\nlang: en\nidentifier: "urn:uuid:id-book"\n---\n')).toBe(true);
+    expect(assembled).not.toContain('# My Novel');
+    expect(assembled).not.toContain('**Test Author**');
     expect(assembled.indexOf('two words here')).toBeLessThan(assembled.indexOf('finale prose'));
     expect(assembled.indexOf('Legal text.')).toBeLessThan(assembled.indexOf('two words here'));
 
@@ -71,6 +91,8 @@ describe('build', () => {
     expect(docx.cmd).toBe('/fake/pandoc');
     expect(docx.args).toContain('--to=docx');
     expect(docx.args).toContain('--metadata=title:My Novel');
+    expect(docx.args).toContain('--metadata=identifier:urn:uuid:id-book');
+    expect(epub.args).toContain('--metadata=identifier:urn:uuid:id-book');
     expect(epub.args).toContain('--to=epub3');
     expect(epub.args.some((a) => a.startsWith('--epub-cover-image='))).toBe(false);
   });
@@ -103,6 +125,16 @@ describe('build', () => {
 
     expect(result.success).toBe(false);
     expect(progress).toContainEqual(expect.stringContaining('No story chapters found'));
+  });
+
+  it('builds a book whose only body chapter is 01', async () => {
+    fs.files.delete('book/chapters/02-the-turn/draft.md');
+    fs.files.delete('book/chapters/10-finale/draft.md');
+    fs.files.set('book/chapters/01-opening/draft.md', 'opening prose here');
+
+    const result = await build();
+
+    expect(result.success).toBe(true);
   });
 
   it('one failing format leaves the other successful; both failing means failure', async () => {

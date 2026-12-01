@@ -22,7 +22,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | Type | Shape | Used By |
 |------|-------|---------|
 | `BookStatus` | `'scaffolded' \| 'outlining' \| 'first-draft' \| 'revision-1' \| 'revision-2' \| 'copy-edit' \| 'final' \| 'published'` | Pipeline, BookSelector |
-| `BookMeta` | `{ slug, title, author, status, created, coverImage }` | FileSystemService |
+| `BookMeta` | `{ id, slug, title, author, status, created, coverImage }`. `id` is a UUID in `about.json`, minted once (#148); `slug` is the folder and does not follow the title | FileSystemService |
 | `BookSummary` | `BookMeta & { wordCount, isActive }` | Book list UI |
 | `BookTitleConflict` | `{ slug, title, archived }` | `IFileSystemService.findTitleConflict()`, `describeBookTitleConflict()`, `books:findTitleConflict` (#79) |
 
@@ -145,7 +145,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 
 | Type | Shape | Used By |
 |------|-------|---------|
-| `BuildFormat` | `'md' \| 'docx' \| 'epub' \| 'pdf'` | BuildService |
+| `BuildFormat` | `'md' \| 'docx' \| 'epub'` | BuildService |
 | `BuildResult` | `{ success, formats, wordCount }` | BuildView |
 
 ### File System
@@ -362,7 +362,8 @@ Implemented by: `DatabaseService` (`src/infrastructure/database/`)
 | `getUsageSummary` | `(bookSlug?) => UsageSummary` | Aggregated usage |
 | `getUsageByConversation` | `(conversationId) => UsageRecord[]` | Usage records |
 | `getUsageCostBasis` | `(bookSlug?) => UsageCostBasisRow[]` | Reported cost plus unpriced token totals, grouped by agent, phase (null → `adhoc`) and model |
-| `updateBookSlug` | `(oldSlug, newSlug) => void` | Migrates conversation references |
+| `syncBooks` | `(books: {id, folder, title}[]) => string[]` | Rebuilds `books`, backfills `book_id`, returns orphan folders (#148) |
+| `hasBookHistory` | `(bookSlug) => boolean` | Any conversation, version or snapshot for the folder |
 | `exportBookHistory` | `(bookSlug, destFile) => BookHistoryCounts` | Writes one book's history to a new snapshot file |
 | `importBookHistory` | `(srcFile, targetSlug) => BookHistoryImportReceipt` | One-transaction merge; refuses newer schema or id clashes |
 | `revertBookHistoryImport` | `(receipt) => void` | Removes the rows a merge inserted |
@@ -418,7 +419,8 @@ Implemented by: `FileSystemService` (`src/infrastructure/filesystem/`)
 | `archiveBook` | `(slug) => Promise<void>` | Moves to _archived/ |
 | `unarchiveBook` | `(slug) => Promise<BookMeta>` | Restores from _archived/ |
 | `listArchivedBooks` | `() => Promise<BookSummary[]>` | Archived books |
-| `reconcileBookSlugs` | `() => Promise<{oldSlug, newSlug}[]>` | Renames mismatched folders |
+| `ensureBookIds` | `(hasHistory) => Promise<number>` | Mints missing ids, resolves duplicates (#148) |
+| `ensureBookId` | `(slug) => Promise<string>` | Returns or mints one book's id |
 | `getAuthorProfilePath` | `() => string` | Absolute path |
 | `listShelvedPitches` | `() => Promise<ShelvedPitchMeta[]>` | All shelved pitches |
 | `readShelvedPitch` | `(slug) => Promise<ShelvedPitch>` | Full pitch content |
@@ -771,6 +773,8 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `BOOK_HISTORY_DIR` | `'.novel-engine'` | History dir inside a *staged* book folder (never in a live one) |
 | `BOOK_HISTORY_FILE` | `'history.sqlite'` | Per-book history snapshot file name |
 | `toStoredBookPath(relativePath)` | `(string) => string` | Stored form of a book-relative path: every `\` becomes `/`. `VersionService` keys `file_versions` rows by it |
+| `isBodyChapterSlug(slug)` | `(string) => boolean` | True for `NN-slug` with number 01 or higher. False for `00-N-…` front matter and `zN-…` back matter. Used by `VersionService`, `BuildService` |
+| `isVerityDraftPath(path)` | `(string) => boolean` | True for `chapters/<body chapter>/draft.md`. Decides tracked-edit UI in `ManuscriptView` and the Explorer's Edit button |
 | `CREATIVE_AGENT_NAMES` | 7-element array | UI agent lists (excludes Wrangler) |
 | `WRANGLER_MODEL` | `'claude-sonnet-4-20250514'` | Model for plan parsing |
 | `AGENT_RESPONSE_BUFFER` | `Record<AgentName, number>` | Per-agent expected response sizes |

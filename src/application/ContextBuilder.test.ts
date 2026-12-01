@@ -6,6 +6,7 @@ import { AUTHOR_PROFILE_MAX_WORDS, ContextBuilder } from './ContextBuilder';
 function makeManifest(files: { path: string; wordCount: number }[] = []): ProjectManifest {
   return {
     meta: {
+      id: 'book-id',
       slug: 'book',
       title: 'The Book',
       author: 'Auth',

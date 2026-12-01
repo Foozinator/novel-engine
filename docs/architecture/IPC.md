@@ -76,7 +76,7 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | `books:create` | invoke | `fs.createBook(title, authorName)` + triggers watcher switch. Rejects a taken title (#79) | `BookMeta` |
 | `books:findTitleConflict` | invoke | `fs.findTitleConflict(title)` | `BookTitleConflict \| null` |
 | `books:getMeta` | invoke | `fs.getBookMeta(slug)` | `BookMeta` |
-| `books:updateMeta` | invoke | `fs.updateBookMeta(slug, partial)` + handles slug migration | `BookMeta` |
+| `books:updateMeta` | invoke | `fs.updateBookMeta(slug, partial)` | `BookMeta` |
 | `books:wordCount` | invoke | `fs.countWordsPerChapter(slug)` | `{slug, wordCount}[]` |
 | `books:uploadCover` | invoke | `dialog.showOpenDialog()` → `fs.saveCoverImage()` | `string \| null` |
 | `books:getCoverImagePath` | invoke | `fs.getCoverImageAbsolutePath(slug)` | `string \| null` |

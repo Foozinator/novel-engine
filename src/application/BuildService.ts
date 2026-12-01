@@ -1,3 +1,4 @@
+import { isBodyChapterSlug } from '@domain/constants';
 import type { IBuildService, IFileSystemService } from '@domain/interfaces';
 import type { BuildFormat, BuildResult } from '@domain/types';
 import { execFile } from 'node:child_process';
@@ -46,6 +47,18 @@ export class BuildService implements IBuildService {
     ].join('\n');
   }
 
+  /** YAML metadata block for the top of the assembled markdown. Values are JSON-quoted, which is valid YAML. */
+  private yamlMetadataBlock(title: string, author: string, identifier: string): string {
+    return [
+      '---',
+      `title: ${JSON.stringify(title)}`,
+      `author: ${JSON.stringify(author)}`,
+      'lang: en',
+      `identifier: ${JSON.stringify(identifier)}`,
+      '---',
+    ].join('\n');
+  }
+
   /**
    * Check if Pandoc is installed and accessible.
    */
@@ -89,18 +102,18 @@ export class BuildService implements IBuildService {
     onProgress('Loading book metadata...');
     const meta = await this.fs.getBookMeta(bookSlug);
 
+    // One id per book, saved in about.json on the first build and never changed (#125).
+    const identifier = `urn:uuid:${await this.fs.ensureBookId(bookSlug)}`;
+
     // Step 3: Assemble chapters
     // countWordsPerChapter returns chapters in correct order:
     //   00-0-copyright → 00-1-dedication → body chapters → z0/z1/… (back matter)
     onProgress('Assembling chapters...');
     const chapterStats = await this.fs.countWordsPerChapter(bookSlug);
 
-    // Require at least one body chapter (02+) — front matter alone is not a publishable manuscript
+    // Require at least one body chapter (01+) — front matter alone is not a publishable manuscript
     const hasBodyChapters = chapterStats.some((ch) => {
-      const lower = ch.slug.toLowerCase();
-      if (lower.startsWith('z')) return false; // back matter
-      const n = parseInt(ch.slug, 10);
-      return !isNaN(n) && n >= 2;
+      return isBodyChapterSlug(ch.slug); // excludes 00-N front matter and zN back matter
     });
 
     if (!hasBodyChapters) {
@@ -145,12 +158,10 @@ export class BuildService implements IBuildService {
     }
 
     // Build the assembled markdown with title page
+    // No title page here: Pandoc builds one from the metadata (#125). The .md
+    // keeps title and author in a YAML block.
     const assembledMarkdown = [
-      `# ${meta.title}`,
-      '',
-      `**${meta.author}**`,
-      '',
-      '---',
+      this.yamlMetadataBlock(meta.title, meta.author, identifier),
       '',
       ...chapterContents.map((content) => `${content}\n\n---\n`),
     ].join('\n');
@@ -186,6 +197,7 @@ export class BuildService implements IBuildService {
         `--metadata=title:${meta.title}`,
         `--metadata=author:${meta.author}`,
         '--metadata=lang:en',
+        `--metadata=identifier:${identifier}`,
       ];
 
       // Add cover image for EPUB if available

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { structuredPatch } from 'diff';
-import { toStoredBookPath } from '@domain/constants';
+import { isBodyChapterSlug, toStoredBookPath } from '@domain/constants';
 import type { IDatabaseService, IFileSystemService, IVersionService } from '@domain/interfaces';
 import type {
   ChapterEditStatus,
@@ -230,13 +230,8 @@ export class VersionService implements IVersionService {
       return []; // no chapters directory — nothing to report
     }
 
-    // Body-chapter drafts only: NN-slug directories with number >= 2
-    // (mirrors isVerityDraft in ManuscriptView.tsx).
-    const chapterDirs = entries.filter((entry) => {
-      if (!entry.isDirectory) return false;
-      const match = /^(\d+)-/.exec(entry.name);
-      return match !== null && parseInt(match[1], 10) >= 2;
-    });
+    // Body-chapter drafts only (same rule as the editor: isBodyChapterSlug).
+    const chapterDirs = entries.filter((entry) => entry.isDirectory && isBodyChapterSlug(entry.name));
 
     const statuses: ChapterEditStatus[] = [];
     for (const dir of chapterDirs) {

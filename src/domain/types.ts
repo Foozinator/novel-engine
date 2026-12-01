@@ -23,6 +23,9 @@ export type Agent = AgentMeta & {
 export type BookStatus = 'scaffolded' | 'outlining' | 'first-draft' | 'revision-1' | 'revision-2' | 'copy-edit' | 'final' | 'published';
 
 export type BookMeta = {
+  /** UUID minted once, stored in about.json, never changed. '' only for a book not yet seen by `ensureBookIds`. */
+  id: string;
+  /** Folder name. Chosen at creation; does not follow the title. */
   slug: string;
   title: string;
   author: string;
@@ -739,7 +742,7 @@ export type AuditResult = {
 
 // === Build ===
 
-export type BuildFormat = 'md' | 'docx' | 'epub' | 'pdf';
+export type BuildFormat = 'md' | 'docx' | 'epub';
 
 export type BuildResult = {
   success: boolean;
