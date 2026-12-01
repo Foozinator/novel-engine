@@ -65,7 +65,7 @@ The fork ships as **Novel Engine Spur** (#39). User-facing names, packaging IDs 
 - The root checkout stays on `main`. Never `git switch` or `git checkout` it; several sessions share it.
 - Ask before the first push (ground rule 3), then push early. An unpushed branch dies with its worktree.
 - Never use bare `git stash`/`pop`. All worktrees share one stash.
-- Run `npm ci` in each new worktree. Don't share `node_modules`: better-sqlite3 is built per ABI (Node for tests, Electron for `npm start`).
+- Run `npm ci` in each new worktree. Don't share `node_modules`: each worktree needs its own install. better-sqlite3 13 is N-API with prebuilt binaries, so one binary serves both Node (tests) and Electron (`npm start`) and nothing needs rebuilding.
 - Read-only questions and investigations don't need a worktree.
 
 ### Issues and labels
@@ -75,5 +75,5 @@ The fork ships as **Novel Engine Spur** (#39). User-facing names, packaging IDs 
 
 ### Verify
 
-- `npm run lint` (which is `tsc --noEmit`), `npm test` (its pretest rebuilds better-sqlite3 for the Node ABI), and `npm run test:coverage`. There is no `build` script; packaging is `npm run package` or `npm run make`.
+- `npm run lint` (which is `tsc --noEmit`), `npm test`, and `npm run test:coverage`. There is no `build` script; packaging is `npm run package` or `npm run make`.
 - Dev, CI and releases use Node 22 (`.nvmrc`; `engines` in `package.json`). `FORGE-CONFIG.md`'s `Root:` path is the maintainer's macOS checkout; ignore it.

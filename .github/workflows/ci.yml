@@ -27,8 +27,12 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # --ignore-scripts: the lockfile has no gypfile:false for better-sqlite3 13, so
+      # a plain `npm ci` runs node-gyp rebuild on it. Windows runners have no
+      # Visual Studio that @electron/node-gyp recognises. The package ships
+      # prebuilt N-API binaries, and the tests need no other install script.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Lint (type check)
         run: npm run lint

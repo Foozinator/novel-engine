@@ -4,6 +4,36 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-01] — better-sqlite3 13 (N-API) and Electron 45 (#42, #43)
+
+### Summary
+
+Upgrades better-sqlite3 to 13.2.0 and Electron to 45.5.0 in one change. better-sqlite3 13 ships an N-API prebuild that loads in both Node and Electron, so the pretest ABI rebuild and the stale `.forge-meta` trap (#14) are gone. The two upgrades can't land separately: 13.x segfaults when opening a database on Node 20, which includes Electron 33's embedded Node 20.18, and 11.x has no prebuild for Electron 45 and fails to compile against its V8. Verified on Linux (Node 22.23.5): lint, unit tests, packaged smoke test, and `npm test` → `npm start` → `npm test` with no cleanup. The deb/Squirrel builds and Windows 11 are not yet checked.
+
+### Changed
+- `package.json` — `better-sqlite3` `^11.0.0` → `^13.2.0`; `electron` `33.4.11` → `45.5.0` (exact pin). `@types/better-sqlite3` stays at 7.6.13 (latest is 9.6.0, not adopted).
+- `package-lock.json` — `node-abi` updated to 3.104.0 (Forge needs 3.101.0+ to detect Electron 45's ABI).
+- `docs/architecture/ARCHITECTURE.md` — Technology stack versions; E2E note on the native binary.
+- `FORGE-CONFIG.md` — Runtime line.
+
+### Removed
+- `scripts/ensure-native-abi.js` — Rebuilt better-sqlite3 for Node after `npm start`. Not needed with N-API.
+- `package.json` — `pretest`, `pretest:watch` and `pretest:coverage` scripts that called it.
+
+### Fixed
+- `.github/workflows/ci.yml` — `npm ci` → `npm ci --ignore-scripts`. The lockfile entry for better-sqlite3 13 has no `gypfile: false`, so npm ran `node-gyp rebuild` on it and `windows-latest` failed with "Could not find any Visual Studio installation". Linux compiled it unnoticed. The package ships prebuilds, and lint and the 217 test files pass with no install scripts.
+- `CLAUDE.md` — Dropped the per-ABI rebuild and pretest wording.
+
+### Architecture Impact
+- None — no wiring changes. Node 22 or later is now required to run better-sqlite3 outside Electron (tests, the future headless server).
+
+### Migration Notes
+- Run `npm ci` under Node 22 (`.nvmrc`). Node 20 crashes in the test workers.
+- Electron 42+ doesn't download its binary during `npm install`; it is fetched on first use.
+- Branches that call `scripts/ensure-native-abi.js` (the `serve` script on the #73 branches) must drop that call when rebased.
+
+---
+
 ## [2026-12-01] — Claude quota in the status bar (#51)
 
 ### Summary
