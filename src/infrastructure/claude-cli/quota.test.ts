@@ -17,7 +17,7 @@ const EVENT = {
 describe('parseRateLimitEvent', () => {
   it('reads both windows as fractions', () => {
     const s = parseRateLimitEvent(EVENT, 1000)!;
-    expect(s.fiveHour).toEqual({ utilization: 0.14, resetsAt: 1796127000, status: 'allowed' });
+    expect(s.fiveHour).toEqual({ utilization: 0.14, resetsAt: 1796127000, status: 'allowed', capturedAt: 1000 });
     expect(s.sevenDay?.utilization).toBe(0.79);
     expect(s.isUsingOverage).toBe(false);
     expect(s.source).toBe('stream');
@@ -45,9 +45,13 @@ Current week (all models): 79% used · resets Dec 3, 9:59am (America/Chicago)
 
   it('reads percentages and keeps the reset text', () => {
     const s = parseUsageText(TEXT, 5)!;
-    expect(s.fiveHour).toEqual({ utilization: 0.14, resetsAt: null, resetsLabel: 'Dec 1, 6:09am (America/Chicago)' });
+    expect(s.fiveHour).toEqual({ utilization: 0.14, resetsAt: null, resetsLabel: 'Dec 1, 6:09am (America/Chicago)', capturedAt: 5 });
     expect(s.sevenDay?.utilization).toBe(0.79);
     expect(s.source).toBe('usage-probe');
+  });
+
+  it('ignores colour codes', () => {
+    expect(parseUsageText('\x1b[1m\x1b[0mCurrent session: 14% used')?.fiveHour?.utilization).toBe(0.14);
   });
 
   it('returns null for accounts without a quota or unknown wording', () => {

@@ -102,7 +102,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | `AppSettings` | `{ hasClaudeCli, hasOllamaCli, hasCodexCli, model, secondaryModel, maxTokens, enableThinking, thinkingBudget, overrideThinkingBudget, autoCollapseThinking, enableNotifications, theme, proseFontSize, showChapterLineNumbers, proseFont, proseFontCustom, initialized, authorName, providers, activeProviderId, completedTours, savedPrompts, claudeCliUpdateReminder, lastClaudeCliUpdateCheck, lastFableProbe, allowWebFetch }` | SettingsService, SettingsView, tourStore, ClaudeCliUpdateService, FableAccessService |
 | `ProseFontId` | `'fraunces' \| 'classic-serif' \| 'sans' \| 'mono' \| 'custom'` | `AppSettings.proseFont`, ProseViewer, SettingsView |
 | `FableProbeStatus` | `'available' \| 'unavailable' \| 'error'` | FableProbe, FableAccessService |
-| `QuotaWindow` | `{ utilization (fraction, 0.14 = 14%), resetsAt (epoch s \| null), resetsLabel?, status? }` | quota.ts, quotaDisplay |
+| `QuotaWindow` | `{ utilization (fraction, 0.14 = 14%), resetsAt (epoch s \| null), resetsLabel?, status?, capturedAt (ms) }` | quota.ts, quotaDisplay |
 | `QuotaSnapshot` | `{ providerId, fiveHour?, sevenDay?, isUsingOverage, capturedAt (ms), source: 'stream' \| 'usage-probe' }` | QuotaService, quotaStore, StatusBar |
 | `FableProbeResult` | `{ status: FableProbeStatus, checkedAt, detail? }` | `AppSettings.lastFableProbe`, `claudeCli:checkFableAccess` |
 

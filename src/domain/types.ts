@@ -325,6 +325,8 @@ export type QuotaWindow = {
   resetsAt: number | null;
   resetsLabel?: string;
   status?: string;
+  /** Epoch ms when this figure was read. Windows can be carried over from an earlier snapshot. */
+  capturedAt: number;
 };
 
 /**

@@ -295,13 +295,13 @@ Only the Settings button calls it. Nothing probes at launch: a successful probe 
 
 File: `src/application/QuotaService.ts`
 
-Dependencies: `IQuotaProbe`, an `onChange(snapshots)` callback (the composition root passes `events.broadcast('quota:changed', …)`)
+Dependencies: `IQuotaProbe`, an `onChange(snapshots)` callback (the composition root passes `events.broadcast('quota:changed', …)`), a `canProbe()` gate (composition: Claude CLI detected and no Claude call running), optional clock
 
 | Method | What It Does |
 |--------|-------------|
 | `getSnapshots()` | Latest `QuotaSnapshot` per provider. Empty until a call has run or a refresh succeeded. Never persisted. |
-| `record(snapshot)` | Stores it and calls `onChange`. `ClaudeCodeClient.setQuotaListener` feeds it from each `rate_limit_event`. |
-| `refresh()` | Runs the probe (`claude -p /usage`, no model call) and records a non-null result. Keeps the old snapshot otherwise. |
+| `record(snapshot)` | Stores it and calls `onChange`. Windows the snapshot lacks are kept from the previous one; a probe snapshot keeps the previous overage flag. `ClaudeCodeClient.setQuotaListener` feeds it from each `rate_limit_event`. |
+| `refresh()` | Runs the probe (`claude -p /usage`, no model call) and records a non-null result. Keeps the old snapshot otherwise, and drops a result older than a snapshot recorded while it ran. Does nothing when `canProbe()` is false. |
 
 ### UsageService
 

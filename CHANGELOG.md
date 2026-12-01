@@ -26,6 +26,12 @@ The status bar now shows how much of a Claude subscription's five-hour and weekl
 - `src/renderer/components/StatusBar/StatusBar.tsx` — centre quota section
 - `docs/USER_GUIDE.md`, `agents/HELPER.md` — status bar description
 
+### Fixed
+- `src/application/QuotaService.ts` — `record()` keeps a window the new snapshot lacks (a call may report one), and the idle probe keeps the overage flag from the last call. `refresh()` drops a probe result older than a snapshot recorded while it ran, and skips the probe when `canProbe` says no (composition: Claude CLI not detected, or a Claude call running)
+- `src/domain/types.ts` — `QuotaWindow.capturedAt`, so a carried-over window keeps its own age
+- `src/renderer/components/StatusBar/quotaDisplay.ts` — label-only (probe) windows are hidden after 30 minutes without a refresh instead of lingering for the full window length
+- `src/infrastructure/claude-cli/quota.ts` — strips ANSI codes before matching `/usage`, and logs once when non-empty output isn't recognised
+
 ### Architecture Impact
 - New service: QuotaService → IQuotaProbe (ClaudeQuotaProbe); ClaudeCodeClient → QuotaService via `setQuotaListener`
 - New IPC channels: `quota:get`, `quota:refresh`; push event `quota:changed`

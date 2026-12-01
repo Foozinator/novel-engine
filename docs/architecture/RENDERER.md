@@ -282,7 +282,7 @@ File: `stores/quotaStore.ts`
 | `refresh()` | `quota.refresh()` — idle probe, no tokens |
 | `destroy()` | Unsubscribes |
 
-`StatusBar` calls `init()` on mount and `refresh()` every 10 minutes while no agent call is active. `components/StatusBar/quotaDisplay.ts` (`describeQuota`) turns a snapshot into `5h 30% · wk 29%` parts: amber at 75%, red at 90% or in overage, and `reset` once `resetsAt` has passed (probe snapshots, which have only a text reset label, count as reset after the window length since capture). Nothing shows for accounts with no quota.
+`StatusBar` calls `init()` on mount and `refresh()` every 10 minutes while no agent call is active. `components/StatusBar/quotaDisplay.ts` (`describeQuota`) turns a snapshot into `5h 30% · wk 29%` parts: amber at 75%, red at 90% or in overage, and `reset` once `resetsAt` has passed (windows with only a text reset label, from the probe, are hidden after 30 minutes without a refresh). Nothing shows for accounts with no quota.
 
 ### cliUpdateStore
 

@@ -9,16 +9,16 @@ export type QuotaPart = {
   tooltip: string;
 };
 
-const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 /**
- * True once the window's reset time has passed, so the stored figure is stale.
- * Windows with only a text reset label (idle probe) are judged by snapshot age.
+ * A figure read from `/usage` text has no machine-readable reset time. The
+ * idle probe re-reads it every 10 minutes, so one older than this means the
+ * probe has stopped, and the figure is hidden rather than shown stale.
  */
-function isReset(window: QuotaWindow, capturedAt: number, windowMs: number, now: number): boolean {
-  if (window.resetsAt !== null) return window.resetsAt * 1000 <= now;
-  return now - capturedAt > windowMs;
+const LABEL_ONLY_MAX_AGE_MS = 30 * 60 * 1000;
+
+/** True once the window's reset time has passed, so the stored figure is stale. */
+function isReset(window: QuotaWindow, now: number): boolean {
+  return window.resetsAt !== null && window.resetsAt * 1000 <= now;
 }
 
 function levelFor(utilization: number, overage: boolean): QuotaLevel {
@@ -31,11 +31,11 @@ function describe(
   label: string,
   window: QuotaWindow | undefined,
   snapshot: QuotaSnapshot,
-  windowMs: number,
   now: number,
 ): QuotaPart | null {
   if (!window) return null;
-  if (isReset(window, snapshot.capturedAt, windowMs, now)) {
+  if (window.resetsAt === null && now - window.capturedAt > LABEL_ONLY_MAX_AGE_MS) return null;
+  if (isReset(window, now)) {
     return { label, text: 'reset', level: 'ok', tooltip: 'This window has reset. The figure updates on the next call.' };
   }
   const percent = Math.round(window.utilization * 100);
@@ -55,7 +55,7 @@ function describe(
 export function describeQuota(snapshot: QuotaSnapshot | undefined, now: number = Date.now()): QuotaPart[] {
   if (!snapshot) return [];
   return [
-    describe('5h', snapshot.fiveHour, snapshot, FIVE_HOURS_MS, now),
-    describe('wk', snapshot.sevenDay, snapshot, SEVEN_DAYS_MS, now),
+    describe('5h', snapshot.fiveHour, snapshot, now),
+    describe('wk', snapshot.sevenDay, snapshot, now),
   ].filter((p): p is QuotaPart => p !== null);
 }

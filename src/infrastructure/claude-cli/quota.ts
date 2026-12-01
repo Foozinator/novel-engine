@@ -23,7 +23,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function parseWindow(raw: unknown): QuotaWindow | undefined {
+function parseWindow(raw: unknown, now: number): QuotaWindow | undefined {
   if (!isRecord(raw)) return undefined;
   const { utilization, resetsAt, status } = raw;
   if (typeof utilization !== 'number' || !Number.isFinite(utilization)) return undefined;
@@ -31,6 +31,7 @@ function parseWindow(raw: unknown): QuotaWindow | undefined {
     utilization,
     resetsAt: typeof resetsAt === 'number' && Number.isFinite(resetsAt) ? resetsAt : null,
     ...(typeof status === 'string' ? { status } : {}),
+    capturedAt: now,
   };
 }
 
@@ -42,8 +43,8 @@ function parseWindow(raw: unknown): QuotaWindow | undefined {
 export function parseRateLimitEvent(event: Record<string, unknown>, now: number = Date.now()): QuotaSnapshot | null {
   const info = event.rate_limit_info;
   if (!isRecord(info) || !isRecord(info.unifiedWindows)) return null;
-  const fiveHour = parseWindow(info.unifiedWindows.five_hour);
-  const sevenDay = parseWindow(info.unifiedWindows.seven_day);
+  const fiveHour = parseWindow(info.unifiedWindows.five_hour, now);
+  const sevenDay = parseWindow(info.unifiedWindows.seven_day, now);
   if (!fiveHour && !sevenDay) return null;
   return {
     providerId: CLAUDE_CLI_PROVIDER_ID,
@@ -58,18 +59,25 @@ export function parseRateLimitEvent(event: Record<string, unknown>, now: number 
 const SESSION_LINE = /^Current session:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+))?$/im;
 const WEEK_LINE = /^Current week \(all models\):\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+))?$/im;
 
-function windowFromLine(match: RegExpMatchArray | null): QuotaWindow | undefined {
+// eslint-disable-next-line no-control-regex
+const ANSI_PATTERN = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_PATTERN, '');
+}
+
+function windowFromLine(match: RegExpMatchArray | null, now: number): QuotaWindow | undefined {
   if (!match) return undefined;
   const percent = Number(match[1]);
   if (!Number.isFinite(percent)) return undefined;
   const label = match[2]?.trim();
-  return { utilization: percent / 100, resetsAt: null, ...(label ? { resetsLabel: label } : {}) };
+  return { utilization: percent / 100, resetsAt: null, ...(label ? { resetsLabel: label } : {}), capturedAt: now };
 }
 
 /** Reads the text of `claude -p /usage`. Null when neither usage line is present (API-key login, changed wording). */
 export function parseUsageText(text: string, now: number = Date.now()): QuotaSnapshot | null {
-  const fiveHour = windowFromLine(text.match(SESSION_LINE));
-  const sevenDay = windowFromLine(text.match(WEEK_LINE));
+  const fiveHour = windowFromLine(stripAnsi(text).match(SESSION_LINE), now);
+  const sevenDay = windowFromLine(stripAnsi(text).match(WEEK_LINE), now);
   if (!fiveHour && !sevenDay) return null;
   return {
     providerId: CLAUDE_CLI_PROVIDER_ID,
@@ -82,6 +90,8 @@ export function parseUsageText(text: string, now: number = Date.now()): QuotaSna
   };
 }
 
+let warnedUnparsed = false;
+
 export class ClaudeQuotaProbe implements IQuotaProbe {
   async probe(): Promise<QuotaSnapshot | null> {
     try {
@@ -89,7 +99,13 @@ export class ClaudeQuotaProbe implements IQuotaProbe {
         timeout: PROBE_TIMEOUT_MS,
         windowsHide: true,
       });
-      return parseUsageText(stdout);
+      const snapshot = parseUsageText(stdout);
+      if (!snapshot && stdout.trim() && !warnedUnparsed) {
+        // Wording may have changed in a CLI update; say so once instead of failing silently.
+        warnedUnparsed = true;
+        console.warn('[quota] `claude -p /usage` output not recognised; quota display stays hidden.');
+      }
+      return snapshot;
     } catch {
       return null;
     }

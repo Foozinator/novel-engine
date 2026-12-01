@@ -295,7 +295,10 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   // Fable access is checked only on demand from Settings: the probe is billed.
   const fableAccess = new FableAccessService(settings, new FableProbe(), providerRegistry);
   // Quota figures arrive with each Claude call; the probe reads them at idle without a model call.
-  const quota = new QuotaService(new ClaudeQuotaProbe(), (snapshots) => events.broadcast('quota:changed', snapshots));
+  const quota = new QuotaService(new ClaudeQuotaProbe(), (snapshots) => events.broadcast('quota:changed', snapshots),
+    // No probe without the Claude CLI, or while a Claude call is running.
+    async () => (await settings.load()).hasClaudeCli && !claudeClient.hasActiveProcesses(),
+  );
   claudeClient.setQuotaListener((snapshot) => quota.record(snapshot));
   const queryService = new QueryService(fs, chat);
   const notifications = new NotificationManager(settings, host);
