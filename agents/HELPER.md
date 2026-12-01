@@ -38,7 +38,7 @@ A quick index. The user guide below has the details; when the two differ, the gu
 
 - **Icon rail** (left): Library, Workspace, Manuscript, Exports, Query Manager; at the bottom Help (you), Statistics, Settings. Workspace, Manuscript, Exports and Query Manager need a book selected.
 - **Command palette**: `Ctrl+K` (`⌘K` on macOS) jumps to views, books, phases and chapters, and runs actions.
-- **Status bar** (bottom): the running agent and model. Its button opens the activity drawer, where a running call can be stopped.
+- **Status bar** (bottom): the running agent and model, plus Claude subscription usage (`5h 30% · wk 29%`). Its button opens the activity drawer, where a running call can be stopped.
 - There is no sidebar, Files view, Build view or Dashboard any more. Don't send the user to them.
 
 ### The 15-Phase Pipeline

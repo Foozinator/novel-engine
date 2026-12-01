@@ -1,6 +1,6 @@
 # Domain — Types, Interfaces, Constants
 
-> Last updated: 2026-11-23 (#61)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/domain/`. Pure TypeScript declarations — zero imports from other layers.
 
@@ -102,6 +102,8 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | `AppSettings` | `{ hasClaudeCli, hasOllamaCli, hasCodexCli, model, secondaryModel, maxTokens, enableThinking, thinkingBudget, overrideThinkingBudget, autoCollapseThinking, enableNotifications, theme, proseFontSize, showChapterLineNumbers, proseFont, proseFontCustom, initialized, authorName, providers, activeProviderId, completedTours, savedPrompts, claudeCliUpdateReminder, lastClaudeCliUpdateCheck, lastFableProbe, allowWebFetch }` | SettingsService, SettingsView, tourStore, ClaudeCliUpdateService, FableAccessService |
 | `ProseFontId` | `'fraunces' \| 'classic-serif' \| 'sans' \| 'mono' \| 'custom'` | `AppSettings.proseFont`, ProseViewer, SettingsView |
 | `FableProbeStatus` | `'available' \| 'unavailable' \| 'error'` | FableProbe, FableAccessService |
+| `QuotaWindow` | `{ utilization (fraction, 0.14 = 14%), resetsAt (epoch s \| null), resetsLabel?, status? }` | quota.ts, quotaDisplay |
+| `QuotaSnapshot` | `{ providerId, fiveHour?, sevenDay?, isUsingOverage, capturedAt (ms), source: 'stream' \| 'usage-probe' }` | QuotaService, quotaStore, StatusBar |
 | `FableProbeResult` | `{ status: FableProbeStatus, checkedAt, detail? }` | `AppSettings.lastFableProbe`, `claudeCli:checkFableAccess` |
 
 ### Token Usage
@@ -302,6 +304,24 @@ Implemented by: `FableAccessService` (`src/application/`)
 | Method | Signature | Notes |
 |--------|-----------|-------|
 | `check` | `() => Promise<FableProbeResult>` | On demand only. Records `lastFableProbe`; on `available` adds `FABLE_MODEL_INFO` to the Claude CLI models. Never removes Fable. |
+
+### IQuotaProbe
+
+Implemented by: `ClaudeQuotaProbe` (`src/infrastructure/claude-cli/quota.ts`)
+
+| Method | Signature | Notes |
+|--------|-----------|-------|
+| `probe` | `() => Promise<QuotaSnapshot \| null>` | Runs `claude -p /usage`. Null for accounts without a quota or unrecognised output. |
+
+### IQuotaService
+
+Implemented by: `QuotaService` (`src/application/`)
+
+| Method | Signature | Notes |
+|--------|-----------|-------|
+| `getSnapshots` | `() => QuotaSnapshot[]` | Latest per provider |
+| `record` | `(snapshot) => void` | Stores and notifies |
+| `refresh` | `() => Promise<QuotaSnapshot[]>` | Idle probe |
 
 ### ISettingsService
 

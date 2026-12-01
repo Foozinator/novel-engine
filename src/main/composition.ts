@@ -6,7 +6,7 @@ import { SettingsService } from '@infra/settings';
 import { DatabaseService, makeSourceDataFolderOpener } from '@infra/database';
 import { AgentService } from '@infra/agents';
 import { FileSystemService, BookWatcher, BooksDirWatcher } from '@infra/filesystem';
-import { ClaudeCodeClient, ClaudeCliUpdater, FableProbe } from '@infra/claude-cli';
+import { ClaudeCodeClient, ClaudeCliUpdater, FableProbe, ClaudeQuotaProbe } from '@infra/claude-cli';
 import { CodexCliClient } from '@infra/codex-cli';
 import { OllamaCodeClient, OllamaCliRunner } from '@infra/ollama-cli';
 import { LlamaServerClient } from '@infra/llama-server';
@@ -40,6 +40,7 @@ import { DashboardService } from '@app/DashboardService';
 import { StatisticsService } from '@app/StatisticsService';
 import { ClaudeCliUpdateService } from '@app/ClaudeCliUpdateService';
 import { FableAccessService } from '@app/FableAccessService';
+import { QuotaService } from '@app/QuotaService';
 import { QueryService } from '@app/QueryService';
 import { AutoTurnResumer } from '@app/AutoTurnResumer';
 
@@ -293,6 +294,9 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   );
   // Fable access is checked only on demand from Settings: the probe is billed.
   const fableAccess = new FableAccessService(settings, new FableProbe(), providerRegistry);
+  // Quota figures arrive with each Claude call; the probe reads them at idle without a model call.
+  const quota = new QuotaService(new ClaudeQuotaProbe(), (snapshots) => events.broadcast('quota:changed', snapshots));
+  claudeClient.setQuotaListener((snapshot) => quota.record(snapshot));
   const queryService = new QueryService(fs, chat);
   const notifications = new NotificationManager(settings, host);
 
@@ -363,7 +367,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
       settings, agents, db, fs, chat, audit, pipeline, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
-      query: queryService, claudeCliUpdate, fableAccess,
+      query: queryService, claudeCliUpdate, fableAccess, quota,
     },
     booksDir,
     promptSync,

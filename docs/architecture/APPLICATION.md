@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-11-23 (#61)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -290,6 +290,18 @@ Dependencies: `ISettingsService`, `IFableProbe`, `IProviderRegistry`, optional c
 | `check()` | Runs the probe, saves `{ status, checkedAt, detail? }` to `lastFableProbe`. On `available`, appends `FABLE_MODEL_INFO` to the `claude-cli` provider's models via `updateProviderConfig` (persisted) unless already listed. Never removes Fable on a negative result. |
 
 Only the Settings button calls it. Nothing probes at launch: a successful probe is a billed Fable request.
+
+### QuotaService
+
+File: `src/application/QuotaService.ts`
+
+Dependencies: `IQuotaProbe`, an `onChange(snapshots)` callback (the composition root passes `events.broadcast('quota:changed', …)`)
+
+| Method | What It Does |
+|--------|-------------|
+| `getSnapshots()` | Latest `QuotaSnapshot` per provider. Empty until a call has run or a refresh succeeded. Never persisted. |
+| `record(snapshot)` | Stores it and calls `onChange`. `ClaudeCodeClient.setQuotaListener` feeds it from each `rate_limit_event`. |
+| `refresh()` | Runs the probe (`claude -p /usage`, no model call) and records a non-null result. Keeps the old snapshot otherwise. |
 
 ### UsageService
 

@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-11-22 (#79)
+> Last updated: 2026-12-01 (#51)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`.
 
@@ -267,6 +267,22 @@ Stores initialize the handler via a lazy IIFE pattern to avoid circular TypeScri
 File: `stores/cliActivityStore.ts`
 
 Tracks active CLI tool usage for the activity panel. Recovery polling uses module-level timer refs (`_activityRecoveryPollTimer`, `_activityRecoveryTimeout`) to prevent duplicate intervals on rapid view switches. `loadDiagnostics()` passes the call's `conversationId` to `context.getLastDiagnostics()` for per-conversation diagnostic lookup. A `modelResolved` event replaces the call's `model`/`modelLabel` (alias → "Opus 5.5" via `formatModelLabel`) and logs one `Model: …` entry. `useActiveCallSummary()` exposes `modelLabel`, which the StatusBar shows after the agent name.
+
+### quotaStore
+
+File: `stores/quotaStore.ts`
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `snapshots` | `QuotaSnapshot[]` | Latest quota per provider |
+
+| Action | What It Does |
+|--------|-------------|
+| `init()` | Subscribes to `quota.onChanged`, loads `quota.get()`, runs one `refresh()` |
+| `refresh()` | `quota.refresh()` — idle probe, no tokens |
+| `destroy()` | Unsubscribes |
+
+`StatusBar` calls `init()` on mount and `refresh()` every 10 minutes while no agent call is active. `components/StatusBar/quotaDisplay.ts` (`describeQuota`) turns a snapshot into `5h 30% · wk 29%` parts: amber at 75%, red at 90% or in overage, and `reset` once `resetsAt` has passed (probe snapshots, which have only a text reset label, count as reset after the window length since capture). Nothing shows for accounts with no quota.
 
 ### cliUpdateStore
 
