@@ -8,7 +8,7 @@ All notable changes to Novel Engine Spur are documented here.
 
 ### Summary
 
-The status bar now shows how much of a Claude subscription's five-hour and weekly limits is used (`5h 30% · wk 29%`). Figures come from the `rate_limit_event` the CLI sends on every call, and from an idle probe, `claude -p /usage`, which spends no tokens and returns in about 1.5s. The probe runs at launch and every 10 minutes while no agent is running. `utilization` is a fraction; it matches `/usage` (checked on CLI 2.1.318). Accounts with no quota (API key, local models) show nothing. Spend for pay-per-token accounts is not done; it waits on #15. Idle checks on other providers found nothing to read: `--version` and model lists carry no usage, and Codex is off in the private branch. Kept additive (new files, small hooks in `ClaudeCodeClient.processStreamEvent`, `composition.ts`, `handlers.ts`, `preload`) to merge cleanly with the unpushed pre-v1 branch.
+The status bar now shows how much of a Claude subscription's five-hour and weekly limits is used (`5h 30% · wk 29%`). Figures come from the `rate_limit_event` the CLI sends on every call, and from an idle probe, `claude -p /usage`, which spends no tokens and returns in about 1.5s. The probe runs at launch and every 10 minutes while no agent is running. `utilization` is a fraction; it matches `/usage` (checked on CLI 2.1.318). Accounts with no quota (API key, local models) show nothing. Spend for pay-per-token accounts is not done; it waits on #15. Idle checks on other providers found nothing to read: `--version` and model lists carry no usage.
 
 ### Added
 - `src/infrastructure/claude-cli/quota.ts` — `rate_limit_event` and `/usage` parsers, `ClaudeQuotaProbe`
