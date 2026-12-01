@@ -26,6 +26,7 @@ describe('initializeSchema', () => {
   it('creates all tables, including migration-created ones', () => {
     initializeSchema(db);
     expect(names('table').sort()).toEqual([
+      'books',
       'conversations',
       'file_versions',
       'messages',
@@ -40,14 +41,18 @@ describe('initializeSchema', () => {
   it('creates the expected indexes', () => {
     initializeSchema(db);
     expect(names('index').sort()).toEqual([
+      'idx_conversations_book_id',
       'idx_conversations_book_slug',
+      'idx_file_versions_book_id',
       'idx_file_versions_hash',
       'idx_file_versions_lookup',
       'idx_messages_conversation_id',
       'idx_stream_events_session',
       'idx_stream_sessions_active',
+      'idx_stream_sessions_book_id',
       'idx_token_usage_conversation_id',
       'idx_word_count_snapshots_book',
+      'idx_word_count_snapshots_book_id',
     ]);
   });
 

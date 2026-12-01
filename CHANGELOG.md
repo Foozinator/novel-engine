@@ -4,6 +4,53 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-01] — Stable book id, folders that stay put, one title page, no PDF (#125, #148, #132)
+
+### Summary
+
+Every book now has an `id` (UUID) in `about.json`. The EPUB book ID is built from it, so rebuilds keep the same `dc:identifier`. The folder name is chosen once at creation and no longer follows the title, so editing a title keeps version history, the word-count chart and chats (before, `file_versions`, `word_count_snapshots` and `stream_sessions` were left on the old slug). Two books may share a title; the second folder gets `-2`. Build no longer writes its own title and author lines: Pandoc's title page is the only one, and the `.md` output starts with a YAML block. PDF is gone from every place that offered it. The DB gains a `books` table and `book_id` columns (migration v6); queries still key on `book_slug`, because the folder is now stable. Not yet checked by hand in the running app or against a real data folder.
+
+### Added
+- `src/application/syncBooks.ts` — `syncBooks(fs, db)`: mints missing ids, rebuilds `books`, backfills `book_id`, returns orphan folders.
+- `src/infrastructure/database/DatabaseService.books.test.ts` — Covers `syncBooks` and `hasBookHistory`.
+
+### Changed
+- `src/domain/types.ts` — `BookMeta.id`; `BuildFormat` drops `'pdf'`.
+- `src/domain/interfaces.ts` — `IFileSystemService.ensureBookIds`, `ensureBookId`; `IDatabaseService.syncBooks`, `hasBookHistory`.
+- `src/infrastructure/filesystem/FileSystemService.ts` — `createBook` mints an id and picks a free folder (`-2`, `-3`, any case, archived included). `updateBookMeta` no longer renames the folder and ignores `id`/`slug`; it writes `about.json` atomically. `findTitleConflict` always returns null. New `ensureBookIds` (duplicate ids: history, then older `created`, then name) and `ensureBookId`.
+- `src/infrastructure/database/migrations.ts` — v6: `books` table (with `pseudo-pitch-room`, `pseudo-helper`), `book_id` columns, indexes and AFTER INSERT triggers.
+- `src/infrastructure/database/DatabaseService.ts` — `syncBooks`, `hasBookHistory`.
+- `src/infrastructure/database/bookHistory.ts` — History import no longer copies `book_id` from the snapshot.
+- `src/application/BuildService.ts` — Passes `--metadata=identifier:urn:uuid:<id>`. Assembled markdown starts with a JSON-quoted YAML block instead of `# title`, author and a rule.
+- `src/main/composition.ts` — Runs `syncBooks` at startup instead of `reconcileBookSlugs`.
+- `src/main/ipc/handlers.ts` — `books:updateMeta` no longer migrates slugs; `books:create` runs `syncBooks`.
+- `src/domain/constants.ts`, `src/renderer/components/Rail/IconRail.tsx`, `src/renderer/components/Exports/buildShared.tsx`, `src/renderer/tours/tourDefinitions.ts` — No PDF in the Build phase text, rail tooltip, format chips or pipeline tour.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md`, `agents/prompt-history.json` — Folder and title rules, one title page, stable EPUB ID, PDF sentence removed.
+- Tests updated: `FileSystemService.books.test.ts`, `FileSystemService.pitches.test.ts`, `src/application/bookTitleConflict.test.ts`, `BuildService.test.ts`, `migrations.test.ts`, `schema.test.ts`, `handlers.test.ts`, `DatabaseService.conversations.test.ts`, `buildShared.test.tsx`, `IconRail.test.tsx`, `src/test/fakes.ts`, `src/test/novelEngineMock.ts`, `ContextBuilder.test.ts`.
+
+### Removed
+- `FileSystemService.reconcileBookSlugs` and `DatabaseService.updateBookSlug` — Folders no longer follow titles, so nothing renames or migrates them.
+- #79 refusal of a title that matches an existing book — Replaced by folder suffixes.
+
+### Fixed
+- `src/main/ipc/handlers.ts` — `syncBooks` also runs after unarchive, restore pitch, promote pitch, manuscript, series and data-folder import, and `books:updateMeta` (keeps `books.title` current), so new books get `book_id` without a restart.
+- `src/infrastructure/database/DatabaseService.ts` — `syncBooks` no longer sets `book_id` to NULL for rows whose folder is gone; it warns when a book can't be registered (id or folder taken).
+- `src/infrastructure/filesystem/FileSystemService.ts` — `about.json` writes use a unique temp name and run one at a time per book (`updateBookMeta`, `ensureBookId`, `ensureBookIds`). `shelvePitch` and `shelvePitchDraft` pick a free name in `_pitches/` (`-2`, ...) so books with the same title no longer overwrite each other's shelved pitch; re-shelving the same book updates its own file.
+- Tests: `DatabaseService.books.test.ts`, `FileSystemService.books.test.ts`, `FileSystemService.pitches.test.ts`.
+
+### Architecture Impact
+- New function: `syncBooks` (`src/application/syncBooks.ts`), called from `composition.ts` and `books:create`.
+- Schema change: new table `books(id PK, folder UNIQUE, title)`; `book_id` added to `conversations`, `file_versions`, `word_count_snapshots`, `stream_sessions`.
+- No new IPC channels.
+
+### Migration Notes
+- Migration v6 (forward-only, idempotent; the issue called it v4, but v4 and v5 were already taken): `CREATE TABLE IF NOT EXISTS books`, two pseudo-book rows, `ALTER TABLE ... ADD COLUMN book_id TEXT` where missing, indexes, triggers. `book_id` on old rows is filled by `syncBooks` at the next launch, which also writes an `id` into each existing book's `about.json`. Rows whose folder has no book are reported in the log and kept.
+- Existing EPUBs keep their random ID; the first build after upgrade assigns the book's id.
+- Books created after this change may have a folder that no longer matches the title.
+- A data-folder import that copies a book with an id already in use gets a new id at the next launch (the copy with history keeps it).
+
+---
+
 ## [2026-12-01] — Author edits to chapter 01 are tracked (#135)
 
 ### Summary

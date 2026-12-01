@@ -18,7 +18,7 @@ describe('IconRail', () => {
       'Library — your bookshelf',
       WORKSPACE_LABEL,
       'Manuscript — read & edit',
-      'Exports — DOCX, EPUB, PDF',
+      'Exports — Markdown, DOCX, EPUB',
       'Query Manager — agents & submissions',
       'Statistics — usage & word counts',
       'Settings',

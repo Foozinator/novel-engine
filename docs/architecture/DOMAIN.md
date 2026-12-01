@@ -22,7 +22,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | Type | Shape | Used By |
 |------|-------|---------|
 | `BookStatus` | `'scaffolded' \| 'outlining' \| 'first-draft' \| 'revision-1' \| 'revision-2' \| 'copy-edit' \| 'final' \| 'published'` | Pipeline, BookSelector |
-| `BookMeta` | `{ slug, title, author, status, created, coverImage }` | FileSystemService |
+| `BookMeta` | `{ id, slug, title, author, status, created, coverImage }`. `id` is a UUID in `about.json`, minted once (#148); `slug` is the folder and does not follow the title | FileSystemService |
 | `BookSummary` | `BookMeta & { wordCount, isActive }` | Book list UI |
 | `BookTitleConflict` | `{ slug, title, archived }` | `IFileSystemService.findTitleConflict()`, `describeBookTitleConflict()`, `books:findTitleConflict` (#79) |
 
@@ -143,7 +143,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 
 | Type | Shape | Used By |
 |------|-------|---------|
-| `BuildFormat` | `'md' \| 'docx' \| 'epub' \| 'pdf'` | BuildService |
+| `BuildFormat` | `'md' \| 'docx' \| 'epub'` | BuildService |
 | `BuildResult` | `{ success, formats, wordCount }` | BuildView |
 
 ### File System
@@ -342,7 +342,8 @@ Implemented by: `DatabaseService` (`src/infrastructure/database/`)
 | `getUsageSummary` | `(bookSlug?) => UsageSummary` | Aggregated usage |
 | `getUsageByConversation` | `(conversationId) => UsageRecord[]` | Usage records |
 | `getUsageCostBasis` | `(bookSlug?) => UsageCostBasisRow[]` | Reported cost plus unpriced token totals, grouped by agent, phase (null → `adhoc`) and model |
-| `updateBookSlug` | `(oldSlug, newSlug) => void` | Migrates conversation references |
+| `syncBooks` | `(books: {id, folder, title}[]) => string[]` | Rebuilds `books`, backfills `book_id`, returns orphan folders (#148) |
+| `hasBookHistory` | `(bookSlug) => boolean` | Any conversation, version or snapshot for the folder |
 | `exportBookHistory` | `(bookSlug, destFile) => BookHistoryCounts` | Writes one book's history to a new snapshot file |
 | `importBookHistory` | `(srcFile, targetSlug) => BookHistoryImportReceipt` | One-transaction merge; refuses newer schema or id clashes |
 | `revertBookHistoryImport` | `(receipt) => void` | Removes the rows a merge inserted |
@@ -398,7 +399,8 @@ Implemented by: `FileSystemService` (`src/infrastructure/filesystem/`)
 | `archiveBook` | `(slug) => Promise<void>` | Moves to _archived/ |
 | `unarchiveBook` | `(slug) => Promise<BookMeta>` | Restores from _archived/ |
 | `listArchivedBooks` | `() => Promise<BookSummary[]>` | Archived books |
-| `reconcileBookSlugs` | `() => Promise<{oldSlug, newSlug}[]>` | Renames mismatched folders |
+| `ensureBookIds` | `(hasHistory) => Promise<number>` | Mints missing ids, resolves duplicates (#148) |
+| `ensureBookId` | `(slug) => Promise<string>` | Returns or mints one book's id |
 | `getAuthorProfilePath` | `() => string` | Absolute path |
 | `listShelvedPitches` | `() => Promise<ShelvedPitchMeta[]>` | All shelved pitches |
 | `readShelvedPitch` | `(slug) => Promise<ShelvedPitch>` | Full pitch content |

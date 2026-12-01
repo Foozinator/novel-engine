@@ -103,8 +103,6 @@ describe('shelved pitches', () => {
     await lib.service.shelvePitch('restore-me');
     await lib.service.archiveBook('restore-me');
 
-    // The archived book still owns the title (#79), so the pitch needs a new one
-    await expect(lib.service.restorePitch('restore-me')).rejects.toThrow(/An archived book titled "Restore Me"/);
     const meta = await lib.service.restorePitch('restore-me', 'Restore Me Again');
 
     expect(meta.title).toBe('Restore Me Again');
@@ -192,5 +190,23 @@ describe('author profile + copyright helpers', () => {
 
     const anonymous = lib.service.generateCopyrightContent('My Book', '  ');
     expect(anonymous).toContain('the Author');
+  });
+});
+
+describe('shelving books that share a title (#148 review)', () => {
+  it('gives each its own shelved file, and re-shelving a book updates its own', async () => {
+    await lib.service.createBook('Untitled');
+    await lib.service.createBook('Untitled'); // untitled-2
+    await lib.service.writeFile('untitled', 'source/pitch.md', '# Untitled\n\nFirst idea.');
+    await lib.service.writeFile('untitled-2', 'source/pitch.md', '# Untitled\n\nSecond idea.');
+
+    const a = await lib.service.shelvePitch('untitled');
+    const b = await lib.service.shelvePitch('untitled-2');
+    await lib.service.writeFile('untitled', 'source/pitch.md', '# Untitled\n\nFirst idea, revised.');
+    const again = await lib.service.shelvePitch('untitled');
+
+    expect([a.slug, b.slug, again.slug]).toEqual(['untitled', 'untitled-2', 'untitled']);
+    expect((await lib.service.readShelvedPitch('untitled')).content).toContain('revised');
+    expect((await lib.service.readShelvedPitch('untitled-2')).content).toContain('Second idea');
   });
 });

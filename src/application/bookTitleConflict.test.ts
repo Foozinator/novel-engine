@@ -1,6 +1,8 @@
 /**
- * #79: creating or importing a book whose title matches an existing book
- * must be refused by every caller, without changing a byte of the library.
+ * #79 refused a title that matched an existing book. #148 reversed that: the
+ * folder is chosen once and a taken folder gets -2, -3, so titles may repeat.
+ * Creating or importing a book with an existing title must leave the existing
+ * book untouched.
  *
  * Runs the real FileSystemService, ManuscriptImportService, SeriesImportService
  * and SeriesService against a temp data folder and compares the whole folder
@@ -76,54 +78,36 @@ afterEach(async () => {
 });
 
 describe.each([
-  ['the same title', 'Twin', /A book titled "Twin" already exists\. Choose another title\./],
-  ['a title differing only in case and punctuation', 'TWIN!', /A book titled "Twin" already exists\. Titles that differ only in case or punctuation/],
-  ['an archived book\'s title', 'Ghost', /An archived book titled "Ghost" already exists/],
-])('%s', (_label, title, message) => {
-  it('new book: createBook refuses', async () => {
-    await expectRefusedWithoutChanges(() => lib.service.createBook(title, 'Someone'), message);
+  ['the same title', 'Twin', 'twin-2'],
+  ['a title differing only in case and punctuation', 'TWIN!', 'twin-2'],
+  ["an archived book's title", 'Ghost', 'ghost-2'],
+])('%s', (_label, title, expectedSlug) => {
+  const existing = (): string => (expectedSlug.startsWith('ghost') ? path.join(lib.booksDir, '_archived', 'ghost') : path.join(lib.booksDir, 'twin'));
+
+  it('new book: createBook gets its own folder and leaves the existing book alone', async () => {
+    const before = await snapshot(existing());
+    const meta = await lib.service.createBook(title, 'Someone');
+    expect(meta.slug).toBe(expectedSlug);
+    expect(await snapshot(existing())).toEqual(before);
   });
 
-  it('manuscript import: commit refuses before writing any chapter', async () => {
-    await expectRefusedWithoutChanges(
-      () => manuscriptImport.commit({ title, author: 'Someone', chapters: CHAPTERS }),
-      message,
-    );
+  it('manuscript import: commit gets its own folder and leaves the existing book alone', async () => {
+    const before = await snapshot(existing());
+    const result = await manuscriptImport.commit({ title, author: 'Someone', chapters: CHAPTERS });
+    expect(result.bookSlug).toBe(expectedSlug);
+    expect(await snapshot(existing())).toEqual(before);
   });
 
-  it('series import: commit refuses the batch before creating the series or any volume', async () => {
-    await expectRefusedWithoutChanges(
-      () =>
-        seriesImport.commit({
-          seriesName: 'The Saga',
-          existingSeriesSlug: null,
-          author: 'Someone',
-          volumes: [
-            { volumeNumber: 1, title: 'A Fresh Volume', chapters: CHAPTERS },
-            { volumeNumber: 2, title, chapters: CHAPTERS },
-          ],
-        }),
-      message,
-    );
-  });
-
-  it('pitch promotion: promotePitchToBook refuses and keeps the draft', async () => {
+  it('pitch promotion: promotePitchToBook gets its own folder', async () => {
     const draftDir = path.join(lib.booksDir, PITCH_ROOM_SLUG, 'drafts', 'conv-1', 'source');
     await mkdir(draftDir, { recursive: true });
     await writeFile(path.join(draftDir, 'pitch.md'), `# ${title}\n\nA new idea.`, 'utf-8');
+    const before = await snapshot(existing());
 
-    await expectRefusedWithoutChanges(() => lib.service.promotePitchToBook('conv-1'), message);
-  });
+    const promoted = await lib.service.promotePitchToBook('conv-1');
 
-  it('shelved pitch: restorePitch refuses and keeps the pitch on the shelf', async () => {
-    await mkdir(path.join(lib.booksDir, '_pitches'), { recursive: true });
-    await writeFile(
-      path.join(lib.booksDir, '_pitches', 'shelved.md'),
-      `---\ntitle: ${title}\nshelvedAt: 2026-01-01T00:00:00.000Z\nshelvedFrom: \nlogline: idea\n---\n# ${title}\n`,
-      'utf-8',
-    );
-
-    await expectRefusedWithoutChanges(() => lib.service.restorePitch('shelved'), message);
+    expect(promoted.slug).toBe(expectedSlug);
+    expect(await snapshot(existing())).toEqual(before);
   });
 });
 

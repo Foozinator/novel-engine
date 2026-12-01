@@ -81,7 +81,8 @@ function mergeTable(
 ): void {
   const src = columnNames(db, H, table);
   const dst = new Set(columnNames(db, 'main', table));
-  const cols = src.filter((c) => dst.has(c) && !(opts.dropId && c === 'id'));
+  // book_id is not copied: it names the source book; the target's trigger and syncBooks set it (#148).
+  const cols = src.filter((c) => dst.has(c) && c !== 'book_id' && !(opts.dropId && c === 'id'));
   const exprs = cols.map((c) => (opts.slugColumn && c === 'book_slug' ? '@targetSlug' : `"${c}"`));
   const order = src.includes('id') ? ' ORDER BY id' : '';
   db.prepare(
