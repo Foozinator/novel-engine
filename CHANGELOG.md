@@ -20,6 +20,10 @@ Upgrades better-sqlite3 to 13.2.0 and Electron to 45.5.0 in one change. better-s
 - `scripts/ensure-native-abi.js` — Rebuilt better-sqlite3 for Node after `npm start`. Not needed with N-API.
 - `package.json` — `pretest`, `pretest:watch` and `pretest:coverage` scripts that called it.
 
+### Fixed
+- `.github/workflows/ci.yml` — `npm ci` → `npm ci --ignore-scripts`. The lockfile entry for better-sqlite3 13 has no `gypfile: false`, so npm ran `node-gyp rebuild` on it and `windows-latest` failed with "Could not find any Visual Studio installation". Linux compiled it unnoticed. The package ships prebuilds, and lint and the 217 test files pass with no install scripts.
+- `CLAUDE.md` — Dropped the per-ABI rebuild and pretest wording.
+
 ### Architecture Impact
 - None — no wiring changes. Node 22 or later is now required to run better-sqlite3 outside Electron (tests, the future headless server).
 
