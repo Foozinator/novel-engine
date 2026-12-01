@@ -125,6 +125,21 @@ export function toStoredBookPath(relativePath: string): string {
   return relativePath.replace(/\\/g, '/');
 }
 
+/**
+ * True for a body-chapter directory name (`NN-slug`, number 01 or higher).
+ * Front matter (`00-N-…`) and back matter (`zNN-…`) are not body chapters.
+ */
+export function isBodyChapterSlug(slug: string): boolean {
+  const match = /^(\d+)-/.exec(slug);
+  return match !== null && parseInt(match[1], 10) >= 1;
+}
+
+/** True for `chapters/NN-slug/draft.md` of a body chapter: Verity's draft, which gets tracked-edit handling. */
+export function isVerityDraftPath(path: string): boolean {
+  const match = toStoredBookPath(path).match(/^chapters\/([^/]+)\/draft\.md$/);
+  return match !== null && isBodyChapterSlug(match[1]);
+}
+
 // Creative agents only — excludes Wrangler (used for UI agent lists)
 export const CREATIVE_AGENT_NAMES: CreativeAgentName[] = ['Spark', 'Verity', 'Ghostlight', 'Lumen', 'Sable', 'Forge', 'Quill'];
 

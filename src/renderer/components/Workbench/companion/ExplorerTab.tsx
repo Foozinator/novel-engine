@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isTextFilePath } from '@domain/constants';
+import { isTextFilePath, isVerityDraftPath } from '@domain/constants';
 import type { FileEntry } from '@domain/types';
 import { useBookStore } from '../../../stores/bookStore';
 import { useViewStore } from '../../../stores/viewStore';
@@ -8,12 +8,6 @@ import { Icon } from '../../common/Icon';
 import { ProseViewer, useBookFile } from '../../common/ProseViewer';
 import { VersionHistoryModal } from '../../common/VersionHistoryModal';
 import type { CompanionDocRequest } from '../CompanionPane';
-
-/** Verity-authored chapter drafts (body chapters 02+) are read-only in the UI. */
-function isVerityDraft(path: string): boolean {
-  const match = path.match(/^chapters\/(\d+)-[^/]+\/draft\.md$/);
-  return match !== null && parseInt(match[1], 10) >= 2;
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -129,7 +123,7 @@ export function ExplorerTab({ request = null }: { request?: CompanionDocRequest 
               History
             </button>
           )}
-          {isTextPreview && !isVerityDraft(previewPath) && (
+          {isTextPreview && !isVerityDraftPath(previewPath) && (
             <button
               onClick={() => navigate('manuscript', { filePath: previewPath, manuscriptMode: 'editor' })}
               title={`Edit ${fileName} in the manuscript editor`}

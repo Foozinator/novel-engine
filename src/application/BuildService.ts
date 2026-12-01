@@ -1,3 +1,4 @@
+import { isBodyChapterSlug } from '@domain/constants';
 import type { IBuildService, IFileSystemService } from '@domain/interfaces';
 import type { BuildFormat, BuildResult } from '@domain/types';
 import { execFile } from 'node:child_process';
@@ -95,12 +96,9 @@ export class BuildService implements IBuildService {
     onProgress('Assembling chapters...');
     const chapterStats = await this.fs.countWordsPerChapter(bookSlug);
 
-    // Require at least one body chapter (02+) — front matter alone is not a publishable manuscript
+    // Require at least one body chapter (01+) — front matter alone is not a publishable manuscript
     const hasBodyChapters = chapterStats.some((ch) => {
-      const lower = ch.slug.toLowerCase();
-      if (lower.startsWith('z')) return false; // back matter
-      const n = parseInt(ch.slug, 10);
-      return !isNaN(n) && n >= 2;
+      return isBodyChapterSlug(ch.slug); // excludes 00-N front matter and zN back matter
     });
 
     if (!hasBodyChapters) {
