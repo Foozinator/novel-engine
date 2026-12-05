@@ -443,6 +443,7 @@ export function installNovelEngineMock(overrides: BridgeOverrides = {}): NovelEn
       loadPlan: notStubbed('revision.loadPlan'),
       clearCache: vi.fn(async () => undefined),
       runSession: vi.fn(async () => undefined),
+      resumeSession: vi.fn(async () => undefined),
       runAll: vi.fn(async () => undefined),
       respondToGate: vi.fn(async () => undefined),
       approveSession: vi.fn(async () => undefined),

@@ -139,6 +139,7 @@ function StatusPill({ status }: { status: string }) {
   const config: Record<string, { bg: string; text: string }> = {
     running: { bg: 'bg-blue-500/20', text: 'text-blue-500' },
     'awaiting-approval': { bg: 'bg-amber-500/20', text: 'text-amber-500' },
+    interrupted: { bg: 'bg-amber-500/20', text: 'text-amber-500' },
     approved: { bg: 'bg-green-500/20', text: 'text-green-500' },
     rejected: { bg: 'bg-red-500/20', text: 'text-red-500' },
     skipped: { bg: 'bg-zinc-500/20', text: 'text-zinc-500' },
@@ -196,7 +197,7 @@ function StreamingBubble() {
 function ChatInput({ sessionId }: { sessionId: string }) {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const { gateSessionId, gateKind, respondToGate, sendGateMessage, runSession, isRunning } = useRevisionQueueStore();
+  const { gateSessionId, gateKind, respondToGate, sendGateMessage, runSession, resumeSession, rejectSession, isRunning } = useRevisionQueueStore();
 
   const isAtGate = gateSessionId === sessionId;
   // A choice can only be answered in words — no quick-approve buttons.
@@ -294,6 +295,30 @@ function ChatInput({ sessionId }: { sessionId: string }) {
           >
             {session?.status === 'rejected' ? 'Re-run Session' : 'Run Session'}
           </button>
+        ) : session?.status === 'interrupted' && !isRunning ? (
+          <div className="space-y-2">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              The app closed while this session was in progress. Resume picks up the saved conversation where it stopped.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => resumeSession(sessionId)}
+                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+              >
+                Resume Session
+              </button>
+              <button
+                onClick={async () => {
+                  if (!window.confirm('Discard this conversation and start the session from the beginning?')) return;
+                  await rejectSession(sessionId);
+                  await runSession(sessionId);
+                }}
+                className="bg-zinc-500 hover:bg-zinc-600 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+              >
+                Start Over
+              </button>
+            </div>
+          </div>
         ) : isRunning && session?.id === useRevisionQueueStore.getState().activeSessionId ? (
           <div className="text-center text-xs text-zinc-500 py-2">
             Verity is working — you can respond when she asks a question

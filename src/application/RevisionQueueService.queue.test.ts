@@ -112,12 +112,12 @@ describe('loadPlan', () => {
     expect(plan.sessions.length).toBe(2);
   });
 
-  it('restores terminal session statuses from the state file but never ephemeral ones', async () => {
+  it('restores terminal session statuses as-is and in-flight ones as interrupted', async () => {
     provider.scriptNext(wranglerReply(WRANGLER_JSON));
     const first = await service.loadPlan('book');
     await service.skipSession(first.id, first.sessions[0].id); // persists state
 
-    // Tamper: mark session 2 as 'running' in the state file — must not be restored
+    // Tamper: mark session 2 as 'running' in the state file — restores as 'interrupted'
     const stateRaw = fs.files.get('book/source/revision-queue-state.json')!;
     const state = JSON.parse(stateRaw);
     state.sessions[2] = { status: 'running', conversationId: 'conv-ephemeral' };
@@ -127,7 +127,7 @@ describe('loadPlan', () => {
     const plan = await fresh.loadPlan('book');
 
     expect(plan.sessions.find((s) => s.index === 1)?.status).toBe('skipped');
-    expect(plan.sessions.find((s) => s.index === 2)?.status).toBe('pending');
+    expect(plan.sessions.find((s) => s.index === 2)?.status).toBe('interrupted');
     expect(plan.sessions.find((s) => s.index === 2)?.conversationId).toBe('conv-ephemeral');
   });
 

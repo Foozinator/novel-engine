@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-01
+> Last updated: 2026-12-05
 
 ---
 
@@ -252,6 +252,15 @@ A session finishes only when Verity says every task is done. When she stops for 
 - **Mark Complete**: Verity is done; close the session without another call.
 - **Skip**: tell her to skip the current task.
 - **Type an answer**: send your own reply. When Verity asks you to choose ("A or B?"), Approve and Approve All are hidden and typing an answer is the way forward.
+
+### If the App Closed Mid-Session
+
+A session that was running, or waiting for you, when the app closed comes back marked **Interrupted**. Open it to see the saved conversation, then:
+
+- **Resume Session**: Verity continues in the same conversation. If she had asked you something, the gate bar comes back so you can answer.
+- **Start Over**: discards that conversation and runs the session from the beginning. It asks first.
+
+**▶▶ Run All** and **▶ Run Next** skip interrupted sessions; resume or restart them yourself.
 
 ### The Panel
 

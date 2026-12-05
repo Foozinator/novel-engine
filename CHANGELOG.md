@@ -4,6 +4,37 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-05] — Resume interrupted revision sessions (#192)
+
+### Summary
+
+A revision session that was running, or waiting on the author, when the app closed used to come back as `pending` with its conversation id kept but no gate to answer. The panel showed the old history with no reply box, and **Run Session** created a new conversation, so Verity started over and the earlier conversation was orphaned. Such sessions now restore as `interrupted` and can be resumed in their saved conversation.
+
+### Added
+- `src/application/RevisionQueueService.ts` — `resumeSession(planId, sessionId)`. Reuses the saved conversation. Author spoke last: calls Verity again. Verity spoke last: replays the stop (completion marker approves, otherwise the gate reopens). `startRun()` is the context-building and loop-starting step shared with `runSession`.
+- `src/application/RevisionQueueService.resume.test.ts` — Restart simulation: restore as `interrupted`, resume after either side spoke last, saved final reply, non-resumable statuses, no-conversation fallback.
+- `src/domain/interfaces.ts`, `src/main/ipc/handlers.ts`, `src/preload/index.ts` — `resumeSession` / `revision:resumeSession`.
+- `src/renderer/stores/revisionQueueStore.ts` — `resumeSession(sessionId)`; keeps the visible history instead of clearing it.
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — **Resume Session** and **Start Over** (confirms, then rejects and re-runs) for `interrupted` sessions.
+- `src/renderer/components/RevisionQueue/SessionCard.tsx` — Interrupted icon, border and badge.
+
+### Changed
+- `src/domain/types.ts` — `RevisionSessionStatus` gains `'interrupted'`.
+- `src/application/RevisionQueueService.ts` — `loadPlan` restores a saved `running` or `awaiting-approval` status as `interrupted` when a conversation exists; otherwise it stays `pending`. `runConversationLoop` takes an optional replayed reply that skips the provider call.
+- `src/application/RevisionQueueService.queue.test.ts` — The tampered `running` state now expects `interrupted`.
+- `src/test/novelEngineMock.ts` — `revision.resumeSession` mock.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md` — Interrupted sessions.
+
+### Architecture Impact
+- New IPC channel: `revision:resumeSession`
+- New status: `RevisionSessionStatus` `interrupted`
+- `runAll` and Run Next still pick only `pending` sessions, so they skip interrupted ones.
+
+### Migration Notes
+None. Existing `revision-queue-state.json` files load unchanged; a stale `running` or `awaiting-approval` entry with a conversation now restores as `interrupted`.
+
+---
+
 ## [2026-12-01] — better-sqlite3 13 (N-API) and Electron 45 (#42, #43)
 
 ### Summary

@@ -389,6 +389,8 @@ const api = {
       ipcRenderer.invoke('revision:clearCache', bookSlug),
     runSession: (planId: string, sessionId: string): Promise<void> =>
       ipcRenderer.invoke('revision:runSession', planId, sessionId),
+    resumeSession: (planId: string, sessionId: string): Promise<void> =>
+      ipcRenderer.invoke('revision:resumeSession', planId, sessionId),
     runAll: (planId: string, selectedSessionIds?: string[]): Promise<void> =>
       ipcRenderer.invoke('revision:runAll', planId, selectedSessionIds),
     respondToGate: (planId: string, sessionId: string, action: ApprovalAction, message?: string): Promise<void> =>

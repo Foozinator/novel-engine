@@ -575,7 +575,11 @@ export type UsageSummary = {
 
 // === Revision Queue ===
 
-export type RevisionSessionStatus = 'pending' | 'running' | 'awaiting-approval' | 'approved' | 'rejected' | 'skipped';
+/**
+ * `interrupted` — the app closed while the session was running or waiting on the author.
+ * Restored on load when a conversation exists; `resumeSession` continues it.
+ */
+export type RevisionSessionStatus = 'pending' | 'running' | 'awaiting-approval' | 'interrupted' | 'approved' | 'rejected' | 'skipped';
 
 /**
  * Author's response to a revision-queue gate.

@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-05 (#192)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`.
 
@@ -234,7 +234,7 @@ Manages shelved pitches listing, reading, deleting, restoring.
 
 File: `stores/revisionQueueStore.ts`
 
-Manages revision plan state, session execution, approval gates. Gate state: `gateSessionId`, `gateText`, `gateKind` (`GateKind`, reset to `'confirm'`). `sendGateMessage(text)` answers with the `reply` action.
+Manages revision plan state, session execution, approval gates. Gate state: `gateSessionId`, `gateText`, `gateKind` (`GateKind`, reset to `'confirm'`). `sendGateMessage(text)` answers with the `reply` action. `resumeSession(sessionId)` continues an `interrupted` session without clearing the visible history. The session panel shows **Resume Session** and **Start Over** for that status; **Start Over** rejects the session and runs it again after a confirm.
 
 ### autoDraftStore
 
