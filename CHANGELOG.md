@@ -4,6 +4,30 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-05] — Revision queue session prompt card and reply boxes (#193, #194)
+
+### Summary
+
+Two layout fixes in the revision queue session panel. The **View session prompt** card was capped at 192px (about 11 lines), under a quarter of the panel; the cap is now 60% of the viewport height. The reply boxes were one or two lines tall with no growth; they now start five lines tall, grow to fourteen and scroll past that.
+
+### Added
+- `src/renderer/components/common/AutoGrowTextarea.tsx` — Controlled textarea sized from its content between `minLines` (5) and `maxLines` (14). Takes line height, padding and border from the computed style.
+- `src/renderer/components/common/AutoGrowTextarea.test.tsx` — Minimum height, growth, cap and custom bounds, with layout stubbed (jsdom has none).
+
+### Changed
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — `PromptCollapsible`: `max-h-48` → `max-h-[60vh]`. The gate reply box, `PanelChatView` and `VerificationPanel` use `AutoGrowTextarea`; the rows around them align the Send button to the bottom (`items-end`). The main chat input (`Chat/ChatInput.tsx`) is unchanged.
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.test.tsx` — Asserts the prompt card cap.
+- `docs/architecture/RENDERER.md` — `AutoGrowTextarea` in common/.
+- `docs/USER_GUIDE.md` — Prompt card and reply box sizes in The Panel.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-01] — better-sqlite3 13 (N-API) and Electron 45 (#42, #43)
 
 ### Summary
