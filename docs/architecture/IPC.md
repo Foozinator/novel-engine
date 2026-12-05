@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-05 (#192)
 
 Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between application services and the renderer.
 
@@ -224,6 +224,7 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | `revision:loadPlan` | invoke | `revisionQueue.loadPlan(bookSlug)` | `RevisionPlan` |
 | `revision:clearCache` | invoke | `revisionQueue.clearCache(bookSlug)` | `void` |
 | `revision:runSession` | invoke | `revisionQueue.runSession(planId, sessionId)` | `void` |
+| `revision:resumeSession` | invoke | `revisionQueue.resumeSession(planId, sessionId)` | `void` |
 | `revision:runAll` | invoke | `revisionQueue.runAll(planId, selectedIds?)` | `void` |
 | `revision:respondToGate` | invoke | `revisionQueue.respondToGate(planId, sessionId, action, message?)` — `action`: `approve`, `approve-all`, `reply`, `complete`, `skip`, `retry` | `void` |
 | `revision:approveSession` | invoke | `revisionQueue.approveSession(planId, sessionId)` | `void` |
@@ -501,6 +502,7 @@ window.novelEngine: {
     loadPlan(bookSlug: string): Promise<RevisionPlan>
     clearCache(bookSlug: string): Promise<void>
     runSession(planId, sessionId): Promise<void>
+    resumeSession(planId, sessionId): Promise<void>
     runAll(planId, selectedIds?): Promise<void>
     respondToGate(planId, sessionId, action, message?): Promise<void>
     approveSession(planId, sessionId): Promise<void>

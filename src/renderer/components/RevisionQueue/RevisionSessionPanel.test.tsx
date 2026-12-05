@@ -71,6 +71,24 @@ describe('RevisionSessionPanel', () => {
     );
   });
 
+  it('an interrupted session offers Resume, not Run Session, and resumes in place (#192)', async () => {
+    const session = makeRevisionSession({ id: 's1', title: 'Fix pacing', status: 'interrupted', conversationId: 'conv-1' });
+    const { bridge } = renderApp(<RevisionSessionPanel />, {
+      stores: [
+        [useRevisionQueueStore, { plan: makeRevisionPlan({ sessions: [session] }), planId: 'plan-1', viewingSessionId: 's1' }],
+        [useBookStore, { activeSlug: 'test-book' }],
+      ],
+    });
+
+    expect(screen.queryByRole('button', { name: 'Run Session' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Over' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume Session' }));
+
+    await waitFor(() => expect(bridge.revision.resumeSession).toHaveBeenCalledWith('plan-1', 's1'));
+    expect(bridge.revision.runSession).not.toHaveBeenCalled();
+  });
+
   it('renders loaded panel messages', () => {
     renderApp(<RevisionSessionPanel />, {
       stores: seedPanel({

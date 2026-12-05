@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-05 (#192)
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -352,9 +352,10 @@ Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IData
 
 | Method | What It Does |
 |--------|-------------|
-| `loadPlan(bookSlug)` | Reads revision-prompts.md + project-tasks.md → sends to Wrangler for parsing → returns `RevisionPlan` |
+| `loadPlan(bookSlug)` | (On restore, a saved `running`/`awaiting-approval` session with a conversation comes back `interrupted`; without one, `pending`.) Reads revision-prompts.md + project-tasks.md → sends to Wrangler for parsing → returns `RevisionPlan` |
 | `clearCache(bookSlug)` | Removes cached parse from disk |
 | `runSession(planId, sessionId)` | Sends session prompt to Verity (system prompt + `REVISION_QUEUE_PROTOCOL`), streams response, fires events. Model comes from `resolveSessionModel(session.model, settings)`: Forge's `opus`/`sonnet` tier when the user's model is a Claude CLI model and the tier alias is listed, else `settings.model`. |
+| `resumeSession(planId, sessionId)` | Continues an `interrupted` session in its saved conversation. Creates no conversation and does not resend the prompt. Last message from the author: calls Verity again. Last message from Verity: replays the stop (completion marker approves; anything else reopens the gate). An `interrupted` session with no saved messages resets to `pending` and runs fresh. Throws `Session is not resumable.` for any other status. |
 | `runAll(planId, selectedIds?)` | Runs all pending sessions sequentially (respects mode and pause) |
 | `respondToGate(planId, sessionId, action, message?)` | Author decision at a gate. Ignores `approve`/`approve-all` on a `choice` gate (the gate stays open). |
 | `approveSession(planId, sessionId)` | Marks tasks as `[x]` in project-tasks.md |

@@ -1027,6 +1027,10 @@ export function registerIpcHandlers(
     return services.revisionQueue.runSession(planId, sessionId);
   });
 
+  handle('revision:resumeSession', async (_, planId: string, sessionId: string) => {
+    return services.revisionQueue.resumeSession(planId, sessionId);
+  });
+
   handle('revision:runAll', async (_, planId: string, selectedSessionIds?: string[]) => {
     return services.revisionQueue.runAll(planId, selectedSessionIds);
   });

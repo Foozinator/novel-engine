@@ -598,6 +598,9 @@ export interface IRevisionQueueService {
   // Execute a single session — sends prompt to Verity, streams response
   runSession(planId: string, sessionId: string): Promise<void>;
 
+  // Continue an interrupted session in its saved conversation (no new conversation, prompt not resent)
+  resumeSession(planId: string, sessionId: string): Promise<void>;
+
   // Run all remaining pending sessions sequentially (selective mode filters by selectedSessionIds)
   runAll(planId: string, selectedSessionIds?: string[]): Promise<void>;
 

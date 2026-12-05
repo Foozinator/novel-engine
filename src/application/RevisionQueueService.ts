@@ -602,10 +602,16 @@ export class RevisionQueueService implements IRevisionQueueService {
       for (const session of sessions) {
         const saved = savedState.sessions[session.index];
         if (saved) {
-          // Only restore terminal/paused statuses — don't restore 'running' or 'awaiting-approval'
-          // since those are ephemeral states tied to an active CLI process
+          // Terminal statuses restore as-is. 'running' and 'awaiting-approval' are tied to a
+          // CLI process and a gate that died with the app. With a conversation on record they
+          // come back as 'interrupted' so the author can resume; without one they stay pending.
           if (saved.status === 'approved' || saved.status === 'rejected' || saved.status === 'skipped') {
             session.status = saved.status;
+          } else if (
+            (saved.status === 'running' || saved.status === 'awaiting-approval' || saved.status === 'interrupted') &&
+            saved.conversationId
+          ) {
+            session.status = 'interrupted';
           }
           if (saved.conversationId) {
             session.conversationId = saved.conversationId;
@@ -686,16 +692,6 @@ export class RevisionQueueService implements IRevisionQueueService {
 
     session.status = 'running';
 
-    const verity = await this.agents.load('Verity' as AgentName);
-    const appSettings = await this.settings.load();
-
-    // Honor Forge's opus/sonnet tier when the user is on the Claude CLI and the
-    // tier is available as a CLI alias. Aliases are always recognized by the
-    // CLI, so this no longer risks the silent exit-code-1 that dated IDs caused.
-    // Any other provider (or a Claude list without the alias) falls back to the
-    // user's configured model.
-    const model = resolveSessionModel(session.model, appSettings);
-
     const conversation = this.db.createConversation({
       id: nanoid(),
       bookSlug: plan.bookSlug,
@@ -718,8 +714,60 @@ export class RevisionQueueService implements IRevisionQueueService {
       thinking: '',
     });
 
+    await this.startRun(plan, session);
+  }
+
+  /**
+   * Continue a session that was running or waiting on the author when the app closed.
+   * Reuses the saved conversation; nothing is created and the prompt is not sent again.
+   *
+   * - Last message from the author: Verity never answered, so call her again.
+   * - Last message from Verity: replay the stop that message makes. A completion marker
+   *   approves the session; anything else reopens the gate for the author.
+   */
+  async resumeSession(planId: string, sessionId: string): Promise<void> {
+    const plan = this.plans.get(planId);
+    if (!plan) throw new Error('Plan not found');
+
+    const session = plan.sessions.find((s) => s.id === sessionId);
+    if (!session) throw new Error('Session not found');
+
+    if (session.status !== 'interrupted' || !session.conversationId) {
+      throw new Error('Session is not resumable.');
+    }
+
+    const messages = this.db.getMessages(session.conversationId);
+    const last = messages[messages.length - 1];
+    if (!last) {
+      // Nothing was saved, so there is nothing to resume. Start clean.
+      session.status = 'pending';
+      session.conversationId = null;
+      this.emit({ type: 'session:status', sessionId: session.id, status: 'pending' });
+      await this.persistState(plan);
+      return this.runSession(planId, sessionId);
+    }
+
+    session.status = 'running';
+    this.emit({ type: 'session:status', sessionId: session.id, status: 'running', conversationId: session.conversationId });
+    await this.persistState(plan);
+
+    await this.startRun(plan, session, last.role === 'assistant' ? last.content : undefined);
+  }
+
+  /** Build Verity's context from the session's conversation and run the loop. */
+  private async startRun(plan: RevisionPlan, session: RevisionSession, replayedReply?: string): Promise<void> {
+    const verity = await this.agents.load('Verity' as AgentName);
+    const appSettings = await this.settings.load();
+
+    // Honor Forge's opus/sonnet tier when the user is on the Claude CLI and the
+    // tier is available as a CLI alias. Aliases are always recognized by the
+    // CLI, so this no longer risks the silent exit-code-1 that dated IDs caused.
+    // Any other provider (or a Claude list without the alias) falls back to the
+    // user's configured model.
+    const model = resolveSessionModel(session.model, appSettings);
+
     const manifest = await this.fs.getProjectManifest(plan.bookSlug);
-    const messages = this.db.getMessages(conversation.id);
+    const messages = this.db.getMessages(session.conversationId!);
 
     // Author-edits section: revision sessions always run Verity
     let authorEditsSection: string | undefined;
@@ -740,7 +788,7 @@ export class RevisionQueueService implements IRevisionQueueService {
     const systemPrompt = `${assembled.systemPrompt}\n\n---\n\n${REVISION_QUEUE_PROTOCOL}`;
 
     this.autoReplyCounts.delete(session.id);
-    await this.runConversationLoop(session, plan, systemPrompt, model, appSettings, verity);
+    await this.runConversationLoop(session, plan, systemPrompt, model, appSettings, verity, replayedReply);
   }
 
   private async runConversationLoop(
@@ -750,6 +798,7 @@ export class RevisionQueueService implements IRevisionQueueService {
     model: string,
     settings: AppSettings,
     verity: Agent,
+    replayedReply?: string,
   ): Promise<void> {
     const messages = this.db.getMessages(session.conversationId!);
     const conversationMessages = messages.map((m) => ({
@@ -757,59 +806,62 @@ export class RevisionQueueService implements IRevisionQueueService {
       content: m.content,
     }));
 
-    let responseBuffer = '';
+    let responseBuffer = replayedReply ?? '';
     let thinkingBuffer = '';
 
-    this.emit({
-      type: 'session:streamEvent',
-      sessionId: session.id,
-      event: { type: 'callStart', agentName: 'Verity' as AgentName, model, bookSlug: plan.bookSlug },
-      conversationId: session.conversationId ?? undefined,
-    });
-
-    try {
-      await this.providers.sendMessage({
-        model,
-        systemPrompt,
-        messages: conversationMessages,
-        maxTokens: settings.maxTokens,
-        thinkingBudget: settings.enableThinking
-          ? (settings.overrideThinkingBudget ? settings.thinkingBudget : verity.thinkingBudget)
-          : undefined,
-        maxTurns: AGENT_REGISTRY.Verity.maxTurns,
-        onEvent: (event: StreamEvent) => {
-          this.emit({ type: 'session:streamEvent', sessionId: session.id, event, conversationId: session.conversationId ?? undefined });
-
-          switch (event.type) {
-            case 'textDelta':
-              responseBuffer += event.text;
-              session.response += event.text;
-              this.emit({ type: 'session:chunk', sessionId: session.id, text: event.text });
-              break;
-            case 'thinkingDelta':
-              thinkingBuffer += event.text;
-              this.emit({ type: 'session:thinking', sessionId: session.id, text: event.text });
-              break;
-            case 'done':
-              this.db.saveMessage({
-                conversationId: session.conversationId!,
-                role: 'assistant',
-                content: responseBuffer,
-                thinking: thinkingBuffer,
-              });
-              break;
-            case 'error':
-              this.emit({ type: 'error', sessionId: session.id, message: event.message });
-              break;
-          }
-        },
+    // A replayed reply is Verity's saved last message: skip the call and go straight to the gate.
+    if (replayedReply === undefined) {
+      this.emit({
+        type: 'session:streamEvent',
+        sessionId: session.id,
+        event: { type: 'callStart', agentName: 'Verity' as AgentName, model, bookSlug: plan.bookSlug },
+        conversationId: session.conversationId ?? undefined,
       });
-    } catch (err) {
-      session.status = 'rejected';
-      this.emit({ type: 'session:status', sessionId: session.id, status: 'rejected' });
-      this.emit({ type: 'error', sessionId: session.id, message: err instanceof Error ? err.message : String(err) });
-      await this.persistState(plan);
-      return;
+
+      try {
+        await this.providers.sendMessage({
+          model,
+          systemPrompt,
+          messages: conversationMessages,
+          maxTokens: settings.maxTokens,
+          thinkingBudget: settings.enableThinking
+            ? (settings.overrideThinkingBudget ? settings.thinkingBudget : verity.thinkingBudget)
+            : undefined,
+          maxTurns: AGENT_REGISTRY.Verity.maxTurns,
+          onEvent: (event: StreamEvent) => {
+            this.emit({ type: 'session:streamEvent', sessionId: session.id, event, conversationId: session.conversationId ?? undefined });
+
+            switch (event.type) {
+              case 'textDelta':
+                responseBuffer += event.text;
+                session.response += event.text;
+                this.emit({ type: 'session:chunk', sessionId: session.id, text: event.text });
+                break;
+              case 'thinkingDelta':
+                thinkingBuffer += event.text;
+                this.emit({ type: 'session:thinking', sessionId: session.id, text: event.text });
+                break;
+              case 'done':
+                this.db.saveMessage({
+                  conversationId: session.conversationId!,
+                  role: 'assistant',
+                  content: responseBuffer,
+                  thinking: thinkingBuffer,
+                });
+                break;
+              case 'error':
+                this.emit({ type: 'error', sessionId: session.id, message: event.message });
+                break;
+            }
+          },
+        });
+      } catch (err) {
+        session.status = 'rejected';
+        this.emit({ type: 'session:status', sessionId: session.id, status: 'rejected' });
+        this.emit({ type: 'error', sessionId: session.id, message: err instanceof Error ? err.message : String(err) });
+        await this.persistState(plan);
+        return;
+      }
     }
 
     // Complete only on Verity's explicit marker. Anything else is a gate.
