@@ -6,6 +6,7 @@ import { useCliActivityStore } from '../../stores/cliActivityStore';
 import { KIND_ICONS, KIND_COLORS, formatTime } from '../CliActivity/constants';
 import { MessageBubble } from '../Chat/MessageBubble';
 import { ThinkingBlock } from '../Chat/ThinkingBlock';
+import { AutoGrowTextarea } from '../common/AutoGrowTextarea';
 import type { RevisionSession, StreamEvent } from '@domain/types';
 
 // ── CLI Activity Mini Viewer ──────────────────────────────────────────
@@ -269,15 +270,14 @@ function ChatInput({ sessionId }: { sessionId: string }) {
 
       <div className="p-3">
         {isAtGate ? (
-          <div className="flex gap-2">
-            <textarea
+          <div className="flex items-end gap-2">
+            <AutoGrowTextarea
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={isChoice ? 'Type your answer…' : 'Send feedback to Verity...'}
-              rows={1}
-              className="flex-1 bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                className="flex-1 bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
             <button
               onClick={handleSend}
@@ -473,14 +473,13 @@ function VerificationPanel() {
       </div>
 
       <div className="shrink-0 border-t border-zinc-200 dark:border-zinc-700 p-3">
-        <div className="flex gap-2">
-          <textarea
+        <div className="flex items-end gap-2">
+          <AutoGrowTextarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Chat with Verity about the revisions..."
-            rows={1}
             disabled={isSending}
             className="flex-1 bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 resize-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 disabled:opacity-50"
           />
@@ -659,14 +658,13 @@ function PanelChatView() {
 
       {/* Input */}
       <div className="shrink-0 border-t border-zinc-200 dark:border-zinc-700 p-3">
-        <div className="flex gap-2">
-          <textarea
+        <div className="flex items-end gap-2">
+          <AutoGrowTextarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Continue the conversation with Verity..."
-            rows={1}
             disabled={isSending}
             className="flex-1 bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50"
           />

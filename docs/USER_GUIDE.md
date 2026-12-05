@@ -257,7 +257,7 @@ A session finishes only when Verity says every task is done. When she stops for 
 
 The queue opens as a panel over the app. Drag its left edge to make it wider; double-click the edge to reset it. While sessions are running, closing the panel minimizes it instead.
 
-Open a session and **View session prompt** shows the prompt Verity gets. It opens up to 60% of the window height and scrolls inside that.
+Open a session and **View session prompt** shows the prompt Verity gets. It opens up to 60% of the window height and scrolls inside that. Reply boxes in the panel start five lines tall and grow to fourteen before they scroll.
 
 ---
 
