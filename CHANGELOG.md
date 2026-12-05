@@ -4,6 +4,25 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-05] — Session prompt card uses the panel height (#193)
+
+### Summary
+
+The **View session prompt** card in the revision queue session panel was capped at 192px (about 11 lines), under a quarter of the panel, so long prompts meant scrolling a small box. The cap is now 60% of the viewport height.
+
+### Changed
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — `PromptCollapsible`: `max-h-48` → `max-h-[60vh]`. The card still scrolls inside that height; the message list around it is unchanged.
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.test.tsx` — Asserts the cap.
+- `docs/USER_GUIDE.md` — Notes the prompt card in The Panel.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-01] — better-sqlite3 13 (N-API) and Electron 45 (#42, #43)
 
 ### Summary

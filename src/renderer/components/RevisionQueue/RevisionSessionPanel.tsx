@@ -314,7 +314,7 @@ function PromptCollapsible({ prompt }: { prompt: string }) {
       <summary className="text-xs text-zinc-500 cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300">
         View session prompt
       </summary>
-      <pre className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900 rounded-lg p-3 whitespace-pre-wrap overflow-x-auto max-h-48 overflow-y-auto border border-zinc-200 dark:border-zinc-800">
+      <pre className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900 rounded-lg p-3 whitespace-pre-wrap overflow-x-auto max-h-[60vh] overflow-y-auto border border-zinc-200 dark:border-zinc-800">
         {prompt}
       </pre>
     </details>
