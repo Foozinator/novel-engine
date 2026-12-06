@@ -61,6 +61,15 @@ describe('RevisionSessionPanel', () => {
     expect(screen.getByRole('button', { name: 'Run Session' })).toBeInTheDocument();
   });
 
+  it('the session prompt card is capped by viewport height, not a fixed 11 lines (#193)', () => {
+    renderApp(<RevisionSessionPanel />, { stores: seedPanel() });
+
+    const prompt = screen.getByText('Session prompt text');
+    expect(prompt.className).toContain('max-h-[60vh]');
+    expect(prompt.className).toContain('overflow-y-auto');
+    expect(prompt.className).not.toContain('max-h-48');
+  });
+
   it('Run Session starts the viewed session', async () => {
     const { bridge } = renderApp(<RevisionSessionPanel />, { stores: seedPanel() });
 
