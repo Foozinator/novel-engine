@@ -219,14 +219,20 @@ export const AVAILABLE_MODELS = [
 export const CLAUDE_CLI_PROVIDER_ID: ProviderId = 'claude-cli';
 
 /**
- * Shell commands the Claude CLI may run through Bash without approval.
- * Print mode can't grant approval, so anything else (python, awk, sed, jq,
- * shell variables) fails as a tool error. ContextBuilder lists these in the
- * system prompt so agents don't waste turns on denied commands.
+ * Built-in tools an agent run has, passed to `--tools`. A list of what exists,
+ * not of what is denied: no shell of any kind (Bash, PowerShell, Monitor), no
+ * skills, and whatever a later CLI adds stays off until it is listed here.
+ * WebFetch is added when settings allow it. Subagents get the same list.
  */
-export const CLAUDE_CLI_ALLOWED_BASH_COMMANDS = [
-  'mkdir', 'cat', 'mv', 'cp', 'ls', 'find', 'grep', 'wc', 'head', 'tail', 'rm', 'rmdir',
+export const CLAUDE_CLI_AGENT_TOOLS = [
+  'Read', 'Write', 'Edit', 'Grep', 'Glob', 'Agent', 'ToolSearch', 'WebSearch', 'TodoWrite',
 ] as const;
+
+/** MCP server name of the app's own book file tools. */
+export const CLAUDE_CLI_BOOK_TOOLS_SERVER = 'book';
+
+/** Tools that server offers, for what Read/Write/Edit can't do. */
+export const CLAUDE_CLI_BOOK_TOOLS = ['move', 'trash', 'word_count'] as const;
 
 /**
  * Convert an absolute filesystem path to the form Claude CLI permission rules
@@ -244,41 +250,62 @@ export function toClaudeCliRulePath(absPath: string): string {
 /**
  * Value of the CLI's `--allowedTools` flag.
  *
- * Read/Write/Edit are limited to `scopes`: absolute paths, where a trailing
- * `/**` covers a directory tree. WebFetch is included only when enabled in
- * settings (`allowWebFetch`).
+ * Read, Write, Edit, Grep and Glob are limited to `scopes`: absolute paths,
+ * where a trailing `/**` covers a directory tree. WebFetch is included only
+ * when enabled in settings (`allowWebFetch`), and the book file tools only
+ * when `bookTools` says the run has them.
  */
-export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean }): string {
+export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean; bookTools?: boolean }): string {
   const fileRules = options.scopes.flatMap((scope) => {
     const rulePath = toClaudeCliRulePath(scope);
-    return [`Read(${rulePath})`, `Write(${rulePath})`, `Edit(${rulePath})`];
+    return ['Read', 'Write', 'Edit', 'Grep', 'Glob'].map((tool) => `${tool}(${rulePath})`);
   });
   return [
     ...fileRules,
-    'LS', 'Glob', 'Grep', 'WebSearch',
+    'WebSearch',
     ...(options.webFetch ? ['WebFetch'] : []),
     'Task', 'TodoWrite',
-    ...CLAUDE_CLI_ALLOWED_BASH_COMMANDS.map((cmd) => `Bash(${cmd}:*)`),
+    ...(options.bookTools
+      ? CLAUDE_CLI_BOOK_TOOLS.map((tool) => `mcp__${CLAUDE_CLI_BOOK_TOOLS_SERVER}__${tool}`)
+      : []),
   ].join(',');
 }
 
 /**
+ * Environment overrides for agent runs of the Claude CLI. They are also put
+ * in the run's `--settings`, which outranks other settings.
+ * - `@path` in a prompt stays plain text, and agents open files with Read (see
+ *   FILE_REFERENCE_NOTE in ClaudeCodeClient).
+ * - Auto memory and account connectors are off: a book agent's context is
+ *   what the app gives it.
+ * - No git status snapshot.
+ * - Windows programs the CLI starts don't look in the working directory first.
+ */
+export const CLAUDE_CLI_AGENT_ENV = {
+  CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  NoDefaultCurrentDirectoryInExePath: '1',
+} as const;
+
+/**
  * Folder name the Claude CLI reads project settings and hooks from. NE runs
- * the CLI with `--setting-sources user`, and strips this folder from books
+ * the CLI with no setting sources, and strips this folder from books
  * that are unarchived or imported from another data folder.
  */
 export const CLAUDE_PROJECT_CONFIG_DIR = '.claude';
 
 /**
- * True when `slug` is a single folder name: non-empty, not `.` or `..`, and
+ * True when `slug` is a single folder name: non-empty, not only dots and
+ * spaces (Windows drops those, so the name would mean the parent folder), and
  * free of path separators, drive colons and NUL. Book folders copied in by
  * hand may hold spaces or capitals, so this checks structure, not style.
  */
 export function isSafePathSegment(slug: unknown): slug is string {
   return typeof slug === 'string'
     && slug.length > 0
-    && slug !== '.'
-    && slug !== '..'
+    && !/^[. ]+$/.test(slug)
     && !/[/\\:\0]/.test(slug);
 }
 
@@ -356,6 +383,13 @@ export const LLAMA_SERVER_PROVIDER_ID: ProviderId = 'llama-server';
 
 /** Built-in Codex CLI provider ID. Always present if CLI is detected. */
 export const CODEX_CLI_PROVIDER_ID: ProviderId = 'codex-cli';
+
+/**
+ * Codex CLI provider switch. Off until its sandbox and the user-level Codex
+ * configuration it loads have been reviewed the way the Claude CLI's were.
+ * While off, the provider isn't registered and detection reports "not found".
+ */
+export const CODEX_CLI_ENABLED = false;
 
 /**
  * Claude CLI alias for the current Fable model.

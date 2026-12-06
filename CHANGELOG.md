@@ -557,6 +557,94 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - Scratch files from a run interrupted before this change have no run record, so the next run of that agent discards them and starts over.
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
 
+
+
+## [2026-11-22] — Codex CLI provider turned off
+
+### Summary
+
+The Codex CLI provider is switched off until its sandbox and the user-level Codex configuration it loads get the same review as the Claude CLI. The code stays in place and is turned back on with one constant.
+
+### Changed
+- `src/domain/constants.ts` — New `CODEX_CLI_ENABLED` (false).
+- `src/main/composition.ts` — Registers the Codex provider only when `CODEX_CLI_ENABLED` is true; otherwise sets `hasCodexCli` to false.
+- `src/main/ipc/handlers.ts` — `settings:detectCodexCli` returns false without running `codex` while the provider is off.
+- `src/main/ipc/handlers.test.ts` — Test for that.
+
+### Architecture Impact
+- `CodexCliClient` is no longer constructed at startup.
+
+### Migration Notes
+- Saved settings or agents that use a Codex model fall back to the default provider, with the existing "Selected model is unavailable" warning. The Codex entry leaves the saved provider list the next time provider settings are saved.
+
+---
+
+## [2026-11-22] — Self-contained agent runs, book file tools
+
+### Summary
+
+Agent runs no longer depend on how Claude Code is set up on the machine, as the headless build needs. The app supplies the settings, the tool list and three book file tools, so agents have the same tools on every platform and no shell.
+
+### Added
+- `src/infrastructure/claude-cli/agentRun.ts` — Per-run settings, environment and executable lookup.
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move`, `trash` and word count, bound to one book.
+- `src/infrastructure/claude-cli/bookToolsServer.ts` — Loopback MCP server for those tools, one per run.
+- `src/infrastructure/claude-cli/agentRun.test.ts`, `bookFileTools.test.ts`, `bookToolsServer.test.ts` — Tests.
+
+### Changed
+- `src/domain/constants.ts` — `CLAUDE_CLI_AGENT_TOOLS`, `CLAUDE_CLI_BOOK_TOOLS`, more `CLAUDE_CLI_AGENT_ENV` entries. `buildClaudeCliAllowedTools()` takes `bookTools`.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Passes `--tools`, `--settings`, empty setting sources, strict MCP config and `--disable-slash-commands`. A lone message starting with `/` is sent as text.
+- `src/infrastructure/claude-cli/FableProbe.ts` — Same executable lookup; slash commands off.
+- `src/main/index.ts` — Passes `trashDir` to the Claude client.
+- `agents/PITCH-ROOM.md`, `agents/prompt-history.json` — No longer mentions Bash `mkdir`.
+- `src/application/ChatService.ts`, `src/application/ContextBuilder.ts`, `src/application/context/readAuthorProfile.ts` — Comments follow the tool change.
+
+### Removed
+- `src/domain/constants.ts` — `CLAUDE_CLI_ALLOWED_BASH_COMMANDS`. Claude agents have no Bash.
+
+### Architecture Impact
+- ClaudeCodeClient starts a short-lived loopback HTTP server for each run on a book.
+- New folder `{userData}/trash`. No IPC or schema changes.
+
+### Migration Notes
+- Claude agents ignore `~/.claude` settings, CLAUDE.md, skills, plugins, MCP servers and account connectors. Managed settings still apply.
+- Logins that depend on `apiKeyHelper`, or on provider or proxy variables in the settings `env` block, must set them in the app's environment instead. A normal subscription login is unaffected.
+- Agents rename with `mcp__book__move` and delete with `mcp__book__trash`. The Helper and Pitch Room can't rename or delete. Trash is never emptied by the app.
+- Verified on Claude CLI 2.1.318 and 2.1.330 on Linux.
+
+---
+
+## [2026-11-22] — Groundwork for v1.0: tool scopes, working directories, sandboxed export
+
+### Summary
+
+Consistency work ahead of the headless build. Agents always run in the books folder with the same scopes for every file tool, series and cover paths are validated like book paths, and Pandoc runs sandboxed. Revision-queue sessions now run in their book's folder, so relative chapter paths resolve.
+
+### Added
+- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment and export date. The EPUB identifier is the book id from #125, not a new one.
+- `src/application/build/zipEntries.ts` — Edits one text entry in a DOCX or EPUB.
+- `src/application/build/zipEntries.test.ts` — Tests for both helpers.
+- `src/application/BuildService.pandoc.test.ts` — Export tests against the bundled Pandoc; skipped where it isn't downloaded.
+
+### Changed
+- `src/domain/constants.ts` — `buildClaudeCliAllowedTools()` scopes `Grep` and `Glob` like `Read`. New `CLAUDE_CLI_AGENT_ENV`. `isSafePathSegment()` also rejects names made only of dots and spaces.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Working directory defaults to the books folder and must be inside it. `@path` in prompts stays plain text; a system-prompt note tells agents to Read those files.
+- `src/application/HelperService.ts` — With no active book, works in the books folder.
+- `src/infrastructure/series/SeriesService.ts` — Validates slugs. The folder name is the series slug.
+- `src/infrastructure/filesystem/FileSystemService.ts` — Cover replace and lookup stay inside the book, links resolved.
+- `src/application/BuildService.ts`, `src/application/ManuscriptImportService.ts` — Pandoc runs with `--sandbox` and a minimal environment.
+
+### Fixed
+- `src/application/RevisionQueueService.ts` — Session calls pass `bookSlug`, so the CLI starts in the book instead of the app's working directory.
+
+### Architecture Impact
+- New application helpers under `src/application/build/`. No wiring, IPC or schema changes.
+
+### Migration Notes
+- Exports no longer fetch images from URLs or absolute paths in the manuscript; Pandoc logs a warning and leaves them out. A manuscript `css:` path now fails that format with Pandoc's error.
+- A pasted `@chapters/…` reference is no longer inlined by the Claude CLI; the agent reads the file.
+- The Claude CLI setting was verified on 2.1.318 and 2.1.330.
+
 ---
 
 ## [2026-11-22] — Entry-page check compares file paths; DOMPurify 3.4.18

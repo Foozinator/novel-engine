@@ -16,7 +16,7 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 |---------|-----------|---------|---------|
 | `settings:load` | invoke | `settingsService.load()` | `AppSettings` |
 | `settings:detectClaudeCli` | invoke | `settingsService.detectClaudeCli()` | `boolean` |
-| `settings:detectCodexCli` | invoke | `settingsService.detectCodexCli()` | `boolean` |
+| `settings:detectCodexCli` | invoke | `settingsService.detectCodexCli()`; `false` without running it while `CODEX_CLI_ENABLED` is off | `boolean` |
 | `settings:detectOllamaCli` | invoke | `settingsService.detectOllamaCli()` | `boolean` |
 | `settings:update` | invoke | `settingsService.update(partial)` + syncs `nativeTheme.themeSource` | `void` |
 | `settings:getAvailableModels` | invoke | `providerRegistry.listAllModels()` | `ModelInfo[]` |

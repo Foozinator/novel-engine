@@ -4,6 +4,7 @@ import type { BuildFormat, BuildResult } from '@domain/types';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
+import { PANDOC_SANDBOX_FLAG, pandocEnv, stampExportDate } from './build/pandocRun';
 
 const execFileAsync = promisify(execFile);
 
@@ -64,7 +65,7 @@ export class BuildService implements IBuildService {
    */
   async isPandocAvailable(): Promise<boolean> {
     try {
-      await execFileAsync(this.pandocPath, ['--version']);
+      await execFileAsync(this.pandocPath, ['--version'], { env: pandocEnv() });
       return true;
     } catch {
       return false;
@@ -191,6 +192,7 @@ export class BuildService implements IBuildService {
 
       const args = [
         inputPath,
+        PANDOC_SANDBOX_FLAG,
         '-o', outputPath,
         '--from=markdown',
         `--to=${toFlag}`,
@@ -202,11 +204,20 @@ export class BuildService implements IBuildService {
 
       // Add cover image for EPUB if available
       if (format === 'epub' && coverPath) {
-        args.push(`--epub-cover-image=${coverPath}`);
+        // The sandbox doesn't count the cover option as naming a file. The EPUB
+        // writer ignores --reference-doc, but the sandbox admits the file it names.
+        args.push(`--reference-doc=${coverPath}`, `--epub-cover-image=${coverPath}`);
       }
 
       try {
-        await execFileAsync(this.pandocPath, args);
+        await execFileAsync(this.pandocPath, args, { env: pandocEnv() });
+
+        try {
+          await stampExportDate(outputPath, format === 'epub' ? 'epub' : 'docx');
+        } catch (err) {
+          // The export itself is fine; only its date metadata is off.
+          console.warn(`[BuildService] Could not set the date on ${outputPath}:`, err);
+        }
         onProgress(`${format.toUpperCase()} ✓`);
         formats.push({ format, path: outputPath });
       } catch (err) {

@@ -73,6 +73,16 @@ const KNOWN_BOOK_META_KEYS: ReadonlySet<keyof BookMeta> = new Set([
   'coverImage',
 ]);
 
+/** True when `target` exists and, with links resolved, is `root` or inside it. */
+async function isReallyInside(root: string, target: string): Promise<boolean> {
+  try {
+    const [realRoot, realTarget] = await Promise.all([fs.realpath(root), fs.realpath(target)]);
+    return realTarget === realRoot || realTarget.startsWith(realRoot + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 export class FileSystemService implements IFileSystemService {
   /** Tail of the pending about.json writes per file, so read-modify-write cycles run one at a time. */
   private aboutLocks = new Map<string, Promise<unknown>>();
@@ -698,20 +708,26 @@ export class FileSystemService implements IFileSystemService {
 
     const bookRoot = resolveBookPath(this.booksDir, bookSlug);
 
-    // Delete any existing cover with a different extension
+    // Delete any existing cover with a different extension, if it is an image
+    // in this book.
     const meta = await this.getBookMeta(bookSlug);
     if (meta.coverImage) {
       const existingExt = path.extname(meta.coverImage).toLowerCase();
-      if (existingExt !== ext) {
+      if (existingExt !== ext && VALID_COVER_EXTENSIONS.has(existingExt)) {
         const existingPath = path.join(bookRoot, meta.coverImage);
-        await fs.unlink(existingPath).catch(() => {
-          // Previous cover already gone — not an error
-        });
+        if (await isReallyInside(bookRoot, path.dirname(existingPath))) {
+          await fs.unlink(existingPath).catch(() => {
+            // Previous cover already gone — not an error
+          });
+        }
       }
     }
 
     const destFilename = `cover${ext}`;
     const destPath = path.join(bookRoot, destFilename);
+    // copyFile writes through a link, so replace a link instead of following it.
+    const destStat = await fs.lstat(destPath).catch(() => null);
+    if (destStat?.isSymbolicLink()) await fs.unlink(destPath);
     await fs.copyFile(sourcePath, destPath);
 
     await this.updateBookMeta(bookSlug, { coverImage: destFilename });
@@ -904,6 +920,7 @@ export class FileSystemService implements IFileSystemService {
     }
     try {
       await fs.access(absPath);
+      if (!(await isReallyInside(resolveBookPath(this.booksDir, bookSlug), absPath))) return null;
       return absPath;
     } catch {
       return null;

@@ -13,7 +13,7 @@ import { LlamaServerClient } from '@infra/llama-server';
 import { ProviderRegistry, OpenAiCompatibleProvider } from '@infra/providers';
 import { resolvePandocPath } from '@infra/pandoc';
 import { SeriesService } from '@infra/series';
-import { BUILT_IN_PROVIDER_CONFIGS, OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID } from '@domain/constants';
+import { BUILT_IN_PROVIDER_CONFIGS, OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID, CODEX_CLI_ENABLED } from '@domain/constants';
 import type { ModelInfo, PromptSyncResult } from '@domain/types';
 
 // Application
@@ -123,6 +123,8 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   const claudeClient = new ClaudeCodeClient(booksDir, db, {
     extraToolScopes: [`${path.join(userDataPath, 'series')}/**`, fs.getAuthorProfilePath()],
     loadSettings: () => settings.load(),
+    // Outside those scopes, so agents can't read or empty it.
+    trashDir: path.join(userDataPath, 'trash'),
   });
 
   // 3b. Initialize provider registry
@@ -136,30 +138,38 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     claudeConfig ?? BUILT_IN_PROVIDER_CONFIGS[0],
   );
 
-  // Register the built-in Codex CLI provider (always registered so the user
-  // can see and configure it even if the CLI is not installed yet)
-  const savedCodexConfig = appSettings.providers.find(p => p.id === CODEX_CLI_PROVIDER_ID);
-  const codexClient = new CodexCliClient(booksDir, db);
-  const codexBaseConfig = savedCodexConfig
-    ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === CODEX_CLI_PROVIDER_ID)!;
+  // Register the built-in Codex CLI provider when it is switched on (see
+  // CODEX_CLI_ENABLED). While it's off, saved Codex models fall back to the
+  // default provider through resolveModelSelection().
+  if (CODEX_CLI_ENABLED) {
+    // Register the built-in Codex CLI provider (always registered so the user
+    // can see and configure it even if the CLI is not installed yet)
+    const savedCodexConfig = appSettings.providers.find(p => p.id === CODEX_CLI_PROVIDER_ID);
+    const codexClient = new CodexCliClient(booksDir, db);
+    const codexBaseConfig = savedCodexConfig
+      ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === CODEX_CLI_PROVIDER_ID)!;
 
-  const codexAvailable = await codexClient.isAvailable();
-  const codexModels = codexAvailable
-    ? await fetchCodexModels(codexBaseConfig.models)
-    : normalizeCodexModels(codexBaseConfig.models);
-  await settings.update({ hasCodexCli: codexAvailable });
-  if (codexAvailable) {
-    console.log(`[startup] Codex CLI detected — ${codexModels.length} model(s) available`);
+    const codexAvailable = await codexClient.isAvailable();
+    const codexModels = codexAvailable
+      ? await fetchCodexModels(codexBaseConfig.models)
+      : normalizeCodexModels(codexBaseConfig.models);
+    await settings.update({ hasCodexCli: codexAvailable });
+    if (codexAvailable) {
+      console.log(`[startup] Codex CLI detected — ${codexModels.length} model(s) available`);
+    } else {
+      console.log('[startup] Codex CLI not found — provider registered for configuration');
+    }
+
+    providerRegistry.registerProvider(codexClient, {
+      ...codexBaseConfig,
+      enabled: codexAvailable,
+      models: codexModels,
+      defaultModel: codexBaseConfig.defaultModel ?? codexModels[0]?.id,
+    });
   } else {
-    console.log('[startup] Codex CLI not found — provider registered for configuration');
+    await settings.update({ hasCodexCli: false });
+    console.log('[startup] Codex CLI provider is turned off in this build');
   }
-
-  providerRegistry.registerProvider(codexClient, {
-    ...codexBaseConfig,
-    enabled: codexAvailable,
-    models: codexModels,
-    defaultModel: codexBaseConfig.defaultModel ?? codexModels[0]?.id,
-  });
 
   // Register the built-in Ollama CLI provider (always registered so the user
   // can configure the endpoint in Settings even if Ollama isn't reachable yet)
