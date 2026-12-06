@@ -35,6 +35,12 @@ vi.mock('child_process', async () => {
   };
 });
 
+// The lookup checks the disk on Windows, and CI has no `claude` there. Its own tests are in agentRun.test.ts.
+vi.mock('./agentRun', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentRun')>()),
+  resolveExecutable: (name: string) => name,
+}));
+
 import { ClaudeCodeClient, extractRunCostUsd } from './ClaudeCodeClient';
 
 const BOOKS_DIR = '/fake/books';
