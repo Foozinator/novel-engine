@@ -112,7 +112,11 @@ export class PipelineService implements IPipelineService {
 
     let confirmedPhases: Set<PipelinePhaseId>;
 
-    if (storedState === null) {
+    if (storedState === 'unreadable') {
+      // The file exists but can't be read. Confirm nothing and leave the file
+      // alone: the author re-confirms phase by phase (#87).
+      confirmedPhases = new Set();
+    } else if (storedState === null) {
       // First run for this book — auto-confirm all currently file-complete phases
       // so existing books don't get blocked by the new confirmation requirement.
       confirmedPhases = new Set(
@@ -361,7 +365,7 @@ export class PipelineService implements IPipelineService {
 
     // Remove confirmations for the target and all subsequent phases
     const stored = await this.loadPipelineState(bookSlug);
-    const existing = stored?.confirmedPhases ?? [];
+    const existing = stored === null || stored === 'unreadable' ? [] : stored.confirmedPhases;
     const filtered = existing.filter((id) => !phasesToRevert.has(id));
     await this.savePipelineState(bookSlug, { confirmedPhases: filtered });
 
@@ -413,22 +417,25 @@ export class PipelineService implements IPipelineService {
   /**
    * Load pipeline confirmation state from disk.
    *
-   * Returns `null` when the file does not exist yet (first run / legacy book).
-   * Returns the parsed state object otherwise. Treats parse errors as
-   * an empty confirmed list rather than crashing.
+   * Returns `null` when the file does not exist yet (first run / legacy book)
+   * and `'unreadable'` when it exists but isn't JSON. An unreadable file must
+   * never be treated like a missing one: that would confirm every phase that
+   * has files and overwrite it.
    */
-  private async loadPipelineState(bookSlug: string): Promise<PipelineState | null> {
+  private async loadPipelineState(bookSlug: string): Promise<PipelineState | null | 'unreadable'> {
+    let raw: string;
     try {
-      const raw = await this.fs.readFile(bookSlug, 'pipeline-state.json');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const confirmedPhases = Array.isArray(parsed.confirmedPhases)
-        ? (parsed.confirmedPhases as PipelinePhaseId[])
-        : [];
-      return { confirmedPhases };
-    } catch (err) {
-      // ENOENT → file doesn't exist → first run. Any other parse error is
-      // treated the same way (safe default: empty confirmations).
+      raw = await this.fs.readFile(bookSlug, 'pipeline-state.json');
+    } catch {
       return null;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+      const confirmedPhases =
+        parsed && Array.isArray(parsed.confirmedPhases) ? (parsed.confirmedPhases as PipelinePhaseId[]) : [];
+      return { confirmedPhases };
+    } catch {
+      return 'unreadable';
     }
   }
 
@@ -449,7 +456,8 @@ export class PipelineService implements IPipelineService {
    */
   private async addConfirmedPhase(bookSlug: string, phaseId: PipelinePhaseId): Promise<void> {
     const stored = await this.loadPipelineState(bookSlug);
-    const existing = stored?.confirmedPhases ?? [];
+    // An unreadable file counts as empty; the author's click starts it afresh.
+    const existing = stored === null || stored === 'unreadable' ? [] : stored.confirmedPhases;
 
     if (existing.includes(phaseId)) return; // already confirmed — skip write
 

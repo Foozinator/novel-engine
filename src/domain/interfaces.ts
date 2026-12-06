@@ -630,6 +630,9 @@ export interface IRunLogService {
 
   /** Events that record `runId` as done with its outputs as they are now, then start the next run. */
   doneEvents(bookSlug: string, log: RunLog, runId: string): Promise<RunEventBody[]>;
+
+  /** Events that record `runId` as skipped, then start the next run. No files are written. */
+  skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
 }
 
 export interface IBuildService {

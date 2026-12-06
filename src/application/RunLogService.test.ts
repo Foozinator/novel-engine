@@ -20,7 +20,7 @@ import {
 import { archivePath, archiveVersions } from './archives';
 import { PipelineService } from './PipelineService';
 import { RunLogService } from './RunLogService';
-import { ShadowPipelineService, type ShadowReport } from './ShadowPipelineService';
+import { LogPipelineService, type PipelineLogReport } from './LogPipelineService';
 import { currentRun, parseRunLog, sha256Text } from './runLog';
 
 afterEach(cleanupTempDirs);
@@ -98,27 +98,27 @@ async function migrateAndCheck(b: FixtureBook) {
 }
 
 /**
- * Drive the rest of the book through today's pipeline with shadow mode on,
- * collecting shadow reports in `reports`. At the end the log is in step
+ * Drive the rest of the book through the log-driven pipeline,
+ * collecting its reports in `reports`. At the end the log is in step
  * and every finished run's output is still on disk.
  */
-async function continueInShadow(
+async function continueOnLog(
   b: FixtureBook,
   service: RunLogService,
-  reports: ShadowReport[] = [],
-  shadow = new ShadowPipelineService(b.legacy, service, (r) => reports.push(r)),
+  reports: PipelineLogReport[] = [],
+  pipeline = new LogPipelineService(b.legacy, service, (r) => reports.push(r)),
 ): Promise<RunLog> {
-  shadow.openBook(SLUG);
+  pipeline.openBook(SLUG);
 
   for (let guard = 0; guard < 40; guard++) {
-    const phases = await shadow.detectPhases(SLUG);
+    const phases = await pipeline.detectPhases(SLUG);
     const current = phases.find((p) => p.status === 'active' || p.status === 'pending-completion');
     if (!current) break;
     if (current.status === 'active') {
       await legacyWork(b, current.id, 2);
-      await shadow.detectPhases(SLUG);
+      await pipeline.detectPhases(SLUG);
     }
-    await legacyConfirm(shadow, current.id);
+    await legacyConfirm(pipeline, current.id);
   }
 
   const log = await service.load(SLUG);
@@ -161,9 +161,9 @@ describe('RunLogService.migrate — fixture books at each of the 15 legacy phase
     expect(log.runs).toHaveLength(15);
     await expectOutputsAttributed(b, log);
 
-    // Driven to the end with shadow mode on, the log never disagrees
-    const reports: ShadowReport[] = [];
-    await continueInShadow(b, service, reports);
+    // Driven to the end through the log-driven pipeline, nothing is reported
+    const reports: PipelineLogReport[] = [];
+    await continueOnLog(b, service, reports);
     expect(reports).toEqual([]);
   });
 });
@@ -227,18 +227,11 @@ describe('RunLogService.migrate — edge cases', () => {
     expect(legacy['first-assessment']).toBe('pending-completion');
     expect(legacy['second-read']).toBe('locked');
 
-    // Known difference, reported: today's pipeline counts the plan left on
-    // disk from before the revert as finished; the log's run starts fresh
-    // when it is reached, so it waits for new work (or Done).
-    const reports: ShadowReport[] = [];
-    await continueInShadow(b, service, reports);
-    expect(reports).toEqual([
-      {
-        kind: 'mismatch',
-        bookSlug: SLUG,
-        mismatches: [{ phase: 'revision-plan-1', legacy: 'pending-completion', log: 'active' }],
-      },
-    ]);
+    // The plan left on disk from before the revert doesn't count: the run
+    // starts fresh when it is reached, so it waits for new work (or Done).
+    const reports: PipelineLogReport[] = [];
+    await continueOnLog(b, service, reports);
+    expect(reports).toEqual([]);
   });
 
   it('a first draft whose status an agent advanced migrates as waiting for confirmation', async () => {
@@ -248,8 +241,8 @@ describe('RunLogService.migrate — edge cases', () => {
     expect(legacy['first-draft']).toBe('pending-completion');
     expect(currentRun(log)).toMatchObject({ legacyPhase: 'first-draft', baseline: null });
 
-    const reports: ShadowReport[] = [];
-    await continueInShadow(b, service, reports);
+    const reports: PipelineLogReport[] = [];
+    await continueOnLog(b, service, reports);
     expect(reports).toEqual([]);
   });
 
