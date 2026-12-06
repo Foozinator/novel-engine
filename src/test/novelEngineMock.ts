@@ -94,6 +94,7 @@ export function makeAppSettings(overrides: Partial<AppSettings> = {}): AppSettin
 
 export function makeBookMeta(overrides: Partial<BookMeta> = {}): BookMeta {
   return {
+    id: 'test-book-id',
     slug: 'test-book',
     title: 'Test Book',
     author: 'Test Author',
@@ -288,6 +289,11 @@ export function installNovelEngineMock(overrides: BridgeOverrides = {}): NovelEn
         status: 'unavailable' as const,
         checkedAt: '2026-11-12T12:00:00.000Z',
       })),
+    },
+    quota: {
+      get: vi.fn(async () => []),
+      refresh: vi.fn(async () => []),
+      onChanged: vi.fn(() => () => {}),
     },
     agents: {
       list: vi.fn(async () => []),

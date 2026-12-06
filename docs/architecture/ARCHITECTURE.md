@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-11-28 (#87)
+> Last updated: 2026-12-06
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -64,9 +64,13 @@ src/
 │   │   └── index.ts
 │   ├── claude-cli/
 │   │   ├── ClaudeCodeClient.ts              # Spawns `claude` process, streams NDJSON, lifecycle
+│   │   ├── agentRun.ts                      # Settings, environment and executable for an agent run
+│   │   ├── bookFileTools.ts                 # move / trash / word count, bound to one book
+│   │   ├── bookToolsServer.ts               # Per-run loopback MCP server for the book tools
 │   │   ├── StreamSessionTracker.ts          # Tracks active stream sessions for orphan recovery
 │   │   ├── ClaudeCliUpdater.ts              # `claude --version` / `claude update` (refused while busy)
 │   │   ├── FableProbe.ts                    # On-demand minimal request to the `fable` alias
+│   │   ├── quota.ts                         # `rate_limit_event` + `/usage` parsers; ClaudeQuotaProbe (idle, no tokens)
 │   │   └── index.ts
 │   ├── codex-cli/
 │   │   ├── CodexCliClient.ts                # Spawns `codex exec --json`, streams events, lifecycle
@@ -101,7 +105,10 @@ src/
 │   ├── RunLogService.ts                     # Run log I/O: per-book appends, migration, readiness, legacy projection (#87)
 │   ├── runLog.ts                            # Run log format: validate and fold pipeline-log.jsonl (#87)
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
-│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB/PDF
+│   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
+│   ├── build/
+│   │   ├── pandocRun.ts                     # Pandoc sandbox flag, environment, export identifier and date
+│   │   └── zipEntries.ts                    # Edit one text entry in a DOCX/EPUB
 │   ├── UsageService.ts                      # Token tracking, cost estimation
 │   ├── RevisionQueueService.ts              # Parses Forge output, executes revision sessions
 │   ├── revisionGate.ts                      # Revision-queue completion marker check + gate classification
@@ -117,6 +124,7 @@ src/
 │   ├── streamUsage.ts                      # StreamUsage helpers: add across attempts, pick fields for recording
 │   ├── ClaudeCliUpdateService.ts           # Weekly Claude CLI update reminder + runs the update
 │   ├── FableAccessService.ts               # On-demand Fable access check; adds Fable to Claude models
+│   ├── QuotaService.ts                    # Latest quota snapshot per provider; idle refresh via probe
 │   ├── QueryService.ts                    # Query tracker I/O, target CRUD, AI query letter generation via Quill
 │   ├── import/
 │   │   └── ChapterDetector.ts               # Pure chapter break detection utility
@@ -155,7 +163,10 @@ src/
     ├── main.tsx                             # React 18 createRoot entry
     ├── utils/
     │   ├── bookTitle.ts                     # findTitleConflictMessage(), ipcErrorMessage(), PitchToBookResult (#79)
-    │   └── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
+    │   ├── handleReplyLinkClick.ts          # onClick for rendered replies (#117)
+    │   ├── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
+    │   ├── openReference.ts                 # Opens the companion pane at a reply link's target (#117)
+    │   └── replyLinks.ts                    # Parses file / chapter+line / Task N references in replies; linkifyReplyHtml() (#117)
     ├── stores/
     │   ├── settingsStore.ts
     │   ├── bookStore.ts
@@ -221,8 +232,8 @@ SettingsService(userDataPath)
 DatabaseService(dbPath)
 AgentService(agentsDir)
 FileSystemService(booksDir, userDataPath)
-ClaudeCodeClient(booksDir, db)
-CodexCliClient(booksDir, db)
+ClaudeCodeClient(booksDir, db, { extraToolScopes, trashDir, loadSettings })
+CodexCliClient(booksDir, db)               # only when CODEX_CLI_ENABLED (off)
 OllamaCliRunner()
 OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner)
 LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl)
@@ -320,6 +331,10 @@ FableAccessService
 ├── IFableProbe (FableProbe)
 └── IProviderRegistry (ProviderRegistry)
 
+QuotaService
+└── IQuotaProbe (ClaudeQuotaProbe)
+    (ClaudeCodeClient.setQuotaListener → QuotaService.record; onChange → `quota:changed`)
+
 BookWatcher(booksDir, callback)
 BooksDirWatcher(booksDir, callback)
 ```
@@ -377,7 +392,7 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - CSP (`index.html`): `script-src 'self'`, plus `form-action 'none'`, `base-uri 'none'`, `object-src 'none'`
 - Book paths: `resolveBookPath()` checks the slug is one folder name and the path stays in the book; pitch slugs and draft IDs are checked the same way
 - `shell:openExternal` opens `https:`/`mailto:` only; `shell:openPath` opens the books folder and exports saved this session only
-- Claude CLI: `Read`/`Write`/`Edit` limited to `books/`, `series/` and `author-profile.md`; `--setting-sources user`; WebFetch is a setting (`allowWebFetch`, on by default)
+- Claude CLI: file tools limited to `books/`, `series/` and `author-profile.md`; no shell, skills or slash commands; no user, project or local settings and only the app's own MCP server; rename and delete go through book tools (delete = move to `{userData}/trash`); WebFetch is a setting (`allowWebFetch`, on by default)
 - No API keys stored — Claude Code CLI handles its own authentication
 - All renderer↔main communication through the preload bridge
 - Custom `novel-asset://` protocol for serving local files (cover images) to renderer
@@ -444,13 +459,13 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Shell | Electron | 33.4.11 |
+| Shell | Electron | 45.5.0 |
 | Bundler | Vite (via Electron Forge) | ^5.4.21 |
 | Framework | React | ^18.3.0 |
 | Language | TypeScript | ~5.5.0 |
 | Styling | Tailwind CSS | ^4.0.0 |
 | State | Zustand | ^5.0.0 |
-| Database | better-sqlite3 | ^11.0.0 |
+| Database | better-sqlite3 | ^13.2.0 (N-API; one prebuilt binary loads in both Node and Electron; needs Node 22+) |
 | AI Backend | Claude Code CLI, Codex CLI | (system-installed) |
 | Build | Pandoc | (bundled binary) |
 | IDs | nanoid | 3 |
@@ -476,6 +491,6 @@ E2E rules (`e2e/launch.ts`):
 - `findPackagedExecutable()` looks for `out/Novel Engine Spur-<platform>-<arch>/novel-engine-spur[.exe]` (names from `forge.config.ts`).
 - `settings.json` is seeded (`initialized`, all tours completed, CLI update reminder off) so onboarding and tours don't block the UI.
 - The environment is reduced to a GUI allow-list. PATH (and on Linux/macOS, SHELL, which `fixShellPath()` reads) point at stub `claude`/`codex`/`ollama` commands that exit 127. No model CLI runs and nothing is billed.
-- The packaged binary is used instead of `.vite/build/index.js` because it carries its own Electron-ABI better-sqlite3; the root `node_modules` copy may be built for Node after `npm test`.
+- The packaged binary is used because it is the artifact users run. better-sqlite3 is N-API, so the same binary loads under Node (Vitest) and Electron; there is no ABI rebuild step.
 - Packaging needs `resources/pandoc` (`npm run download-pandoc` once).
 - The release workflow (`.github/workflows/release.yml`) runs the same spec against the `make` output: required on Linux x64 (under `xvfb-run`), report-only on Windows.

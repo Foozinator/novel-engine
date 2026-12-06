@@ -1,5 +1,8 @@
 import { memo, useMemo } from 'react';
 import { renderMarkdown } from '../../utils/markdown';
+import { linkifyReplyHtml } from '../../utils/replyLinks';
+import { handleReplyLinkClick } from '../../utils/handleReplyLinkClick';
+import { useBookStore } from '../../stores/bookStore';
 import type { Conversation, Message } from '@domain/types';
 import { ThinkingBlock } from './ThinkingBlock';
 import { CHARS_PER_TOKEN } from '@domain/constants';
@@ -14,10 +17,14 @@ export const MessageBubble = memo(function MessageBubble({ message, toolActivity
   const isUser = message.role === 'user';
   const hasThinking = message.thinking.length > 0;
 
+  // Links need a book to open into (the pitch room has none).
+  const hasBook = useBookStore((s) => s.activeSlug !== '');
+
   const renderedHtml = useMemo(() => {
     if (isUser) return '';
-    return renderMarkdown(message.content);
-  }, [message.content, isUser]);
+    const html = renderMarkdown(message.content);
+    return hasBook ? linkifyReplyHtml(html) : html;
+  }, [message.content, isUser, hasBook]);
 
   const thinkingTokenEstimate = hasThinking
     ? Math.round(message.thinking.length / CHARS_PER_TOKEN)
@@ -46,6 +53,7 @@ export const MessageBubble = memo(function MessageBubble({ message, toolActivity
         <div className="rounded-2xl bg-zinc-100 dark:bg-zinc-800 px-4 py-3 text-zinc-900 dark:text-zinc-100">
           <div
             className="prose dark:prose-invert prose-sm max-w-none prose-p:my-3 prose-p:leading-relaxed prose-hr:my-8 prose-hr:border-zinc-300 dark:prose-hr:border-zinc-700 prose-h1:mt-8 prose-h1:mb-4 prose-h2:mt-6 prose-h2:mb-3 prose-blockquote:my-4"
+            onClick={handleReplyLinkClick}
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         </div>

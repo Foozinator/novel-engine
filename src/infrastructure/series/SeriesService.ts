@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ISeriesService } from '@domain/interfaces';
 import type { SeriesMeta, SeriesSummary } from '@domain/types';
+import { isSafePathSegment } from '@domain/constants';
 
 function slugify(text: string): string {
   return text
@@ -23,22 +24,31 @@ export class SeriesService implements ISeriesService {
 
   // ── Private helpers ──────────────────────────────────────────────────
 
+  /** The series' folder. Throws unless `slug` is a single folder name. */
+  private seriesDir(slug: string): string {
+    if (!isSafePathSegment(slug)) {
+      throw new Error(`Invalid series slug: ${JSON.stringify(slug)}`);
+    }
+    return path.join(this.seriesRoot, slug);
+  }
+
   private manifestPath(slug: string): string {
-    return path.join(this.seriesRoot, slug, 'series.json');
+    return path.join(this.seriesDir(slug), 'series.json');
   }
 
   private biblePath(slug: string): string {
-    return path.join(this.seriesRoot, slug, 'series-bible.md');
+    return path.join(this.seriesDir(slug), 'series-bible.md');
   }
 
   private ensureSeriesDir(slug: string): void {
-    fs.mkdirSync(path.join(this.seriesRoot, slug), { recursive: true });
+    fs.mkdirSync(this.seriesDir(slug), { recursive: true });
   }
 
+  /** Read a manifest. The folder name is the slug, whatever the file says. */
   private readManifest(slug: string): SeriesMeta {
     const filePath = this.manifestPath(slug);
     const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as SeriesMeta;
+    return { ...(JSON.parse(raw) as SeriesMeta), slug };
   }
 
   private writeManifest(meta: SeriesMeta): void {
@@ -149,7 +159,7 @@ export class SeriesService implements ISeriesService {
   }
 
   async deleteSeries(slug: string): Promise<void> {
-    const dirPath = path.join(this.seriesRoot, slug);
+    const dirPath = this.seriesDir(slug);
     try {
       fs.rmSync(dirPath, { recursive: true, force: true });
     } catch {

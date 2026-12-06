@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { marked, type Token, type TokensList } from 'marked';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { marked, type Token, type Tokens, type TokensList } from 'marked';
 import { PROSE_FONT_SIZE_DEFAULT, resolveProseFontStack } from '@domain/constants';
 import { useFileChangeStore } from '../../stores/fileChangeStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -63,9 +63,39 @@ export function renderWithLineNumbers(content: string): string {
     const startLine = line + lead;
     line += countNewlines(source, index, index + token.raw.length);
     cursor = index + token.raw.length;
-    html += blockHtml.replace(/^(\s*<[a-zA-Z][\w-]*)/, `$1 data-line="${startLine}"`);
+    let tagged = blockHtml.replace(/^(\s*<[a-zA-Z][\w-]*)/, `$1 data-line="${startLine}"`);
+    if (token.type === 'list') tagged = tagListItems(tagged, token as Tokens.List, startLine - lead);
+    html += tagged;
   }
   return html;
+}
+
+/**
+ * Tag each top-level `<li>` of a rendered list with its source line, so a
+ * task row can be scrolled to (#117). `blockStart` is the 1-based line of
+ * `list.raw`'s first character. Nested items stay untagged.
+ */
+function tagListItems(html: string, list: Tokens.List, blockStart: number): string {
+  const itemLines: number[] = [];
+  let cursor = 0;
+  for (const item of list.items) {
+    const at = list.raw.indexOf(item.raw, cursor);
+    if (at === -1) return html;
+    const lead = /^\n*/.exec(item.raw)?.[0].length ?? 0;
+    itemLines.push(blockStart + countNewlines(list.raw, 0, at) + lead);
+    cursor = at + item.raw.length;
+  }
+  let depth = 0;
+  let next = 0;
+  return html.replace(/<(\/?)(ul|ol|li)\b/g, (match, close: string, tag: string) => {
+    if (tag !== 'li') {
+      depth += close ? -1 : 1;
+      return match;
+    }
+    if (close || depth !== 1) return match;
+    const line = itemLines[next++];
+    return line === undefined ? match : `${match} data-line="${line}"`;
+  });
 }
 
 function countNewlines(text: string, from: number, to: number): number {
@@ -82,7 +112,28 @@ type ProseViewerProps = {
   wide?: boolean;
   /** Show source line numbers in a left gutter (chapter drafts). */
   lineNumbers?: boolean;
+  /**
+   * Scroll to the block holding this source line and flash it. `nonce` makes
+   * a repeat request for the same line scroll again.
+   */
+  focusLine?: { line: number; nonce: number } | null;
 };
+
+let lastFocusNonce = 0;
+
+/** The element holding `line`: the last tagged block starting at or before it. */
+function findLineTarget(root: HTMLElement, line: number): HTMLElement | null {
+  let target: HTMLElement | null = null;
+  let best = 0;
+  for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
+    const n = parseInt(el.getAttribute('data-line') ?? '', 10);
+    if (n <= line && n >= best) {
+      best = n;
+      target = el;
+    }
+  }
+  return target;
+}
 
 /**
  * Shared typeset markdown renderer for the workspace (companion tabs,
@@ -94,11 +145,31 @@ export function ProseViewer({
   raw = false,
   wide = false,
   lineNumbers = false,
+  focusLine = null,
 }: ProseViewerProps): React.ReactElement {
   const fontSize = useSettingsStore((s) => s.settings?.proseFontSize ?? PROSE_FONT_SIZE_DEFAULT);
   const fontFamily = useSettingsStore((s) =>
     resolveProseFontStack(s.settings?.proseFont, s.settings?.proseFontCustom),
   );
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const needsLines = lineNumbers || focusLine !== null;
+  const html = useMemo(
+    () => (raw ? '' : needsLines ? sanitizeHtml(renderWithLineNumbers(content)) : renderMarkdown(content)),
+    [raw, needsLines, content],
+  );
+
+  useEffect(() => {
+    // Nonces only grow, so a viewer that remounts later doesn't replay an old request.
+    if (!focusLine || focusLine.nonce <= lastFocusNonce || !rootRef.current) return;
+    lastFocusNonce = focusLine.nonce;
+    const target = findLineTarget(rootRef.current, focusLine.line);
+    if (!target) return;
+    target.scrollIntoView?.({ block: 'center' });
+    target.classList.add('ne-line-flash');
+    const timer = setTimeout(() => target.classList.remove('ne-line-flash'), 2400);
+    return () => clearTimeout(timer);
+  }, [focusLine, html]);
 
   if (raw) {
     return (
@@ -110,7 +181,6 @@ export function ProseViewer({
       </pre>
     );
   }
-  const html = lineNumbers ? sanitizeHtml(renderWithLineNumbers(content)) : renderMarkdown(content);
   const measure = lineNumbers
     ? `ne-prose-lines pl-[3.2em] ${wide ? 'max-w-[calc(68ch+3.2em)]' : 'max-w-[calc(62ch+3.2em)]'}`
     : wide
@@ -123,6 +193,7 @@ export function ProseViewer({
   } as React.CSSProperties;
   return (
     <div
+      ref={rootRef}
       className={`${PROSE_CLASS} ${measure}`}
       style={style}
       dangerouslySetInnerHTML={{ __html: html }}

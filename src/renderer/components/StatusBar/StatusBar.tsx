@@ -1,6 +1,16 @@
 import { useEffect } from 'react';
 import { useCliActivityStore, useActiveCallSummary } from '../../stores/cliActivityStore';
 import { Icon } from '../common/Icon';
+import { useQuotaStore } from '../../stores/quotaStore';
+import { describeQuota, type QuotaLevel } from './quotaDisplay';
+
+const QUOTA_REFRESH_MS = 10 * 60 * 1000;
+
+const QUOTA_LEVEL_CLASS: Record<QuotaLevel, string> = {
+  ok: 'text-ne-ink-faint',
+  warn: 'text-amber-500',
+  high: 'text-red-500',
+};
 
 function formatElapsed(ms: number): string {
   const seconds = ms / 1000;
@@ -37,6 +47,20 @@ export function StatusBar(): React.ReactElement {
     return () => clearInterval(timer);
   }, [hasActive]);
 
+  // Quota: loaded at launch, pushed after each call, and re-read at idle
+  // (no model call) every 10 minutes while no agent is running.
+  const quotaSnapshot = useQuotaStore((s) => s.snapshots[0]);
+  useEffect(() => {
+    useQuotaStore.getState().init();
+    return () => useQuotaStore.getState().destroy();
+  }, []);
+  useEffect(() => {
+    if (hasActive) return;
+    const timer = setInterval(() => void useQuotaStore.getState().refresh(), QUOTA_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [hasActive]);
+  const quotaParts = describeQuota(quotaSnapshot);
+
   return (
     <div className="flex h-7 shrink-0 items-center gap-3 border-t border-ne-line bg-ne-bg1 px-3 text-[11px] text-ne-ink-dim">
       {/* Left — live task */}
@@ -72,6 +96,18 @@ export function StatusBar(): React.ReactElement {
           </>
         )}
       </div>
+
+      {/* Centre — subscription quota (hidden when the account has none) */}
+      {quotaParts.length > 0 && (
+        <span className="shrink-0 tabular-nums" data-testid="quota-display">
+          {quotaParts.map((part, i) => (
+            <span key={part.label} title={part.tooltip || undefined} className={QUOTA_LEVEL_CLASS[part.level]}>
+              {i > 0 && <span className="text-ne-ink-faint"> · </span>}
+              {part.label} {part.text}
+            </span>
+          ))}
+        </span>
+      )}
 
       {/* Right — session tokens + drawer toggle */}
       <span className="shrink-0 tabular-nums text-ne-ink-faint">

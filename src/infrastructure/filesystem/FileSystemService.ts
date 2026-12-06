@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { IFileSystemService } from '@domain/interfaces';
 import type {
   BookMeta,
@@ -63,6 +64,7 @@ async function looksBinary(absPath: string): Promise<boolean> {
 }
 
 const KNOWN_BOOK_META_KEYS: ReadonlySet<keyof BookMeta> = new Set([
+  'id',
   'slug',
   'title',
   'author',
@@ -71,11 +73,35 @@ const KNOWN_BOOK_META_KEYS: ReadonlySet<keyof BookMeta> = new Set([
   'coverImage',
 ]);
 
+/** True when `target` exists and, with links resolved, is `root` or inside it. */
+async function isReallyInside(root: string, target: string): Promise<boolean> {
+  try {
+    const [realRoot, realTarget] = await Promise.all([fs.realpath(root), fs.realpath(target)]);
+    return realTarget === realRoot || realTarget.startsWith(realRoot + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 export class FileSystemService implements IFileSystemService {
+  /** Tail of the pending about.json writes per file, so read-modify-write cycles run one at a time. */
+  private aboutLocks = new Map<string, Promise<unknown>>();
+
   constructor(
     private booksDir: string,
     private userDataDir: string,
   ) {}
+
+  private withAboutLock<T>(aboutPath: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.aboutLocks.get(aboutPath) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    this.aboutLocks.set(aboutPath, tail);
+    void tail.then(() => {
+      if (this.aboutLocks.get(aboutPath) === tail) this.aboutLocks.delete(aboutPath);
+    });
+    return run;
+  }
 
   getBooksPath(): string {
     return this.booksDir;
@@ -115,14 +141,7 @@ export class FileSystemService implements IFileSystemService {
         const raw = await fs.readFile(aboutPath, 'utf-8');
         const parsed = JSON.parse(raw) as Record<string, unknown>;
 
-        meta = {
-          slug: entry,
-          title: String(parsed.title ?? ''),
-          author: String(parsed.author ?? ''),
-          status: String(parsed.status ?? 'scaffolded') as BookStatus,
-          created: String(parsed.created ?? ''),
-          coverImage: String(parsed.coverImage ?? ''),
-        };
+        meta = this.toBookMeta(entry, parsed);
       } catch (err) {
         const isNotFound = (err as NodeJS.ErrnoException).code === 'ENOENT';
         if (!isNotFound) {
@@ -164,21 +183,22 @@ export class FileSystemService implements IFileSystemService {
   }
 
   async createBook(title: string, author?: string): Promise<BookMeta> {
-    const slug = this.slugify(title);
+    // The folder is chosen once, here, and never follows the title (#148).
+    // Two books may share a title: a taken folder gets -2, -3, ...
+    await fs.mkdir(this.booksDir, { recursive: true });
+    const base = this.slugify(title) || 'untitled';
+    const taken = await this.takenFolderNames();
+    let slug = base;
+    for (let n = 2; taken.has(slug.toLowerCase()); n++) slug = `${base}-${n}`;
     const bookRoot = resolveBookPath(this.booksDir, slug);
-
-    // Never write into an existing book, live or archived (#79).
-    const conflict = await this.findTitleConflict(title);
-    if (conflict) throw new Error(describeBookTitleConflict(title, conflict));
 
     // Claim the folder with a non-recursive mkdir, so a folder that appeared
     // after the check above fails with EEXIST instead of being reused.
-    await fs.mkdir(this.booksDir, { recursive: true });
     try {
       await fs.mkdir(bookRoot);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new Error(describeBookTitleConflict(title, { slug, title: '', archived: false }));
+        throw new Error(`Cannot create book: folder "${slug}" appeared while creating it. Try again.`);
       }
       throw err;
     }
@@ -190,6 +210,7 @@ export class FileSystemService implements IFileSystemService {
     await fs.mkdir(path.join(bookRoot, 'dist'), { recursive: true });
 
     const meta: BookMeta = {
+      id: randomUUID(),
       slug,
       title,
       author: author ?? '',
@@ -202,7 +223,7 @@ export class FileSystemService implements IFileSystemService {
     await fs.writeFile(
       path.join(bookRoot, 'about.json'),
       JSON.stringify(
-        { title: meta.title, author: meta.author, status: meta.status, created: meta.created, coverImage: meta.coverImage },
+        { id: meta.id, title: meta.title, author: meta.author, status: meta.status, created: meta.created, coverImage: meta.coverImage },
         null,
         2,
       ),
@@ -234,44 +255,26 @@ export class FileSystemService implements IFileSystemService {
     return meta;
   }
 
-  async findTitleConflict(title: string): Promise<BookTitleConflict | null> {
-    return this.findSlugConflict(this.slugify(title));
+  /**
+   * Always null. A book's folder is chosen once and a taken folder gets a
+   * numeric suffix, so a title can no longer collide with another book (#148).
+   * Kept so callers that warn before creating still work.
+   */
+  async findTitleConflict(_title: string): Promise<BookTitleConflict | null> {
+    return null;
   }
 
-  /**
-   * The live or archived book whose folder is `slug` in any case, or whose
-   * about.json title slugifies to `slug`. `exceptLiveSlug` is a book being
-   * renamed, which must not conflict with itself.
-   */
-  private async findSlugConflict(slug: string, exceptLiveSlug?: string): Promise<BookTitleConflict | null> {
-    if (!slug) return null;
-    const scopes: Array<{ dir: string; archived: boolean }> = [
-      { dir: this.booksDir, archived: false },
-      { dir: path.join(this.booksDir, '_archived'), archived: true },
-    ];
-
-    for (const { dir, archived } of scopes) {
-      let entries: string[];
+  /** Lower-cased folder names in use, live and archived, reserved ones included. */
+  private async takenFolderNames(): Promise<Set<string>> {
+    const taken = new Set<string>();
+    for (const dir of [this.booksDir, path.join(this.booksDir, '_archived')]) {
       try {
-        entries = await fs.readdir(dir);
+        for (const entry of await fs.readdir(dir)) taken.add(entry.toLowerCase());
       } catch {
-        continue; // ENOENT: no books, or no archive, yet
-      }
-
-      for (const entry of entries) {
-        if (!archived && entry === exceptLiveSlug) continue;
-        const sameFolder = entry.toLowerCase() === slug;
-        // Reserved folders (_archived, _pitches, __pitch-room__, dotfiles) hold
-        // no books, and a slug never starts with either character.
-        if (!sameFolder && (entry.startsWith('_') || entry.startsWith('.'))) continue;
-
-        const existingTitle = await this.readTitle(path.join(dir, entry));
-        if (sameFolder || (existingTitle && this.slugify(existingTitle) === slug)) {
-          return { slug: entry, title: existingTitle ?? '', archived };
-        }
+        // ENOENT: no books, or no archive, yet
       }
     }
-    return null;
+    return taken;
   }
 
   /** Title in `<bookDir>/about.json`, or null when it is missing or unreadable. */
@@ -312,6 +315,7 @@ export class FileSystemService implements IFileSystemService {
 
   private toBookMeta(slug: string, about: Record<string, unknown>): BookMeta {
     return {
+      id: typeof about.id === 'string' ? about.id : '',
       slug,
       title: String(about.title ?? ''),
       author: String(about.author ?? ''),
@@ -326,59 +330,59 @@ export class FileSystemService implements IFileSystemService {
   }
 
   async updateBookMeta(slug: string, partial: Partial<BookMeta>): Promise<BookMeta> {
+    const aboutPath = resolveBookPath(this.booksDir, slug, 'about.json');
+    return this.withAboutLock(aboutPath, () => this.updateBookMetaLocked(slug, partial));
+  }
+
+  private async updateBookMetaLocked(slug: string, partial: Partial<BookMeta>): Promise<BookMeta> {
     // Keep the whole parsed file: agents add keys BookMeta doesn't model
     // (genre, subgenre, audience, comp titles) and later agents read them.
     const about = await this.readAboutJson(slug);
     const existing = this.toBookMeta(slug, about);
 
-    const newSlug = partial.title ? this.slugify(partial.title) : slug;
-    let currentSlug = slug;
-
+    // The folder and the id never follow the title (#148), so slug and id are
+    // not editable here.
     for (const key of Object.keys(partial) as (keyof BookMeta)[]) {
+      if (key === 'slug' || key === 'id') continue;
       if (KNOWN_BOOK_META_KEYS.has(key) && partial[key] !== undefined) {
         (existing as Record<string, unknown>)[key] = partial[key];
       }
     }
 
-    if (newSlug && newSlug !== slug) {
-      const oldDir = resolveBookPath(this.booksDir, slug);
-      const newDir = path.join(this.booksDir, newSlug);
-
-      // Same rule as createBook: live and archived books, any case (#79).
-      const conflict = await this.findSlugConflict(newSlug, slug);
-      if (conflict) {
-        throw new Error(`Cannot rename book: ${describeBookTitleConflict(partial.title ?? '', conflict)}`);
-      }
-
-      await fs.rename(oldDir, newDir);
-      currentSlug = newSlug;
-      existing.slug = newSlug;
-
-      const activeSlug = await this.getActiveBookSlug();
-      if (activeSlug === slug) {
-        await this.setActiveBook(newSlug);
-      }
-    }
-
-    const aboutPath = resolveBookPath(this.booksDir, currentSlug, 'about.json');
-    await fs.writeFile(
-      aboutPath,
-      JSON.stringify(
-        {
-          ...about,
-          title: existing.title,
-          author: existing.author,
-          status: existing.status,
-          created: existing.created,
-          coverImage: existing.coverImage,
-        },
-        null,
-        2,
-      ),
-      'utf-8',
-    );
+    const aboutPath = resolveBookPath(this.booksDir, slug, 'about.json');
+    await this.writeAboutAtomic(aboutPath, {
+      ...about,
+      title: existing.title,
+      author: existing.author,
+      status: existing.status,
+      created: existing.created,
+      coverImage: existing.coverImage,
+    });
 
     return existing;
+  }
+
+  /** Write about.json through a temp file and rename, so a crash never leaves it half-written. */
+  private async writeAboutAtomic(aboutPath: string, about: Record<string, unknown>): Promise<void> {
+    const tmp = `${aboutPath}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(tmp, JSON.stringify(about, null, 2), 'utf-8');
+      await fs.rename(tmp, aboutPath);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async ensureBookId(slug: string): Promise<string> {
+    const aboutPath = resolveBookPath(this.booksDir, slug, 'about.json');
+    return this.withAboutLock(aboutPath, async () => {
+      const about = await this.readAboutJson(slug);
+      if (typeof about.id === 'string' && about.id) return about.id;
+      const id = randomUUID();
+      await this.writeAboutAtomic(aboutPath, { ...about, id });
+      return id;
+    });
   }
 
   // ── Project Manifest ─────────────────────────────────────────────
@@ -715,20 +719,26 @@ export class FileSystemService implements IFileSystemService {
 
     const bookRoot = resolveBookPath(this.booksDir, bookSlug);
 
-    // Delete any existing cover with a different extension
+    // Delete any existing cover with a different extension, if it is an image
+    // in this book.
     const meta = await this.getBookMeta(bookSlug);
     if (meta.coverImage) {
       const existingExt = path.extname(meta.coverImage).toLowerCase();
-      if (existingExt !== ext) {
+      if (existingExt !== ext && VALID_COVER_EXTENSIONS.has(existingExt)) {
         const existingPath = path.join(bookRoot, meta.coverImage);
-        await fs.unlink(existingPath).catch(() => {
-          // Previous cover already gone — not an error
-        });
+        if (await isReallyInside(bookRoot, path.dirname(existingPath))) {
+          await fs.unlink(existingPath).catch(() => {
+            // Previous cover already gone — not an error
+          });
+        }
       }
     }
 
     const destFilename = `cover${ext}`;
     const destPath = path.join(bookRoot, destFilename);
+    // copyFile writes through a link, so replace a link instead of following it.
+    const destStat = await fs.lstat(destPath).catch(() => null);
+    if (destStat?.isSymbolicLink()) await fs.unlink(destPath);
     await fs.copyFile(sourcePath, destPath);
 
     await this.updateBookMeta(bookSlug, { coverImage: destFilename });
@@ -823,14 +833,7 @@ export class FileSystemService implements IFileSystemService {
         const raw = await fs.readFile(aboutPath, 'utf-8');
         const parsed = JSON.parse(raw) as Record<string, unknown>;
 
-        const meta: BookMeta = {
-          slug: entry,
-          title: String(parsed.title ?? ''),
-          author: String(parsed.author ?? ''),
-          status: String(parsed.status ?? 'scaffolded') as BookStatus,
-          created: String(parsed.created ?? ''),
-          coverImage: String(parsed.coverImage ?? ''),
-        };
+        const meta = this.toBookMeta(entry, parsed);
 
         summaries.push({
           ...meta,
@@ -846,74 +849,74 @@ export class FileSystemService implements IFileSystemService {
     return summaries;
   }
 
-  // ── Slug Reconciliation ───────────────────────────────────────────
+  // ── Book ids (#148) ───────────────────────────────────────────────
 
   /**
-   * Scans every book folder and renames any whose directory name no longer
-   * matches the slug derived from the title stored in about.json.
-   *
-   * This handles the case where the user (or an agent) edits about.json on
-   * disk without going through the updateBookMeta UI path.
-   *
-   * Returns an array of { oldSlug, newSlug } pairs for every rename performed
-   * so the caller can migrate database records accordingly.
+   * Gives every book folder, live and archived, an `id` in about.json. A book
+   * without one gets a new UUID. When several folders share an id (a
+   * hand-copied folder), the one `hasHistory` reports true for keeps it; else
+   * the one with the older `created`, then the first folder name. The others
+   * get new ids. Folders with a missing or malformed about.json are skipped.
+   * Idempotent. Returns the number of about.json files written.
    */
-  async reconcileBookSlugs(): Promise<Array<{ oldSlug: string; newSlug: string }>> {
-    const migrations: Array<{ oldSlug: string; newSlug: string }> = [];
-
-    let entries: string[];
-    try {
-      entries = await fs.readdir(this.booksDir);
-    } catch {
-      return migrations;
-    }
-
-    for (const entry of entries) {
-      if (entry.startsWith('_') || entry.startsWith('.')) continue;
-
-      const entryPath = path.join(this.booksDir, entry);
-      const stat = await fs.stat(entryPath).catch(() => null);
-      if (!stat || !stat.isDirectory()) continue;
-
-      const aboutPath = path.join(entryPath, 'about.json');
+  async ensureBookIds(hasHistory: (slug: string) => boolean): Promise<number> {
+    type Entry = { slug: string; aboutPath: string; about: Record<string, unknown> };
+    const entries: Entry[] = [];
+    for (const dir of [this.booksDir, path.join(this.booksDir, '_archived')]) {
+      let names: string[];
       try {
-        const raw = await fs.readFile(aboutPath, 'utf-8');
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        const title = String(parsed.title ?? '').trim();
-        if (!title) continue;
-
-        const expectedSlug = this.slugify(title);
-        if (!expectedSlug || expectedSlug === entry) continue;
-
-        // Slug mismatch — check the target directory doesn't already exist
-        const newDir = path.join(this.booksDir, expectedSlug);
+        names = await fs.readdir(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.startsWith('.') || (dir === this.booksDir && name.startsWith('_'))) continue;
+        const aboutPath = path.join(dir, name, 'about.json');
         try {
-          await fs.access(newDir);
-          // Target already exists — skip to avoid clobbering another book
-          console.warn(
-            `[FileSystemService] Cannot auto-rename "${entry}" → "${expectedSlug}": target already exists`,
-          );
-          continue;
+          const parsed: unknown = JSON.parse(await fs.readFile(aboutPath, 'utf-8'));
+          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+          entries.push({ slug: name, aboutPath, about: parsed as Record<string, unknown> });
         } catch {
-          // Target doesn't exist — safe to rename
+          // Missing or malformed: listBooks handles those cases
         }
-
-        await fs.rename(entryPath, newDir);
-
-        // Keep active-book.json in sync
-        const activeSlug = await this.getActiveBookSlug();
-        if (activeSlug === entry) {
-          await this.setActiveBook(expectedSlug);
-        }
-
-        console.log(`[FileSystemService] Auto-renamed book folder: "${entry}" → "${expectedSlug}"`);
-        migrations.push({ oldSlug: entry, newSlug: expectedSlug });
-      } catch (err) {
-        console.warn(`[FileSystemService] reconcileBookSlugs: skipping "${entry}":`, err);
       }
     }
 
-    return migrations;
+    const byId = new Map<string, Entry[]>();
+    const needNew: Entry[] = [];
+    for (const e of entries) {
+      const id = typeof e.about.id === 'string' ? e.about.id : '';
+      if (!id) needNew.push(e);
+      else byId.set(id, [...(byId.get(id) ?? []), e]);
+    }
+    for (const group of byId.values()) {
+      if (group.length < 2) continue;
+      const rank = (e: Entry): [number, string, string] => [
+        hasHistory(e.slug) ? 0 : 1,
+        String(e.about.created ?? '') || '\uffff',
+        e.slug,
+      ];
+      group.sort((x, y) => {
+        const a = rank(x);
+        const b = rank(y);
+        return a[0] - b[0] || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]);
+      });
+      needNew.push(...group.slice(1));
+    }
+
+    let written = 0;
+    for (const e of needNew) {
+      // Re-read under the lock: skip a file that changed since the scan.
+      await this.withAboutLock(e.aboutPath, async () => {
+        const fresh = JSON.parse(await fs.readFile(e.aboutPath, 'utf-8')) as Record<string, unknown>;
+        if (fresh.id !== e.about.id) return;
+        await this.writeAboutAtomic(e.aboutPath, { ...fresh, id: randomUUID() });
+        written++;
+      }).catch((err: unknown) => {
+        console.warn(`[FileSystemService] ensureBookIds: could not update "${e.slug}":`, err);
+      });
+    }
+    return written;
   }
 
   async getCoverImageAbsolutePath(bookSlug: string): Promise<string | null> {
@@ -928,6 +931,7 @@ export class FileSystemService implements IFileSystemService {
     }
     try {
       await fs.access(absPath);
+      if (!(await isReallyInside(resolveBookPath(this.booksDir, bookSlug), absPath))) return null;
       return absPath;
     } catch {
       return null;
@@ -997,7 +1001,9 @@ export class FileSystemService implements IFileSystemService {
     }
 
     const meta = await this.getBookMeta(bookSlug);
-    const slug = this.slugify(meta.title);
+    // Books may share a title, so a taken name gets a suffix. Shelving the same
+    // book again replaces its own earlier pitch.
+    const slug = await this.freePitchSlug(this.slugify(meta.title), bookSlug);
     const now = new Date().toISOString();
 
     // Extract logline from first non-heading paragraph if not provided
@@ -1030,6 +1036,27 @@ export class FileSystemService implements IFileSystemService {
       shelvedAt: now,
       shelvedFrom: bookSlug,
     };
+  }
+
+  /**
+   * A shelved-pitch name not yet used in `_pitches/`: `base`, then `base-2`, ...
+   * A file shelved from `sameBook` counts as free, so re-shelving updates it.
+   */
+  private async freePitchSlug(base: string, sameBook?: string): Promise<string> {
+    const root = base || 'untitled';
+    const pitchesDir = path.join(this.booksDir, '_pitches');
+    for (let n = 1; ; n++) {
+      const slug = n === 1 ? root : `${root}-${n}`;
+      let existing: string;
+      try {
+        existing = await fs.readFile(path.join(pitchesDir, `${slug}.md`), 'utf-8');
+      } catch {
+        return slug; // ENOENT
+      }
+      if (sameBook && existing.split(/\r?\n/).includes(`shelvedFrom: ${sameBook}`)) {
+        return slug;
+      }
+    }
   }
 
   async restorePitch(pitchSlug: string, title?: string): Promise<BookMeta> {
@@ -1132,7 +1159,7 @@ export class FileSystemService implements IFileSystemService {
     // Extract title from first heading
     const titleMatch = pitchContent.match(/^#\s+(.+)$/m);
     const title = titleMatch?.[1]?.trim() || 'Untitled Pitch';
-    const slug = this.slugify(title);
+    const slug = await this.freePitchSlug(this.slugify(title));
     const now = new Date().toISOString();
 
     // Extract logline from first non-heading paragraph if not provided
@@ -1322,6 +1349,7 @@ export class FileSystemService implements IFileSystemService {
       .replace(/\b\w/g, (c) => c.toUpperCase());
 
     const meta: BookMeta = {
+      id: randomUUID(),
       slug,
       title,
       author: '',
@@ -1336,6 +1364,7 @@ export class FileSystemService implements IFileSystemService {
         aboutPath,
         JSON.stringify(
           {
+            id: meta.id,
             title: meta.title,
             author: meta.author,
             status: meta.status,

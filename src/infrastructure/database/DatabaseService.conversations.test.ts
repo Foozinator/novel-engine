@@ -74,16 +74,6 @@ describe('conversations', () => {
     expect(db.getConversation(conv.id)).toBeNull();
     expect(db.getMessages(conv.id)).toEqual([]);
   });
-
-  it('updateBookSlug moves all conversations to the new slug', () => {
-    makeConversation(db, { bookSlug: 'old-slug' });
-    makeConversation(db, { bookSlug: 'old-slug' });
-
-    db.updateBookSlug('old-slug', 'new-slug');
-
-    expect(db.listConversations('old-slug')).toEqual([]);
-    expect(db.listConversations('new-slug').length).toBe(2);
-  });
 });
 
 describe('messages', () => {

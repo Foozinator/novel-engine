@@ -777,6 +777,7 @@ export class RevisionQueueService implements IRevisionQueueService {
           ? (settings.overrideThinkingBudget ? settings.thinkingBudget : verity.thinkingBudget)
           : undefined,
         maxTurns: AGENT_REGISTRY.Verity.maxTurns,
+        bookSlug: plan.bookSlug,
         onEvent: (event: StreamEvent) => {
           this.emit({ type: 'session:streamEvent', sessionId: session.id, event, conversationId: session.conversationId ?? undefined });
 

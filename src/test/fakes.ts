@@ -308,6 +308,8 @@ export function makeFakeFs(
       return { ...meta };
     },
     findTitleConflict: async () => null,
+    ensureBookId: async (slug: string) => `id-${slug}`,
+    ensureBookIds: async () => 0,
     getBookMeta: async () => ({ ...meta }),
     updateBookMeta: async (_slug: string, partial: Partial<typeof meta>) => {
       Object.assign(meta, partial);
@@ -331,6 +333,7 @@ export function makeFakeFs(
       const drafts = bookFiles.filter((f) => f.path.startsWith('chapters/') && f.path.endsWith('/draft.md'));
       return {
         meta: {
+          id: `id-${slug}`,
           slug,
           title: opts.title ?? 'Test Book',
           author: 'Test Author',

@@ -32,6 +32,8 @@ describe('createBook', () => {
 
     const about = JSON.parse(await readFile(path.join(root, 'about.json'), 'utf-8'));
     expect(about).toMatchObject({ title: 'My Great Novel', author: 'Jo Author', status: 'scaffolded' });
+    expect(about.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(meta.id).toBe(about.id);
 
     // Copyright + dedication front matter written; no pipeline-gating source files
     const copyright = await readFile(path.join(root, 'chapters', '00-0-copyright', 'draft.md'), 'utf-8');
@@ -57,26 +59,27 @@ describe('createBook', () => {
     expect(meta.slug).toBe(slug);
   });
 
-  it('refuses a duplicate title and leaves the existing book untouched (#79)', async () => {
-    await lib.service.createBook('Twin', 'First Author');
+  it('lets two books share a title: the second folder gets -2, and the first is untouched (#148)', async () => {
+    const first = await lib.service.createBook('Twin', 'First Author');
     await lib.service.writeFile('twin', 'chapters/01-one/draft.md', 'existing prose');
     const aboutBefore = await readFile(path.join(lib.booksDir, 'twin', 'about.json'), 'utf-8');
 
-    await expect(lib.service.createBook('Twin', 'Second Author')).rejects.toThrow(
-      'A book titled "Twin" already exists. Choose another title.'
-    );
+    const second = await lib.service.createBook('Twin', 'Second Author');
+    const third = await lib.service.createBook('Twin');
 
+    expect([second.slug, third.slug]).toEqual(['twin-2', 'twin-3']);
+    expect(new Set([first.id, second.id, third.id]).size).toBe(3);
     expect(await readFile(path.join(lib.booksDir, 'twin', 'about.json'), 'utf-8')).toBe(aboutBefore);
     expect(await lib.service.readFile('twin', 'chapters/01-one/draft.md')).toBe('existing prose');
   });
 
-  it('refuses a folder that appeared after the title check (EEXIST backstop)', async () => {
-    const spy = vi.spyOn(lib.service, 'findTitleConflict').mockResolvedValue(null);
-    await seedBook(lib, 'late', { title: 'Late', chapters: { '01-one': 'kept' } });
+  it('skips folders that differ only in case, and archived ones', async () => {
+    await seedBook(lib, 'Odd-Folder', { title: 'Something Else' });
+    await seedBook(lib, 'ghost', { title: 'Ghost' });
+    await lib.service.archiveBook('ghost');
 
-    await expect(lib.service.createBook('Late')).rejects.toThrow('A book in folder "late" already exists.');
-    expect(await lib.service.readFile('late', 'chapters/01-one/draft.md')).toBe('kept');
-    spy.mockRestore();
+    expect((await lib.service.createBook('Odd Folder')).slug).toBe('odd-folder-2');
+    expect((await lib.service.createBook('Ghost')).slug).toBe('ghost-2');
   });
 
   it('creates the books folder when it does not exist yet', async () => {
@@ -87,55 +90,9 @@ describe('createBook', () => {
 });
 
 describe('findTitleConflict', () => {
-  it('returns null for a free title, an empty library, or a title with no letters or digits', async () => {
-    expect(await lib.service.findTitleConflict('Anything')).toBeNull();
+  it('is always null: titles may repeat, folders get suffixes (#148)', async () => {
     await seedBook(lib, 'alpha', { title: 'Alpha' });
-    expect(await lib.service.findTitleConflict('Beta')).toBeNull();
-    expect(await lib.service.findTitleConflict('!!!')).toBeNull();
-  });
-
-  it('matches a live book by title in any case or punctuation', async () => {
-    await seedBook(lib, 'the-hollow-crown', { title: 'The Hollow Crown' });
-    for (const title of ['The Hollow Crown', 'the hollow crown', 'The Hollow-Crown!', '  THE  HOLLOW  CROWN  ']) {
-      expect(await lib.service.findTitleConflict(title)).toEqual({
-        slug: 'the-hollow-crown',
-        title: 'The Hollow Crown',
-        archived: false,
-      });
-    }
-  });
-
-  it('matches a folder whose name differs in case, and a title whose folder name drifted', async () => {
-    await seedBook(lib, 'Odd-Folder', { title: 'Something Else' });
-    await seedBook(lib, 'old-name', { title: 'Renamed By Hand' });
-
-    expect(await lib.service.findTitleConflict('Odd Folder')).toEqual({
-      slug: 'Odd-Folder',
-      title: 'Something Else',
-      archived: false,
-    });
-    expect(await lib.service.findTitleConflict('renamed by hand')).toEqual({
-      slug: 'old-name',
-      title: 'Renamed By Hand',
-      archived: false,
-    });
-  });
-
-  it('matches a folder without a readable about.json by its name', async () => {
-    await seedBook(lib, 'no-about', { omitAbout: true });
-    await seedBook(lib, 'bad-about', { rawAbout: '{not json' });
-
-    expect(await lib.service.findTitleConflict('No About')).toEqual({ slug: 'no-about', title: '', archived: false });
-    expect(await lib.service.findTitleConflict('Bad About')).toEqual({ slug: 'bad-about', title: '', archived: false });
-  });
-
-  it('matches archived books, and ignores reserved folders', async () => {
-    await seedBook(lib, 'ghost', { title: 'Ghost' });
-    await lib.service.archiveBook('ghost');
-    await seedBook(lib, '_pitches', { title: 'Pitches' });
-
-    expect(await lib.service.findTitleConflict('GHOST')).toEqual({ slug: 'ghost', title: 'Ghost', archived: true });
-    expect(await lib.service.findTitleConflict('Pitches')).toBeNull();
+    expect(await lib.service.findTitleConflict('Alpha')).toBeNull();
   });
 });
 
@@ -232,43 +189,33 @@ describe('updateBookMeta', () => {
     expect(about).not.toHaveProperty('rogue');
   });
 
-  it('renames the directory when the title changes the slug and follows the active book', async () => {
-    await lib.service.createBook('Old Name'); // becomes active
+  it('keeps the folder, id and active book when the title changes (#148)', async () => {
+    const created = await lib.service.createBook('Old Name'); // becomes active
     const updated = await lib.service.updateBookMeta('old-name', { title: 'New Name' });
 
-    expect(updated.slug).toBe('new-name');
-    expect((await stat(path.join(lib.booksDir, 'new-name'))).isDirectory()).toBe(true);
-    await expect(stat(path.join(lib.booksDir, 'old-name'))).rejects.toThrow();
-    expect(await lib.service.getActiveBookSlug()).toBe('new-name');
+    expect(updated.title).toBe('New Name');
+    expect(updated.slug).toBe('old-name');
+    expect(updated.id).toBe(created.id);
+    expect((await stat(path.join(lib.booksDir, 'old-name'))).isDirectory()).toBe(true);
+    await expect(stat(path.join(lib.booksDir, 'new-name'))).rejects.toThrow();
+    expect(await lib.service.getActiveBookSlug()).toBe('old-name');
   });
 
-  it('refuses to rename onto an existing book', async () => {
+  it('ignores an attempt to change the id or slug', async () => {
+    const created = await lib.service.createBook('Fixed');
+    const updated = await lib.service.updateBookMeta('fixed', { id: 'other', slug: 'other' });
+
+    expect(updated).toMatchObject({ id: created.id, slug: 'fixed' });
+    expect((await lib.service.getBookMeta('fixed')).id).toBe(created.id);
+  });
+
+  it('allows two books with the same title', async () => {
     await lib.service.createBook('Alpha');
     await lib.service.createBook('Beta');
 
-    await expect(lib.service.updateBookMeta('beta', { title: 'Alpha' })).rejects.toThrow(
-      /already exists/
-    );
-  });
-
-  it('refuses to rename onto an archived book and leaves both books in place (#79)', async () => {
-    await seedBook(lib, 'ghost', { title: 'Ghost' });
-    await lib.service.archiveBook('ghost');
-    await seedBook(lib, 'beta', { title: 'Beta' });
-
-    await expect(lib.service.updateBookMeta('beta', { title: 'ghost!' })).rejects.toThrow(
-      'Cannot rename book: An archived book titled "Ghost" already exists.'
-    );
-    expect((await lib.service.getBookMeta('beta')).title).toBe('Beta');
-  });
-
-  it('renames a folder whose name differs from its slug only in case', async () => {
-    await seedBook(lib, 'Mixed-Case', { title: 'Mixed Case' });
-
-    const updated = await lib.service.updateBookMeta('Mixed-Case', { title: 'Mixed Case' });
-
-    expect(updated.slug).toBe('mixed-case');
-    expect((await lib.service.getBookMeta('mixed-case')).title).toBe('Mixed Case');
+    const updated = await lib.service.updateBookMeta('beta', { title: 'Alpha' });
+    expect(updated.title).toBe('Alpha');
+    expect(updated.slug).toBe('beta');
   });
 
   describe('keeps keys that BookMeta does not model', () => {
@@ -307,7 +254,7 @@ describe('updateBookMeta', () => {
       {
         change: 'a rename',
         run: () => lib.service.updateBookMeta('kept', { title: 'Kept Renamed' }),
-        slug: 'kept-renamed',
+        slug: 'kept',
         expected: { title: 'Kept Renamed' },
       },
       {
@@ -346,34 +293,94 @@ describe('updateBookMeta', () => {
   });
 });
 
-describe('reconcileBookSlugs', () => {
-  it('renames folders whose about.json title drifted and reports the migrations', async () => {
-    await lib.service.createBook('Original'); // active
-    // Simulate an external edit to about.json
-    const aboutPath = path.join(lib.booksDir, 'original', 'about.json');
-    const about = JSON.parse(await readFile(aboutPath, 'utf-8'));
-    about.title = 'Renamed Externally';
-    await writeFile(aboutPath, JSON.stringify(about), 'utf-8');
+describe('ensureBookIds', () => {
+  const idOf = async (slug: string, archived = false): Promise<unknown> =>
+    JSON.parse(
+      await readFile(path.join(lib.booksDir, ...(archived ? ['_archived'] : []), slug, 'about.json'), 'utf-8'),
+    ).id;
 
-    const migrations = await lib.service.reconcileBookSlugs();
+  it('mints an id for books without one, live and archived, keeping every other key', async () => {
+    await seedBook(lib, 'old', { rawAbout: JSON.stringify({ title: 'Old', genre: 'Horror' }) });
+    await seedBook(lib, 'gone', { title: 'Gone' });
+    await lib.service.archiveBook('gone');
 
-    expect(migrations).toEqual([{ oldSlug: 'original', newSlug: 'renamed-externally' }]);
-    expect((await stat(path.join(lib.booksDir, 'renamed-externally'))).isDirectory()).toBe(true);
-    expect(await lib.service.getActiveBookSlug()).toBe('renamed-externally');
+    expect(await lib.service.ensureBookIds(() => false)).toBe(2);
+
+    expect(await idOf('old')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await idOf('gone', true)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.parse(await readFile(path.join(lib.booksDir, 'old', 'about.json'), 'utf-8'))).toMatchObject({
+      title: 'Old',
+      genre: 'Horror',
+    });
   });
 
-  it('skips renames that would collide with an existing directory', async () => {
-    await seedBook(lib, 'taken', { title: 'Taken' });
-    await seedBook(lib, 'drifted', { title: 'Taken' }); // same title → same target slug
+  it('is idempotent', async () => {
+    await seedBook(lib, 'old', { title: 'Old' });
+    await lib.service.ensureBookIds(() => false);
+    const id = await idOf('old');
 
-    const migrations = await lib.service.reconcileBookSlugs();
-
-    expect(migrations).toEqual([]);
-    expect((await stat(path.join(lib.booksDir, 'drifted'))).isDirectory()).toBe(true);
+    expect(await lib.service.ensureBookIds(() => false)).toBe(0);
+    expect(await idOf('old')).toBe(id);
   });
 
-  it('returns [] when nothing drifted', async () => {
-    await lib.service.createBook('Consistent');
-    expect(await lib.service.reconcileBookSlugs()).toEqual([]);
+  it('gives a copied folder a new id: the one with history keeps it', async () => {
+    const same = (created: string) => JSON.stringify({ id: 'dup', title: 'Copy', created });
+    await seedBook(lib, 'a-older', { rawAbout: same('2026-01-01T00:00:00.000Z') });
+    await seedBook(lib, 'b-newer', { rawAbout: same('2026-02-01T00:00:00.000Z') });
+
+    await lib.service.ensureBookIds((slug) => slug === 'b-newer');
+
+    expect(await idOf('b-newer')).toBe('dup');
+    expect(await idOf('a-older')).not.toBe('dup');
+  });
+
+  it('with no history anywhere, the older created keeps the id', async () => {
+    const same = (created: string) => JSON.stringify({ id: 'dup', title: 'Copy', created });
+    await seedBook(lib, 'a-newer', { rawAbout: same('2026-02-01T00:00:00.000Z') });
+    await seedBook(lib, 'b-older', { rawAbout: same('2026-01-01T00:00:00.000Z') });
+
+    await lib.service.ensureBookIds(() => false);
+
+    expect(await idOf('b-older')).toBe('dup');
+    expect(await idOf('a-newer')).not.toBe('dup');
+  });
+
+  it('skips folders with a missing or malformed about.json', async () => {
+    await seedBook(lib, 'no-about', { omitAbout: true });
+    await seedBook(lib, 'bad-about', { rawAbout: '{not json' });
+
+    expect(await lib.service.ensureBookIds(() => false)).toBe(0);
+    expect(await readFile(path.join(lib.booksDir, 'bad-about', 'about.json'), 'utf-8')).toBe('{not json');
+  });
+});
+
+describe('ensureBookId', () => {
+  it('returns the saved id, or mints and saves one', async () => {
+    await seedBook(lib, 'has', { rawAbout: JSON.stringify({ id: 'x-1', title: 'Has' }) });
+    await seedBook(lib, 'lacks', { title: 'Lacks' });
+
+    expect(await lib.service.ensureBookId('has')).toBe('x-1');
+    const minted = await lib.service.ensureBookId('lacks');
+    expect(minted).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await lib.service.ensureBookId('lacks')).toBe(minted);
+  });
+});
+
+describe('about.json writes', () => {
+  it('concurrent updateBookMeta, ensureBookId and ensureBookIds lose nothing and leave no temp files', async () => {
+    await seedBook(lib, 'busy', { rawAbout: JSON.stringify({ title: 'Busy', genre: 'Horror' }) });
+
+    await Promise.all([
+      lib.service.updateBookMeta('busy', { title: 'Busier' }),
+      lib.service.ensureBookId('busy'),
+      lib.service.ensureBookIds(() => false),
+      lib.service.updateBookMeta('busy', { author: 'Jo' }),
+    ]);
+
+    const about = JSON.parse(await readFile(path.join(lib.booksDir, 'busy', 'about.json'), 'utf-8'));
+    expect(about).toMatchObject({ title: 'Busier', author: 'Jo', genre: 'Horror' });
+    expect(about.id).toMatch(/^[0-9a-f-]{36}$/);
+    const { readdir } = await import('node:fs/promises');
+    expect((await readdir(path.join(lib.booksDir, 'busy'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 });

@@ -394,7 +394,7 @@ export class ChatService implements IChatService {
 
       // Any tool call means the model has a working tool loop, so its reply
       // text is conversation, not a document. This also covers file changes
-      // made through Bash, which filesTouched (Write/Edit only) misses.
+      // made by book tools or other providers' shells, which filesTouched can miss.
       let sawToolCall = false;
       const trackingOnEvent = (event: StreamEvent): void => {
         if (event.type === 'toolUse') sawToolCall = true;

@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-11-28 (#87)
+> Last updated: 2026-12-06
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -47,7 +47,7 @@ Clean router (403 lines). Delegates special-purpose flows to sub-services. Only 
 **Pipeline file fallback:** `ChatService.extractResponseToFiles()` writes the reply text into the phase's `PHASE_OUTPUT_FILES`. It runs on `done` or on a non-empty `error` buffer only when all of these hold:
 - The conversation is a pipeline conversation and the phase has output files.
 - The provider is not Claude CLI. Its agent loop is reliable, so a text-only reply is conversation (questions, Phase 0 decisions), not a document.
-- The turn emitted no `toolUse` event of any kind. `sendMessage()` wraps `onEvent` to track this. It replaces the old `done.filesTouched` check, which counted only Write/Edit and missed Bash-made changes.
+- The turn emitted no `toolUse` event of any kind. `sendMessage()` wraps `onEvent` to track this. It replaces the old `done.filesTouched` check, which counted only Write/Edit and missed changes made by other tools.
 - None of the phase's output files has content yet. A partly populated set (e.g. Forge with `project-tasks.md` written and `revision-prompts.md` held back) is skipped entirely.
 - The phase's `PHASE_OUTPUT_CONTENT_MARKERS` regex matches, if it has one (`query-agents`).
 
@@ -321,15 +321,25 @@ Dependencies: `IFileSystemService`, `pandocPath: string`, `booksDir: string`
 
 | Method | What It Does |
 |--------|-------------|
-| `build(bookSlug, onProgress)` | Concatenates chapters → writes output.md → runs Pandoc for DOCX/EPUB/PDF |
+| `build(bookSlug, onProgress)` | Concatenates chapters → writes output.md → runs Pandoc for DOCX/EPUB |
 | `isPandocAvailable()` | Checks if Pandoc binary exists and is executable |
 
 **Build flow:**
 1. Read all chapters in order from `chapters/` directory
 2. Concatenate into `dist/output.md` with chapter headings
-3. Run Pandoc for each requested format (DOCX, EPUB, PDF)
+3. Run Pandoc for DOCX and EPUB, each with `--metadata=identifier:urn:uuid:<about.json id>` (`ensureBookId`, saved on the first build, #125). The assembled markdown has no title page of its own: it starts with a YAML block (title, author, lang, identifier, JSON-quoted) and Pandoc builds the one title page
 4. Report progress via callback
 5. Return `BuildResult` with paths and any errors
+
+### syncBooks (function)
+
+File: `src/application/syncBooks.ts`. `syncBooks(fs, db)` runs `fs.ensureBookIds`, lists live and archived books, then `db.syncBooks`. Called at startup (`composition.ts`) and after `books:create` (#148). Returns orphan folders.
+
+**Pandoc runs** (`src/application/build/pandocRun.ts`):
+- `--sandbox` and a minimal environment (`pandocEnv()`). Local paths and URLs in the manuscript aren't fetched.
+- The EPUB cover is also passed as `--reference-doc`, which lets the sandbox read it; the EPUB writer ignores that option.
+- The sandbox has no clock, so `stampExportDate()` rewrites the 1970 timestamps through `editZipTextEntry()` (`build/zipEntries.ts`). The EPUB identifier is the book's own `urn:uuid:<about.json id>` (#125), passed by BuildService.
+- `--sandbox` needs a Pandoc with embedded data files, as the bundled builds are.
 
 ### ClaudeCliUpdateService
 
@@ -353,6 +363,18 @@ Dependencies: `ISettingsService`, `IFableProbe`, `IProviderRegistry`, optional c
 | `check()` | Runs the probe, saves `{ status, checkedAt, detail? }` to `lastFableProbe`. On `available`, appends `FABLE_MODEL_INFO` to the `claude-cli` provider's models via `updateProviderConfig` (persisted) unless already listed. Never removes Fable on a negative result. |
 
 Only the Settings button calls it. Nothing probes at launch: a successful probe is a billed Fable request.
+
+### QuotaService
+
+File: `src/application/QuotaService.ts`
+
+Dependencies: `IQuotaProbe`, an `onChange(snapshots)` callback (the composition root passes `events.broadcast('quota:changed', …)`), a `canProbe()` gate (composition: Claude CLI detected and no Claude call running), optional clock
+
+| Method | What It Does |
+|--------|-------------|
+| `getSnapshots()` | Latest `QuotaSnapshot` per provider. Empty until a call has run or a refresh succeeded. Never persisted. |
+| `record(snapshot)` | Stores it and calls `onChange`. Windows the snapshot lacks are kept from the previous one; a probe snapshot keeps the previous overage flag. `ClaudeCodeClient.setQuotaListener` feeds it from each `rate_limit_event`. |
+| `refresh()` | Runs the probe (`claude -p /usage`, no model call) and records a non-null result. Keeps the old snapshot otherwise, and drops a result older than a snapshot recorded while it ran. Does nothing when `canProbe()` is false. |
 
 ### UsageService
 
@@ -487,7 +509,7 @@ Dependencies: `IFileSystemService`, `pandocPath: string`
 
 **Key behaviors:**
 - Accepts `.md`, `.markdown`, `.txt` (as markdown) and `.docx` files
-- DOCX conversion uses bundled Pandoc binary (`pandoc -f docx -t markdown --wrap=none`)
+- DOCX conversion uses bundled Pandoc binary (`pandoc -f docx -t markdown --wrap=none --sandbox`, minimal environment)
 - Imports `child_process` and `fs` directly (same exception as BuildService)
 - Chapter slugs: `{NN}-{slugified-title}` (e.g., `01-the-beginning`)
 
@@ -596,7 +618,7 @@ Dependencies: `ISettingsService`, `IAgentService`, `IDatabaseService`, `IFileSys
 Key behaviors:
 - Single persistent conversation per app (not per book) using `HELPER_SLUG = '__helper__'`
 - System prompt = HELPER.md agent prompt + USER_GUIDE.md content (read from userData)
-- Working directory = active book dir if one exists, else userData root
+- Working directory = active book dir if one exists, else the books folder
 - Uses `StreamManager` for accumulation/saving/usage recording (same pattern as PitchRoomService)
 - No context wrangling, no pipeline awareness, no file watching
 

@@ -4,7 +4,7 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
-## [2026-11-28] — Run log in shadow mode (#87, PR 1)
+## [2026-12-06] — Run log in shadow mode (#87, PR 1)
 
 ### Summary
 
@@ -40,6 +40,194 @@ First step of #87 (any number of passes): each book gets an append-only run log,
 - On first open in this build, each book gets `pipeline-log.jsonl`. Nothing else in the book changes. Older builds ignore the file. Deleting it is safe: the next open rebuilds it.
 - When `pipeline-state.json` changes outside this build (an older build was used), the next detection adds a new epoch to the log. Earlier lines stay.
 - No database change.
+
+---
+
+## [2026-12-01] — better-sqlite3 13 (N-API) and Electron 45 (#42, #43)
+
+### Summary
+
+Upgrades better-sqlite3 to 13.2.0 and Electron to 45.5.0 in one change. better-sqlite3 13 ships an N-API prebuild that loads in both Node and Electron, so the pretest ABI rebuild and the stale `.forge-meta` trap (#14) are gone. The two upgrades can't land separately: 13.x segfaults when opening a database on Node 20, which includes Electron 33's embedded Node 20.18, and 11.x has no prebuild for Electron 45 and fails to compile against its V8. Verified on Linux (Node 22.23.5): lint, unit tests, packaged smoke test, and `npm test` → `npm start` → `npm test` with no cleanup. The deb/Squirrel builds and Windows 11 are not yet checked.
+
+### Changed
+- `package.json` — `better-sqlite3` `^11.0.0` → `^13.2.0`; `electron` `33.4.11` → `45.5.0` (exact pin). `@types/better-sqlite3` stays at 7.6.13 (latest is 9.6.0, not adopted).
+- `package-lock.json` — `node-abi` updated to 3.104.0 (Forge needs 3.101.0+ to detect Electron 45's ABI).
+- `docs/architecture/ARCHITECTURE.md` — Technology stack versions; E2E note on the native binary.
+- `FORGE-CONFIG.md` — Runtime line.
+
+### Removed
+- `scripts/ensure-native-abi.js` — Rebuilt better-sqlite3 for Node after `npm start`. Not needed with N-API.
+- `package.json` — `pretest`, `pretest:watch` and `pretest:coverage` scripts that called it.
+
+### Fixed
+- `.github/workflows/ci.yml` — `npm ci` → `npm ci --ignore-scripts`. The lockfile entry for better-sqlite3 13 has no `gypfile: false`, so npm ran `node-gyp rebuild` on it and `windows-latest` failed with "Could not find any Visual Studio installation". Linux compiled it unnoticed. The package ships prebuilds, and lint and the 217 test files pass with no install scripts.
+- `CLAUDE.md` — Dropped the per-ABI rebuild and pretest wording.
+
+### Architecture Impact
+- None — no wiring changes. Node 22 or later is now required to run better-sqlite3 outside Electron (tests, the future headless server).
+
+### Migration Notes
+- Run `npm ci` under Node 22 (`.nvmrc`). Node 20 crashes in the test workers.
+- Electron 42+ doesn't download its binary during `npm install`; it is fetched on first use.
+- Branches that call `scripts/ensure-native-abi.js` (the `serve` script on the #73 branches) must drop that call when rebased.
+
+---
+
+## [2026-12-01] — Claude quota in the status bar (#51)
+
+### Summary
+
+The status bar now shows how much of a Claude subscription's five-hour and weekly limits is used (`5h 30% · wk 29%`). Figures come from the `rate_limit_event` the CLI sends on every call, and from an idle probe, `claude -p /usage`, which spends no tokens and returns in about 1.5s. The probe runs at launch and every 10 minutes while no agent is running. `utilization` is a fraction; it matches `/usage` (checked on CLI 2.1.318). Accounts with no quota (API key, local models) show nothing. Spend for pay-per-token accounts is not done; it waits on #15. Idle checks on other providers found nothing to read: `--version` and model lists carry no usage.
+
+### Added
+- `src/infrastructure/claude-cli/quota.ts` — `rate_limit_event` and `/usage` parsers, `ClaudeQuotaProbe`
+- `src/application/QuotaService.ts` — latest snapshot per provider, idle refresh, change callback
+- `src/renderer/stores/quotaStore.ts` — snapshots, subscription, refresh
+- `src/renderer/components/StatusBar/quotaDisplay.ts` — formatting, thresholds, reset handling
+- Tests: `quota.test.ts`, `QuotaService.test.ts`, `quotaDisplay.test.ts`
+
+### Changed
+- `src/domain/types.ts` — Added `QuotaWindow`, `QuotaSnapshot`
+- `src/domain/interfaces.ts` — Added `IQuotaProbe`, `IQuotaService`
+- `src/domain/channels.ts` — Added push channel `quota:changed`
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — `processStreamEvent` handles `rate_limit_event`; added `setQuotaListener()`
+- `src/main/composition.ts`, `src/main/ipc/handlers.ts`, `src/preload/index.ts` — wiring for `quota:get`, `quota:refresh`
+- `src/renderer/components/StatusBar/StatusBar.tsx` — centre quota section
+- `docs/USER_GUIDE.md`, `agents/HELPER.md` — status bar description
+
+### Fixed
+- `src/application/QuotaService.ts` — `record()` keeps a window the new snapshot lacks (a call may report one), and the idle probe keeps the overage flag from the last call. `refresh()` drops a probe result older than a snapshot recorded while it ran, and skips the probe when `canProbe` says no (composition: Claude CLI not detected, or a Claude call running)
+- `src/domain/types.ts` — `QuotaWindow.capturedAt`, so a carried-over window keeps its own age
+- `src/renderer/components/StatusBar/quotaDisplay.ts` — label-only (probe) windows are hidden after 30 minutes without a refresh instead of lingering for the full window length
+- `src/infrastructure/claude-cli/quota.ts` — strips ANSI codes before matching `/usage`, and logs once when non-empty output isn't recognised
+
+### Architecture Impact
+- New service: QuotaService → IQuotaProbe (ClaudeQuotaProbe); ClaudeCodeClient → QuotaService via `setQuotaListener`
+- New IPC channels: `quota:get`, `quota:refresh`; push event `quota:changed`
+- New Zustand store: `quotaStore`
+
+### Migration Notes
+None
+
+---
+
+## [2026-12-01] — Stable book id, folders that stay put, one title page, no PDF (#125, #148, #132)
+
+### Summary
+
+Every book now has an `id` (UUID) in `about.json`. The EPUB book ID is built from it, so rebuilds keep the same `dc:identifier`. The folder name is chosen once at creation and no longer follows the title, so editing a title keeps version history, the word-count chart and chats (before, `file_versions`, `word_count_snapshots` and `stream_sessions` were left on the old slug). Two books may share a title; the second folder gets `-2`. Build no longer writes its own title and author lines: Pandoc's title page is the only one, and the `.md` output starts with a YAML block. PDF is gone from every place that offered it. The DB gains a `books` table and `book_id` columns (migration v6); queries still key on `book_slug`, because the folder is now stable. Not yet checked by hand in the running app or against a real data folder.
+
+### Added
+- `src/application/syncBooks.ts` — `syncBooks(fs, db)`: mints missing ids, rebuilds `books`, backfills `book_id`, returns orphan folders.
+- `src/infrastructure/database/DatabaseService.books.test.ts` — Covers `syncBooks` and `hasBookHistory`.
+
+### Changed
+- `src/domain/types.ts` — `BookMeta.id`; `BuildFormat` drops `'pdf'`.
+- `src/domain/interfaces.ts` — `IFileSystemService.ensureBookIds`, `ensureBookId`; `IDatabaseService.syncBooks`, `hasBookHistory`.
+- `src/infrastructure/filesystem/FileSystemService.ts` — `createBook` mints an id and picks a free folder (`-2`, `-3`, any case, archived included). `updateBookMeta` no longer renames the folder and ignores `id`/`slug`; it writes `about.json` atomically. `findTitleConflict` always returns null. New `ensureBookIds` (duplicate ids: history, then older `created`, then name) and `ensureBookId`.
+- `src/infrastructure/database/migrations.ts` — v6: `books` table (with `pseudo-pitch-room`, `pseudo-helper`), `book_id` columns, indexes and AFTER INSERT triggers.
+- `src/infrastructure/database/DatabaseService.ts` — `syncBooks`, `hasBookHistory`.
+- `src/infrastructure/database/bookHistory.ts` — History import no longer copies `book_id` from the snapshot.
+- `src/application/BuildService.ts` — Passes `--metadata=identifier:urn:uuid:<id>`. Assembled markdown starts with a JSON-quoted YAML block instead of `# title`, author and a rule.
+- `src/main/composition.ts` — Runs `syncBooks` at startup instead of `reconcileBookSlugs`.
+- `src/main/ipc/handlers.ts` — `books:updateMeta` no longer migrates slugs; `books:create` runs `syncBooks`.
+- `src/domain/constants.ts`, `src/renderer/components/Rail/IconRail.tsx`, `src/renderer/components/Exports/buildShared.tsx`, `src/renderer/tours/tourDefinitions.ts` — No PDF in the Build phase text, rail tooltip, format chips or pipeline tour.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md`, `agents/prompt-history.json` — Folder and title rules, one title page, stable EPUB ID, PDF sentence removed.
+- Tests updated: `FileSystemService.books.test.ts`, `FileSystemService.pitches.test.ts`, `src/application/bookTitleConflict.test.ts`, `BuildService.test.ts`, `migrations.test.ts`, `schema.test.ts`, `handlers.test.ts`, `DatabaseService.conversations.test.ts`, `buildShared.test.tsx`, `IconRail.test.tsx`, `src/test/fakes.ts`, `src/test/novelEngineMock.ts`, `ContextBuilder.test.ts`.
+
+### Removed
+- `FileSystemService.reconcileBookSlugs` and `DatabaseService.updateBookSlug` — Folders no longer follow titles, so nothing renames or migrates them.
+- #79 refusal of a title that matches an existing book — Replaced by folder suffixes.
+
+### Fixed
+- `src/main/ipc/handlers.ts` — `syncBooks` also runs after unarchive, restore pitch, promote pitch, manuscript, series and data-folder import, and `books:updateMeta` (keeps `books.title` current), so new books get `book_id` without a restart.
+- `src/infrastructure/database/DatabaseService.ts` — `syncBooks` no longer sets `book_id` to NULL for rows whose folder is gone; it warns when a book can't be registered (id or folder taken).
+- `src/infrastructure/filesystem/FileSystemService.ts` — `about.json` writes use a unique temp name and run one at a time per book (`updateBookMeta`, `ensureBookId`, `ensureBookIds`). `shelvePitch` and `shelvePitchDraft` pick a free name in `_pitches/` (`-2`, ...) so books with the same title no longer overwrite each other's shelved pitch; re-shelving the same book updates its own file.
+- Tests: `DatabaseService.books.test.ts`, `FileSystemService.books.test.ts`, `FileSystemService.pitches.test.ts`.
+
+### Architecture Impact
+- New function: `syncBooks` (`src/application/syncBooks.ts`), called from `composition.ts` and `books:create`.
+- Schema change: new table `books(id PK, folder UNIQUE, title)`; `book_id` added to `conversations`, `file_versions`, `word_count_snapshots`, `stream_sessions`.
+- No new IPC channels.
+
+### Migration Notes
+- Migration v6 (forward-only, idempotent; the issue called it v4, but v4 and v5 were already taken): `CREATE TABLE IF NOT EXISTS books`, two pseudo-book rows, `ALTER TABLE ... ADD COLUMN book_id TEXT` where missing, indexes, triggers. `book_id` on old rows is filled by `syncBooks` at the next launch, which also writes an `id` into each existing book's `about.json`. Rows whose folder has no book are reported in the log and kept.
+- Existing EPUBs keep their random ID; the first build after upgrade assigns the book's id.
+- Books created after this change may have a folder that no longer matches the title.
+- A data-folder import that copies a book with an id already in use gets a new id at the next launch (the copy with history keeps it).
+
+---
+
+## [2026-12-01] — Author edits to chapter 01 are tracked (#135)
+
+### Summary
+
+Four places treated "chapter number 2 or higher" as the Verity drafts, a rule from when `01-dedication` was front matter. Story chapters now start at 01, so chapter 01 had no tracked-edit bar, no editing pause while an agent worked, an Edit button in the Explorer, and its author edits were left out of Verity's "Author Edits Since Your Last Draft" section. The rule is now one domain helper. `BuildService` had the same threshold and refused to build a book whose only body chapter was 01; it uses the helper too. A pre-2026-03-21 book that still has `01-dedication` now gets that chapter tracked like any other. That is harmless, so there is no migration.
+
+### Added
+- `src/domain/constants.ts` — `isBodyChapterSlug()` and `isVerityDraftPath()`
+- `src/domain/constants.test.ts` — tests for both helpers, including front and back matter
+
+### Changed
+- `src/renderer/components/Manuscript/ManuscriptView.tsx` — uses `isVerityDraftPath()`; chapter 01 gets the tracked bar, **View my changes** and the agent-activity pause
+- `src/renderer/components/Workbench/companion/ExplorerTab.tsx` — uses `isVerityDraftPath()`; no Edit button on chapter 01
+- `src/application/VersionService.ts` — `getChapterEditStatuses()` uses `isBodyChapterSlug()`
+- `src/application/BuildService.ts` — body-chapter check uses `isBodyChapterSlug()`
+- `src/renderer/components/Manuscript/ManuscriptView.test.tsx`, `src/renderer/components/Workbench/companion/ExplorerTab.test.tsx`, `src/application/VersionService.test.ts`, `src/application/BuildService.test.ts` — chapter 01 cases
+
+### Architecture Impact
+- None — no wiring changes
+
+### Migration Notes
+- None
+
+---
+
+## [2026-11-28] — Links from chat replies to files, chapter lines and tasks (#117)
+
+### Summary
+
+Replies cite file paths, "ch 12, line 40" and "Task 7", and the author had to find each by hand. Assistant messages (finished and streaming) now turn these into links that open the companion pane at that spot: a file path in the tab that shows it, a chapter plus line in the Chapter tab scrolled to that source line, and "Task N" in `source/project-tasks.md` at its `- [ ] **N.` line. The target block flashes briefly. The reply text is parsed as written and never rewritten; links are added to the rendered HTML only, and only while a book is active. Chapter lines are the same source lines the viewer tags with `data-line` (#35). Not yet checked by hand in the running app.
+
+### Added
+- `src/renderer/utils/replyLinks.ts` — Reference parser (`findReplyReferences`), DOM linkifier (`linkifyReplyHtml`), `refFromElement`, `chapterSlugForNumber`, `findTaskLine`.
+- `src/renderer/utils/openReference.ts` — Resolves a reference and opens the companion pane.
+- `src/renderer/utils/handleReplyLinkClick.ts` — Click handler for rendered replies.
+- `src/renderer/utils/replyLinks.test.ts` — Parser tests for each reference form, linkifier, chapter and task lookup.
+
+### Changed
+- `src/renderer/components/common/ProseViewer.tsx` — New `focusLine` prop (scroll to and flash a source line). `renderWithLineNumbers()` also tags top-level list items with `data-line`, so a task row can be targeted.
+- `src/renderer/components/Workbench/CompanionPane.tsx` — `CompanionDocRequest` gains `line` and the `chapter` / `explorer` tabs. New `openCompanionLocation(path, line?)` and `companionTabForPath()`. A request made before the pane mounts is delivered on mount.
+- `src/renderer/components/Workbench/companion/ChapterTab.tsx`, `ExplorerTab.tsx`, `ReportsTab.tsx`, `SourcesTab.tsx` — Handle a request with a line and pass `focusLine` to `ProseViewer`. Chapter selects the chapter; Explorer opens the file's preview.
+- `src/renderer/components/Chat/MessageBubble.tsx`, `src/renderer/components/Chat/StreamingMessage.tsx` — Linkify assistant HTML when a book is active; click opens the reference.
+- `src/renderer/styles/globals.css` — `.ne-reply-link` and `.ne-line-flash` styles.
+- `src/renderer/components/common/ProseViewer.test.tsx`, `src/renderer/components/Chat/MessageBubble.test.tsx` — Cover `focusLine`, list-item line tags and link clicks.
+- `docs/architecture/RENDERER.md` — New utils section; `ProseViewer` and `CompanionPane` rows.
+
+### Architecture Impact
+- None — no wiring changes, no IPC changes. Renderer only. `MessageBubble` and `StreamingMessage` now read `bookStore.activeSlug`.
+
+### Migration Notes
+- None.
+
+---
+
+## [2026-11-28] — Forge: reply format and one numbering scheme (#116)
+
+### Summary
+
+A 25-turn Fix Planning session showed Forge's replies were hard to follow. Findings sometimes appeared only in the narration between tool calls. Replies cited numbers defined many messages earlier or only in the file. Its IDs mixed "Task 18" and "Decision 2", (a)/(i) sub-options, "S01" and the reports' own markers, and open Phase 0 decisions got lost across turns. `agents/FORGE.md` now describes the structure to produce. The final message stands on its own. Every numbered item a reply mentions is restated in one line. Every reply ends with **Recorded** / **Needs your answer** / **Next**, with **Still open** while Phase 0 decisions are unanswered. Everything in `project-tasks.md`, decisions included, is "Task N" in the existing `- [ ] **N. Title**` form, options are N.a/N.b, and sessions are "Session N". Lumen's and Sable's IDs appear only in a task's source note. Answered decisions are ticked in the file with an **Answer:** line, so the open list comes from disk. The Revision Queue and `WRANGLER-PARSE.md` need no change. Checked with an 11-turn Fix Planning run on a throwaway book (Opus, with the dev guard): every reply followed the format, and the queue loaded the plan and ticked Session 1's tasks.
+
+### Changed
+- `agents/FORGE.md` — Task Format: source note on every task; Phase 0 tasks list options as N.a/N.b sub-bullets and are ticked with an **Answer:** line when answered. "Task Numbering" became "Numbering — One Scheme": Task N everywhere (decisions included), N.a options, Session N, report IDs only in source notes, stable numbers, and the checkbox line kept machine-readable for the queue. New "Reply Format" section: final message is the answer, restate numbered items, closing **Recorded** / **Needs your answer** / **Still open** / **Next**. **Still open** stays while any decision is open, even when all are asked above, and its count includes the ones asked above. A task's parts are unnumbered sub-bullets. Sable's minor findings and queries are one final-pass task with sub-bullets instead of an unnumbered checklist. Report Mode workflow records each answer in the turn it arrives. The feedback-vs-reports question and the Collaboration Etiquette example no longer use (a)/(b)/(c) or "Decision 2".
+- `agents/prompt-history.json` — Regenerated (`npm run agent-hashes`) with the new `FORGE.md` hash, so unedited installed copies update.
+- `docs/USER_GUIDE.md` — Forge paragraph explains task numbers, lettered options, ticked answers and the reply's closing headings.
+
+### Architecture Impact
+- None — no wiring changes. The `- [ ] **N.` checkbox form that `RevisionQueueService.approveSession()` ticks and the integer task numbers `WRANGLER-PARSE.md` reads are unchanged.
+
+### Migration Notes
+- None. Existing plans keep working. Ticked Phase 0 tasks count as completed in the queue's task progress.
 
 ---
 
@@ -407,6 +595,94 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - None required. Existing `-v1` archives are read as version 1; the next archive becomes v2.
 - Scratch files from a run interrupted before this change have no run record, so the next run of that agent discards them and starts over.
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
+
+
+
+## [2026-11-22] — Codex CLI provider turned off
+
+### Summary
+
+The Codex CLI provider is switched off until its sandbox and the user-level Codex configuration it loads get the same review as the Claude CLI. The code stays in place and is turned back on with one constant.
+
+### Changed
+- `src/domain/constants.ts` — New `CODEX_CLI_ENABLED` (false).
+- `src/main/composition.ts` — Registers the Codex provider only when `CODEX_CLI_ENABLED` is true; otherwise sets `hasCodexCli` to false.
+- `src/main/ipc/handlers.ts` — `settings:detectCodexCli` returns false without running `codex` while the provider is off.
+- `src/main/ipc/handlers.test.ts` — Test for that.
+
+### Architecture Impact
+- `CodexCliClient` is no longer constructed at startup.
+
+### Migration Notes
+- Saved settings or agents that use a Codex model fall back to the default provider, with the existing "Selected model is unavailable" warning. The Codex entry leaves the saved provider list the next time provider settings are saved.
+
+---
+
+## [2026-11-22] — Self-contained agent runs, book file tools
+
+### Summary
+
+Agent runs no longer depend on how Claude Code is set up on the machine, as the headless build needs. The app supplies the settings, the tool list and three book file tools, so agents have the same tools on every platform and no shell.
+
+### Added
+- `src/infrastructure/claude-cli/agentRun.ts` — Per-run settings, environment and executable lookup.
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move`, `trash` and word count, bound to one book.
+- `src/infrastructure/claude-cli/bookToolsServer.ts` — Loopback MCP server for those tools, one per run.
+- `src/infrastructure/claude-cli/agentRun.test.ts`, `bookFileTools.test.ts`, `bookToolsServer.test.ts` — Tests.
+
+### Changed
+- `src/domain/constants.ts` — `CLAUDE_CLI_AGENT_TOOLS`, `CLAUDE_CLI_BOOK_TOOLS`, more `CLAUDE_CLI_AGENT_ENV` entries. `buildClaudeCliAllowedTools()` takes `bookTools`.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Passes `--tools`, `--settings`, empty setting sources, strict MCP config and `--disable-slash-commands`. A lone message starting with `/` is sent as text.
+- `src/infrastructure/claude-cli/FableProbe.ts` — Same executable lookup; slash commands off.
+- `src/main/index.ts` — Passes `trashDir` to the Claude client.
+- `agents/PITCH-ROOM.md`, `agents/prompt-history.json` — No longer mentions Bash `mkdir`.
+- `src/application/ChatService.ts`, `src/application/ContextBuilder.ts`, `src/application/context/readAuthorProfile.ts` — Comments follow the tool change.
+
+### Removed
+- `src/domain/constants.ts` — `CLAUDE_CLI_ALLOWED_BASH_COMMANDS`. Claude agents have no Bash.
+
+### Architecture Impact
+- ClaudeCodeClient starts a short-lived loopback HTTP server for each run on a book.
+- New folder `{userData}/trash`. No IPC or schema changes.
+
+### Migration Notes
+- Claude agents ignore `~/.claude` settings, CLAUDE.md, skills, plugins, MCP servers and account connectors. Managed settings still apply.
+- Logins that depend on `apiKeyHelper`, or on provider or proxy variables in the settings `env` block, must set them in the app's environment instead. A normal subscription login is unaffected.
+- Agents rename with `mcp__book__move` and delete with `mcp__book__trash`. The Helper and Pitch Room can't rename or delete. Trash is never emptied by the app.
+- Verified on Claude CLI 2.1.318 and 2.1.330 on Linux.
+
+---
+
+## [2026-11-22] — Groundwork for v1.0: tool scopes, working directories, sandboxed export
+
+### Summary
+
+Consistency work ahead of the headless build. Agents always run in the books folder with the same scopes for every file tool, series and cover paths are validated like book paths, and Pandoc runs sandboxed. Revision-queue sessions now run in their book's folder, so relative chapter paths resolve.
+
+### Added
+- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment and export date. The EPUB identifier is the book id from #125, not a new one.
+- `src/application/build/zipEntries.ts` — Edits one text entry in a DOCX or EPUB.
+- `src/application/build/zipEntries.test.ts` — Tests for both helpers.
+- `src/application/BuildService.pandoc.test.ts` — Export tests against the bundled Pandoc; skipped where it isn't downloaded.
+
+### Changed
+- `src/domain/constants.ts` — `buildClaudeCliAllowedTools()` scopes `Grep` and `Glob` like `Read`. New `CLAUDE_CLI_AGENT_ENV`. `isSafePathSegment()` also rejects names made only of dots and spaces.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Working directory defaults to the books folder and must be inside it. `@path` in prompts stays plain text; a system-prompt note tells agents to Read those files.
+- `src/application/HelperService.ts` — With no active book, works in the books folder.
+- `src/infrastructure/series/SeriesService.ts` — Validates slugs. The folder name is the series slug.
+- `src/infrastructure/filesystem/FileSystemService.ts` — Cover replace and lookup stay inside the book, links resolved.
+- `src/application/BuildService.ts`, `src/application/ManuscriptImportService.ts` — Pandoc runs with `--sandbox` and a minimal environment.
+
+### Fixed
+- `src/application/RevisionQueueService.ts` — Session calls pass `bookSlug`, so the CLI starts in the book instead of the app's working directory.
+
+### Architecture Impact
+- New application helpers under `src/application/build/`. No wiring, IPC or schema changes.
+
+### Migration Notes
+- Exports no longer fetch images from URLs or absolute paths in the manuscript; Pandoc logs a warning and leaves them out. A manuscript `css:` path now fails that format with Pandoc's error.
+- A pasted `@chapters/…` reference is no longer inlined by the Claude CLI; the agent reads the file.
+- The Claude CLI setting was verified on 2.1.318 and 2.1.330.
 
 ---
 
