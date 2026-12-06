@@ -8,7 +8,19 @@ import { randomBytes } from 'node:crypto';
 const canonicalPath = promisify(realpathCallback.native);
 
 /** Top-level entries the pipeline needs where they are. */
-const PROTECTED_TOP_LEVEL = new Set(['source', 'chapters', 'assets', 'dist', 'about.json', 'pipeline-state.json']);
+const PROTECTED_TOP_LEVEL = new Set([
+  'source',
+  'chapters',
+  'assets',
+  'dist',
+  'about.json',
+  'pipeline-state.json',
+  'pipeline-log.jsonl',
+  'drafts',
+]);
+
+/** The app owns these: nothing inside them moves either. */
+const APP_OWNED_TREES = new Set(['drafts']);
 
 const MAX_PATH_LENGTH = 1000;
 const MAX_COUNT_FILES = 200;
@@ -180,7 +192,9 @@ export class BookFileTools {
   }
 
   private refuseProtected(entry: Located, input: string): void {
-    if (entry.parts.length === 1 && PROTECTED_TOP_LEVEL.has(entry.parts[0].toLowerCase())) {
+    const top = entry.parts[0]?.toLowerCase();
+    if (!top) return;
+    if ((entry.parts.length === 1 && PROTECTED_TOP_LEVEL.has(top)) || APP_OWNED_TREES.has(top)) {
       throw new BookToolError(`"${input}" is protected.`);
     }
   }

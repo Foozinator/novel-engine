@@ -4,6 +4,26 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-06] — Agents leave the run log and drafts/ alone (#87)
+
+### Summary
+
+The app owns `pipeline-log.jsonl` and, later in #87, the `drafts/` snapshots. Agents never need to write either, so the book tools and the CLI permission rules now keep them out of reach before the log becomes authoritative in PR 2.
+
+### Changed
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move` and `trash` refuse `pipeline-log.jsonl` and anything in or under `drafts/`, as source or destination.
+- `src/infrastructure/claude-cli/agentRun.ts` — `buildAgentSettings` denies `Edit` on every book's `pipeline-log.jsonl` and `drafts/**` (case-insensitive patterns).
+- `src/infrastructure/claude-cli/bookFileTools.test.ts`, `src/infrastructure/claude-cli/agentRun.test.ts` — Cover both.
+- `docs/architecture/INFRASTRUCTURE.md` — `bookFileTools.ts` row lists the new protected entries.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-06] — Run log in shadow mode (#87, PR 1)
 
 ### Summary
