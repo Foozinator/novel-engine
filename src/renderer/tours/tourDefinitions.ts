@@ -122,7 +122,7 @@ const PIPELINE_INTRO_TOUR: TourStep[] = [
     id: 'pipeline-build',
     targetSelector: '[data-tour="pipeline-spine"]',
     title: 'Build & Publish',
-    body: 'Build exports your manuscript to DOCX, EPUB, and PDF via Pandoc — the Ship stage opens the Exports view. Quill then audits the outputs and prepares publication metadata.',
+    body: 'Build exports your manuscript to Markdown, DOCX and EPUB via Pandoc — the Ship stage opens the Exports view. Quill then audits the outputs and prepares publication metadata.',
     placement: 'right',
     requiredView: 'workspace',
   },

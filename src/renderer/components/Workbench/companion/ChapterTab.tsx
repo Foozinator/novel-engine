@@ -6,6 +6,7 @@ import { useViewStore } from '../../../stores/viewStore';
 import { Icon } from '../../common/Icon';
 import { ProseViewer, useBookFile } from '../../common/ProseViewer';
 import { VersionHistoryModal } from '../../common/VersionHistoryModal';
+import type { CompanionDocRequest } from '../CompanionPane';
 
 function humanize(slug: string): string {
   return slug
@@ -30,7 +31,7 @@ function chapterLabel(slug: string): string {
  * dots, live-refreshing draft (Verity's writes land via fileChangeStore),
  * and a jump-off to the manuscript view.
  */
-export function ChapterTab(): React.ReactElement {
+export function ChapterTab({ request = null }: { request?: CompanionDocRequest | null }): React.ReactElement {
   const activeSlug = useBookStore((s) => s.activeSlug);
   const chapters = useBookStore((s) => s.chapters);
   const dashboardData = useDashboardStore((s) => s.data);
@@ -66,6 +67,16 @@ export function ChapterTab(): React.ReactElement {
     }
     setSelected(fallback);
   }, [chapters, selected, dashboardData, activeSlug]);
+
+  // Links from chat replies: "ch 12, line 40" selects the chapter and scrolls to the line.
+  const [focusLine, setFocusLine] = useState<{ line: number; nonce: number } | null>(null);
+  useEffect(() => {
+    if (request?.tab !== 'chapter') return;
+    const slug = request.path.match(/^chapters\/([^/]+)\/draft\.md$/)?.[1];
+    if (!slug) return;
+    setSelected(slug);
+    setFocusLine(request.line ? { line: request.line, nonce: request.nonce } : null);
+  }, [request]);
 
   const { content, loading, error } = useBookFile(
     activeSlug,
@@ -134,7 +145,7 @@ export function ChapterTab(): React.ReactElement {
         ) : loading ? (
           <div className="pt-8 text-center text-sm text-ne-ink-faint">Loading…</div>
         ) : (
-          <ProseViewer content={content} lineNumbers={showLineNumbers} />
+          <ProseViewer content={content} lineNumbers={showLineNumbers} focusLine={focusLine} />
         )}
       </div>
 

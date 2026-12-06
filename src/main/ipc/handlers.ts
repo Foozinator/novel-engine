@@ -3,6 +3,7 @@ import * as fsPromises from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import archiver from 'archiver';
+import { CODEX_CLI_ENABLED } from '@domain/constants';
 import type {
   IAuditService,
   IChatService,
@@ -28,6 +29,7 @@ import type {
   IStatisticsService,
   IClaudeCliUpdateService,
   IFableAccessService,
+  IQuotaService,
   IQueryService,
 } from '@domain/interfaces';
 import type {
@@ -65,6 +67,7 @@ import type {
   PromptSyncResult,
   PromptSyncStatus,
 } from '@domain/types';
+import { syncBooks } from '@app/syncBooks';
 import type { NotificationManager } from '../notifications';
 import { chooseDataFolder, resetDataFolder } from '../dataFolderDialogs';
 import type { EventSink, HostAdapter } from '../host';
@@ -98,6 +101,7 @@ export interface IpcServices {
   query: IQueryService;
   claudeCliUpdate: IClaudeCliUpdateService;
   fableAccess: IFableAccessService;
+  quota: IQuotaService;
 }
 
 export interface IpcPaths {
@@ -159,7 +163,8 @@ export function registerIpcHandlers(
 
   handle('settings:detectClaudeCli', () => services.settings.detectClaudeCli());
 
-  handle('settings:detectCodexCli', () => services.settings.detectCodexCli());
+  // The Codex provider is off in this build (CODEX_CLI_ENABLED), so report it as not found.
+  handle('settings:detectCodexCli', async () => (CODEX_CLI_ENABLED ? services.settings.detectCodexCli() : false));
 
   // === Claude CLI updates ===
 
@@ -169,6 +174,10 @@ export function registerIpcHandlers(
 
   // On demand only — a successful probe is a billed Fable request.
   handle('claudeCli:checkFableAccess', () => services.fableAccess.check());
+
+  // Quota: the latest snapshots, and an idle refresh that spends no tokens.
+  handle('quota:get', () => services.quota.getSnapshots());
+  handle('quota:refresh', () => services.quota.refresh());
 
   handle('settings:detectOllamaCli', () => services.settings.detectOllamaCli());
 
@@ -267,6 +276,13 @@ export function registerIpcHandlers(
 
   // === Books ===
 
+  /** Re-registers books after a handler added, restored or retitled one (#148). Never fails the handler. */
+  const resyncBooks = (): Promise<void> =>
+    syncBooks(services.fs, services.db).then(
+      () => undefined,
+      (err) => console.warn('[books] syncBooks failed:', err),
+    );
+
   handle('books:list', () => services.fs.listBooks());
 
   handle('books:getActiveSlug', () => services.fs.getActiveBookSlug());
@@ -279,6 +295,7 @@ export function registerIpcHandlers(
   handle('books:create', async (_, title: string) => {
     const settings = await services.settings.load();
     const meta = await services.fs.createBook(title, settings.authorName);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -291,10 +308,7 @@ export function registerIpcHandlers(
 
   handle('books:updateMeta', async (_, slug: string, partial: Partial<BookMeta>) => {
     const updated = await services.fs.updateBookMeta(slug, partial);
-    if (updated.slug !== slug) {
-      services.db.updateBookSlug(slug, updated.slug);
-      hooks?.onActiveBookChanged?.(updated.slug);
-    }
+    await resyncBooks(); // keeps books.title current
     return updated;
   });
 
@@ -323,6 +337,7 @@ export function registerIpcHandlers(
 
   handle('books:unarchive', async (_, slug: string) => {
     const meta = await services.fs.unarchiveBook(slug);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -355,6 +370,7 @@ export function registerIpcHandlers(
 
   handle('import:commit', async (_, config: ImportCommitConfig) => {
     const result = await services.manuscriptImport.commit(config);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(result.bookSlug);
     return result;
   });
@@ -398,9 +414,11 @@ export function registerIpcHandlers(
     services.dataFolderImport.preview(sourcePath),
   );
 
-  handle('import:dataFolderCommit', (_, config: DataFolderImportConfig) =>
-    services.dataFolderImport.commit(config),
-  );
+  handle('import:dataFolderCommit', async (_, config: DataFolderImportConfig) => {
+    const result = await services.dataFolderImport.commit(config);
+    await resyncBooks();
+    return result;
+  });
 
   // ── Series Import ──────────────────────────────────────────────────
 
@@ -429,6 +447,7 @@ export function registerIpcHandlers(
 
   handle('import:seriesCommit', async (_, config: SeriesImportCommitConfig) => {
     const result = await services.seriesImport.commit(config);
+    await resyncBooks();
 
     // Set the first book as active so the user lands somewhere useful
     if (result.volumeResults.length > 0) {
@@ -794,6 +813,7 @@ export function registerIpcHandlers(
 
   handle('pitches:restore', async (_, pitchSlug: string, title?: string) => {
     const meta = await services.fs.restorePitch(pitchSlug, typeof title === 'string' ? title : undefined);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });
@@ -812,6 +832,7 @@ export function registerIpcHandlers(
 
   handle('pitchRoom:promote', async (_, convId: string, title?: string) => {
     const meta = await services.fs.promotePitchToBook(convId, typeof title === 'string' ? title : undefined);
+    await resyncBooks();
     hooks?.onActiveBookChanged?.(meta.slug);
     return meta;
   });

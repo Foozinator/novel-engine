@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-11-28 (#87)
+> Last updated: 2026-12-06 (#87)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`.
 
@@ -268,6 +268,22 @@ File: `stores/cliActivityStore.ts`
 
 Tracks active CLI tool usage for the activity panel. Recovery polling uses module-level timer refs (`_activityRecoveryPollTimer`, `_activityRecoveryTimeout`) to prevent duplicate intervals on rapid view switches. `loadDiagnostics()` passes the call's `conversationId` to `context.getLastDiagnostics()` for per-conversation diagnostic lookup. A `modelResolved` event replaces the call's `model`/`modelLabel` (alias → "Opus 5.5" via `formatModelLabel`) and logs one `Model: …` entry. `useActiveCallSummary()` exposes `modelLabel`, which the StatusBar shows after the agent name.
 
+### quotaStore
+
+File: `stores/quotaStore.ts`
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `snapshots` | `QuotaSnapshot[]` | Latest quota per provider |
+
+| Action | What It Does |
+|--------|-------------|
+| `init()` | Subscribes to `quota.onChanged`, loads `quota.get()`, runs one `refresh()` |
+| `refresh()` | `quota.refresh()` — idle probe, no tokens |
+| `destroy()` | Unsubscribes |
+
+`StatusBar` calls `init()` on mount and `refresh()` every 10 minutes while no agent call is active. `components/StatusBar/quotaDisplay.ts` (`describeQuota`) turns a snapshot into `5h 30% · wk 29%` parts: amber at 75%, red at 90% or in overage, and `reset` once `resetsAt` has passed (windows with only a text reset label, from the probe, are hidden after 30 minutes without a refresh). Nothing shows for accounts with no quota.
+
 ### cliUpdateStore
 
 File: `stores/cliUpdateStore.ts`
@@ -441,6 +457,20 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | `renderMarkdown(source)` | `marked.parse` then `sanitizeHtml`. Every component that renders markdown into `dangerouslySetInnerHTML` uses it (chat bubbles, streaming and thinking blocks, chat modal, pitch room, revision panels, pitch preview, author profile, file preview, ProseViewer). |
 | `sanitizeHtml(html)` | DOMPurify, HTML profile only; also drops form controls and `<style>`. Keeps `data-*` (ProseViewer's `data-line`). |
 
+### utils/replyLinks.ts, openReference.ts, handleReplyLinkClick.ts
+
+Links from chat replies to book locations (#117). Parses the reply as written; agent output is never rewritten.
+
+| Export | Purpose |
+|--------|---------|
+| `findReplyReferences(text)` | Finds file paths (`chapters/02-x/draft.md`, with `:40` / `, line 40` / `(line 40)`), chapter + line (`ch 12, line 40`, `Chapter 3 line 7`, `ch12:40`) and `Task N`. Paths need a directory part; URLs, absolute and `..` paths are skipped. |
+| `linkifyReplyHtml(html)` | DOM pass over sanitized reply HTML: wraps matches in `<a href="#" data-ne-ref=…>`. Skips `pre` and existing links; links inline `code`. |
+| `refFromElement(el)` | Reads the reference back from a clicked link. |
+| `chapterSlugForNumber(n, slugs)` | `12` → `12-the-end`; front matter (`00-…`) is never chapter 0. |
+| `findTaskLine(content, n)` | 1-based line of `- [ ] **N.` in `project-tasks.md`. |
+| `openReference(ref)` | Resolves a reference against `bookStore` and calls `openCompanionLocation()`. `Task N` reads `source/project-tasks.md` first. No-op without an active book. |
+| `handleReplyLinkClick(event)` | `onClick` for a rendered reply; `MessageBubble` and `StreamingMessage` use it. Links are added only while a book is active. |
+
 Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`. Components no longer call `marked.setOptions`.
 
 ### utils/bookTitle.ts
@@ -458,7 +488,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | File | Purpose |
 |------|---------|
 | `BookTitleModal.tsx` | Title prompt that stays open with the reason when the title can't be used (#79). Props: `heading`, `submitLabel`, `initialTitle`, `initialError`, `onSubmit(title) → Promise<message \| null>`, `onClose`. Editing clears the message; submit is disabled while one shows. Used for New Book (`LibraryView`) and "Choose another title" (`PitchRoomView`, `PitchRail`) |
-| `ProseViewer.tsx` | Shared typeset markdown renderer (companion tabs, Manuscript reader) plus `useBookFile()` live file read. Font size from `settings.proseFontSize`; font family from `resolveProseFontStack(settings.proseFont, settings.proseFontCustom)`. `lineNumbers` prop renders via `renderWithLineNumbers()`: each top-level block is tagged `data-line` with its source line, and `.ne-prose-lines` in `globals.css` draws the gutter. ChapterTab and the Manuscript chapter reader pass `settings.showChapterLineNumbers`. |
+| `ProseViewer.tsx` | Shared typeset markdown renderer (companion tabs, Manuscript reader) plus `useBookFile()` live file read. Font size from `settings.proseFontSize`; font family from `resolveProseFontStack(settings.proseFont, settings.proseFontCustom)`. `lineNumbers` prop renders via `renderWithLineNumbers()`: each top-level block is tagged `data-line` with its source line (top-level list items too, nested ones not), and `.ne-prose-lines` in `globals.css` draws the gutter. `focusLine={{line, nonce}}` tags lines without the gutter, scrolls to the last block starting at or before `line` and flashes it (`.ne-line-flash`); a module-level nonce stops a remounted viewer replaying an old request. ChapterTab and the Manuscript chapter reader pass `settings.showChapterLineNumbers`. |
 | `Tooltip.tsx` | Reusable tooltip with portal rendering, configurable placement/delay, arrow, multi-line support. Suppressed during active tours via `useTourStore`. `aria-describedby` for accessibility. |
 | `GuidedTourOverlay.tsx` | Spotlight-based tour overlay with CSS clip-path cutout, keyboard navigation, step popovers. Handles window resize + `ResizeObserver`. Auto-focuses Next button. `aria-modal`, `aria-live="polite"`. |
 
@@ -544,7 +574,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | `ChatPane.tsx` | Phase chat: conversation dropdown chip, ad-hoc banner, message list and compact `ChatInput`. Shows `PhaseStarterCard` on a fresh phase |
 | `PhaseStarterCard.tsx` | Call-to-action card on a fresh phase (no conversation, or one with no messages): phase label, agent + role, description, and starter buttons from `getPhaseStarterActions()`. A pick fills the chat input like Quick actions and carries the action label (`ChatInput` sends `{ actionLabel, authorNote }` when the prompt is still intact at the start of the text; an edited prompt sends a plain message) (#111); with no conversation, it creates one first. Optional "Start a blank conversation". Hidden on read-only phases, ad-hoc conversations and while streaming |
 | `SplitPane.tsx` | Chat ‖ companion split with draggable divider, reset and collapse |
-| `CompanionPane.tsx` | Companion tab bar (`companion/` Sources, Chapter, Reports, Explorer tabs); `openCompanionDoc()` |
+| `CompanionPane.tsx` | Companion tab bar (`companion/` Sources, Chapter, Reports, Explorer tabs); `openCompanionDoc()`; `openCompanionLocation(path, line?)` picks the tab from the path (`companionTabForPath`), navigates to the workspace if needed, and queues the request until the pane mounts. `CompanionDocRequest` carries `line`; Chapter, Sources, Reports and Explorer tabs pass it to `ProseViewer.focusLine`. |
 | `companion/ExplorerTab.tsx` | Book folder browser (`FileBrowser`) with breadcrumb and read-only preview. History and Edit (hands off to the manuscript editor) show for text files only; Edit is also hidden for Verity drafts. Non-text files (`isTextFilePath()` false) are never read: the preview shows name, type and size |
 | `usePhaseConversations.ts` | Phase-scoped conversation list, auto-activation of the latest, create/select |
 

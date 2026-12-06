@@ -32,7 +32,7 @@ describe('OutputFiles', () => {
     success: true,
     formats: [
       { format: 'md', path: 'dist/my-book.md' },
-      { format: 'pdf', path: 'dist/my-book.pdf', error: 'no LaTeX' },
+      { format: 'epub', path: 'dist/my-book.epub', error: 'no Pandoc' },
     ],
     wordCount: 1000,
   };
@@ -52,7 +52,7 @@ describe('OutputFiles', () => {
     bridge.books.getAbsolutePath.mockResolvedValue('/abs/dist/my-book.md');
 
     expect(screen.getByText('my-book.md')).toBeInTheDocument();
-    expect(screen.getByText('no LaTeX')).toBeInTheDocument();
+    expect(screen.getByText('no Pandoc')).toBeInTheDocument();
     // Failed formats get no Open button
     expect(screen.getAllByRole('button', { name: 'Open' })).toHaveLength(1);
 

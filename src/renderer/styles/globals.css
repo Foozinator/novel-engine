@@ -96,6 +96,14 @@
   animation: shimmer 2.5s linear infinite;
 }
 
+/* Links from chat replies to files, chapter lines and tasks (#117) */
+.ne-reply-link { text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; }
+.ne-line-flash { animation: ne-line-flash 2.4s ease-out; }
+@keyframes ne-line-flash {
+  0%, 35% { background-color: var(--ne-brass-dim); box-shadow: 0 0 0 6px var(--ne-brass-dim); border-radius: 3px; }
+  100% { background-color: transparent; box-shadow: 0 0 0 6px transparent; }
+}
+
 /* ProseViewer line numbers — draft.md source line of each top-level block, in the left gutter */
 .ne-prose-lines > [data-line] { position: relative; }
 .ne-prose-lines > [data-line]::before {

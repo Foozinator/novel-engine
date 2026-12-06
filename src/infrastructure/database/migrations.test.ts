@@ -161,3 +161,37 @@ describe('runMigrations', () => {
     ]);
   });
 });
+
+describe('v6 books table and book_id (#148)', () => {
+  function seedLegacy(): void {
+    db.exec(`
+      CREATE TABLE conversations (id TEXT PRIMARY KEY, book_slug TEXT NOT NULL, agent_name TEXT NOT NULL);
+      CREATE TABLE stream_sessions (id TEXT PRIMARY KEY, book_slug TEXT NOT NULL);
+      INSERT INTO conversations VALUES ('c1', 'moby', 'Spark');
+    `);
+    runMigrations(db);
+  }
+
+  it('creates books with the two pseudo-books and adds book_id', () => {
+    seedLegacy();
+    const folders = db.prepare('SELECT id, folder FROM books ORDER BY folder').all();
+    expect(folders).toEqual([
+      { id: 'pseudo-helper', folder: '__helper__' },
+      { id: 'pseudo-pitch-room', folder: '__pitch-room__' },
+    ]);
+    for (const t of ['conversations', 'file_versions', 'word_count_snapshots', 'stream_sessions']) {
+      if (!tableNames().includes(t)) continue;
+      expect((db.pragma(`table_info(${t})`) as { name: string }[]).map((c) => c.name)).toContain('book_id');
+    }
+  });
+
+  it('fills book_id on new rows for a known folder, and leaves old rows for syncBooks', () => {
+    seedLegacy();
+    db.exec(`INSERT INTO books (id, folder, title) VALUES ('id-1', 'moby', 'Moby')`);
+    db.exec(`INSERT INTO conversations (id, book_slug, agent_name) VALUES ('c2', 'moby', 'Spark')`);
+    expect(db.prepare('SELECT id, book_id FROM conversations ORDER BY id').all()).toEqual([
+      { id: 'c1', book_id: null },
+      { id: 'c2', book_id: 'id-1' },
+    ]);
+  });
+});

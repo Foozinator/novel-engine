@@ -80,6 +80,7 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
   const selectedPhaseId = useWorkspaceStore((s) => s.selectedPhaseId);
   const [statuses, setStatuses] = useState<Record<string, DocStatus>>({});
   const [selected, setSelected] = useState<string | null>(null);
+  const [focusLine, setFocusLine] = useState<{ line: number; nonce: number } | null>(null);
   const [historyPath, setHistoryPath] = useState<string | null>(null);
 
   useEffect(() => {
@@ -126,7 +127,9 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
 
   // Phase-header artifact chips route here.
   useEffect(() => {
-    if (request?.tab === 'reports') setSelected(request.path);
+    if (request?.tab !== 'reports') return;
+    setSelected(request.path);
+    setFocusLine(request.line ? { line: request.line, nonce: request.nonce } : null);
   }, [request]);
 
   const selectedReport = ALL_REPORTS.find((report) => report.path === selected) ?? null;
@@ -184,7 +187,7 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
           ) : loading ? (
             <div className="pt-8 text-center text-sm text-ne-ink-faint">Loading…</div>
           ) : (
-            <ProseViewer content={content} />
+            <ProseViewer content={content} focusLine={focusLine} />
           )}
         </div>
 

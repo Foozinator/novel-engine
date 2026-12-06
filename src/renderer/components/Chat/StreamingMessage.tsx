@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
 import { renderMarkdown } from '../../utils/markdown';
+import { linkifyReplyHtml } from '../../utils/replyLinks';
+import { handleReplyLinkClick } from '../../utils/handleReplyLinkClick';
+import { useBookStore } from '../../stores/bookStore';
 import type { ProgressStage, TimestampedToolUse } from '@domain/types';
 import { useChatStore } from '../../stores/chatStore';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -69,10 +72,13 @@ export function StreamingMessage(): React.ReactElement | null {
   const warningMessage = useChatStore((s) => s.warningMessage);
   const multiCallProgress = useChatStore((s) => s.multiCallProgress);
 
+  const hasBook = useBookStore((s) => s.activeSlug !== '');
+
   const renderedHtml = useMemo(() => {
     if (!streamBuffer) return '';
-    return renderMarkdown(streamBuffer);
-  }, [streamBuffer]);
+    const html = renderMarkdown(streamBuffer);
+    return hasBook ? linkifyReplyHtml(html) : html;
+  }, [streamBuffer, hasBook]);
 
   const showThinking = thinkingBuffer.length > 0 || isThinking;
   const showResponse = streamBuffer.length > 0;
@@ -161,6 +167,7 @@ export function StreamingMessage(): React.ReactElement | null {
           <div className="rounded-2xl bg-zinc-100 dark:bg-zinc-800 px-4 py-3 text-zinc-900 dark:text-zinc-100">
             <div
               className="prose dark:prose-invert prose-sm max-w-none prose-p:my-3 prose-p:leading-relaxed prose-hr:my-8 prose-hr:border-zinc-300 dark:prose-hr:border-zinc-700 prose-h1:mt-8 prose-h1:mb-4 prose-h2:mt-6 prose-h2:mb-3 prose-blockquote:my-4"
+              onClick={handleReplyLinkClick}
               dangerouslySetInnerHTML={{ __html: renderedHtml }}
             />
             <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-zinc-400" />

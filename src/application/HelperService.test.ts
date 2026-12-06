@@ -87,7 +87,7 @@ describe('sendMessage', () => {
     expect(call.systemPrompt).toContain('Helper system prompt');
     expect(call.systemPrompt).toContain('Archive from Library.');
     expect(call.maxTurns).toBe(5); // Helper registry maxTurns
-    expect(call.workingDir).toBe(userDataPath); // no active book
+    expect(call.workingDir).toBe('/fake/books'); // no active book
     expect(call.messages.at(-1)).toEqual({ role: 'user', content: 'How do I archive a book?' });
 
     const messages = db.getMessages(conversationId);
@@ -105,6 +105,12 @@ describe('sendMessage', () => {
     fs.activeBookSlug = 'my-book';
     await send();
     expect(provider.calls[0].workingDir).toBe(path.join('/fake/books', 'my-book'));
+  });
+
+  it.each(['..', '../..', '.'])('stays in the books folder when the active slug is %j', async (slug) => {
+    fs.activeBookSlug = slug;
+    await send();
+    expect(provider.calls[0].workingDir).toBe('/fake/books');
   });
 
   it('abortStream delegates to the provider registry', () => {

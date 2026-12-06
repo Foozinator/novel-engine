@@ -18,7 +18,7 @@ const TOP_ITEMS: RailItem[] = [
   { view: 'library', icon: 'library', label: 'Library — your bookshelf' },
   { view: 'workspace', icon: 'workspace', label: 'Workspace — pipeline & agent chat', needsBook: true },
   { view: 'manuscript', icon: 'manuscript', label: 'Manuscript — read & edit', needsBook: true },
-  { view: 'exports', icon: 'exports', label: 'Exports — DOCX, EPUB, PDF', needsBook: true },
+  { view: 'exports', icon: 'exports', label: 'Exports — Markdown, DOCX, EPUB', needsBook: true },
   { view: 'query-manager', icon: 'mail', label: 'Query Manager — agents & submissions', needsBook: true },
 ];
 

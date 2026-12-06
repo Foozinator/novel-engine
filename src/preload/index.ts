@@ -70,6 +70,7 @@ import type {
   ClaudeCliUpdateReminder,
   ClaudeCliUpdateResult,
   FableProbeResult,
+  QuotaSnapshot,
 } from '@domain/types';
 
 const api = {
@@ -91,6 +92,18 @@ const api = {
     checkUpdateReminder: (): Promise<ClaudeCliUpdateReminder> => ipcRenderer.invoke('claudeCli:checkUpdateReminder'),
     runUpdate: (): Promise<ClaudeCliUpdateResult> => ipcRenderer.invoke('claudeCli:runUpdate'),
     checkFableAccess: (): Promise<FableProbeResult> => ipcRenderer.invoke('claudeCli:checkFableAccess'),
+  },
+
+  // Quota (subscription accounts)
+  quota: {
+    get: (): Promise<QuotaSnapshot[]> => ipcRenderer.invoke('quota:get'),
+    refresh: (): Promise<QuotaSnapshot[]> => ipcRenderer.invoke('quota:refresh'),
+    /** Subscribe to `quota:changed`. Returns a cleanup function. */
+    onChanged: (callback: (snapshots: QuotaSnapshot[]) => void): (() => void) => {
+      const handler = (_: unknown, snapshots: QuotaSnapshot[]) => callback(snapshots);
+      ipcRenderer.on('quota:changed', handler);
+      return () => ipcRenderer.removeListener('quota:changed', handler);
+    },
   },
 
   // Agents

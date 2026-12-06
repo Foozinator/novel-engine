@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAgentName } from '@domain/types';
 import {
+  isBodyChapterSlug,
+  isVerityDraftPath,
   toStoredBookPath,
   bookTitleFromPitch,
   describeBookTitleConflict,
@@ -384,6 +388,29 @@ describe('AGENT_MULTI_CALL_STEPS', () => {
   });
 });
 
+describe('Lumen lens coverage', () => {
+  const lumenMd = readFileSync(resolve(__dirname, '../../agents/LUMEN.md'), 'utf8');
+  const lenses = [...lumenMd.matchAll(/^### Lens (\d+): (.+)$/gm)].map((m) => `Lens ${m[1]}: ${m[2].trim()}`);
+  const steps = AGENT_MULTI_CALL_STEPS.Lumen ?? [];
+  const analysis = steps.filter((s) => !s.isSynthesis && !s.dynamic).map((s) => s.promptTemplate).join('\n');
+  const synthesis = steps.find((s) => s.isSynthesis)!.promptTemplate;
+
+  it('LUMEN.md defines lenses', () => {
+    expect(lenses.length).toBeGreaterThan(0);
+  });
+
+  it('every LUMEN.md lens is analyzed by a pipeline step', () => {
+    for (const lens of lenses) expect(analysis, lens).toContain(lens);
+  });
+
+  it('the synthesis step names every LUMEN.md lens and no others', () => {
+    for (const lens of lenses) expect(synthesis, lens).toContain(lens);
+    expect(synthesis).toContain(`All ${lenses.length} lens sections`);
+    const used = new Set([...(analysis + synthesis).matchAll(/Lens \d+: [A-Z][A-Za-z &]+/g)].map((m) => m[0].trim()));
+    for (const u of used) expect(lenses.some((l) => l.startsWith(u) || u.startsWith(l)), u).toBe(true);
+  });
+});
+
 describe('getModelPricing', () => {
   it('returns the exact entry for listed aliases and full IDs', () => {
     expect(getModelPricing('sonnet')).toBe(MODEL_PRICING['sonnet']);
@@ -536,5 +563,29 @@ describe('isTextFilePath', () => {
     expect(isTextFilePath('.md')).toBe(false);
     expect(isTextFilePath('notes.md/cover')).toBe(false);
     expect(isTextFilePath('')).toBe(false);
+  });
+});
+
+describe('isBodyChapterSlug / isVerityDraftPath', () => {
+  it('treats chapter 01 and up as body chapters', () => {
+    expect(isBodyChapterSlug('01-opening')).toBe(true);
+    expect(isBodyChapterSlug('02-the-burger')).toBe(true);
+    expect(isBodyChapterSlug('10-finale')).toBe(true);
+  });
+
+  it('keeps front matter and back matter out', () => {
+    expect(isBodyChapterSlug('00-0-copyright')).toBe(false);
+    expect(isBodyChapterSlug('00-1-dedication')).toBe(false);
+    expect(isBodyChapterSlug('z0-acknowledgments')).toBe(false);
+    expect(isBodyChapterSlug('notes')).toBe(false);
+  });
+
+  it('matches only a body chapter draft.md path', () => {
+    expect(isVerityDraftPath('chapters/01-opening/draft.md')).toBe(true);
+    expect(isVerityDraftPath('chapters\\01-opening\\draft.md')).toBe(true);
+    expect(isVerityDraftPath('chapters/00-0-copyright/draft.md')).toBe(false);
+    expect(isVerityDraftPath('chapters/z0-back/draft.md')).toBe(false);
+    expect(isVerityDraftPath('chapters/01-opening/notes.md')).toBe(false);
+    expect(isVerityDraftPath('source/pitch.md')).toBe(false);
   });
 });

@@ -23,6 +23,9 @@ export type Agent = AgentMeta & {
 export type BookStatus = 'scaffolded' | 'outlining' | 'first-draft' | 'revision-1' | 'revision-2' | 'copy-edit' | 'final' | 'published';
 
 export type BookMeta = {
+  /** UUID minted once, stored in about.json, never changed. '' only for a book not yet seen by `ensureBookIds`. */
+  id: string;
+  /** Folder name. Chosen at creation; does not follow the title. */
   slug: string;
   title: string;
   author: string;
@@ -310,6 +313,37 @@ export type StreamUsage = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+};
+
+/**
+ * One rate-limit window of a subscription account (the CLI's five-hour
+ * session window, or its seven-day window).
+ *
+ * `utilization` is a fraction (0.14 = 14%), as the CLI reports it. `resetsAt`
+ * is epoch seconds; null when the source gave only text. `resetsLabel` is the
+ * CLI's own text for the reset time (probe source only).
+ */
+export type QuotaWindow = {
+  utilization: number;
+  resetsAt: number | null;
+  resetsLabel?: string;
+  status?: string;
+  /** Epoch ms when this figure was read. Windows can be carried over from an earlier snapshot. */
+  capturedAt: number;
+};
+
+/**
+ * Latest quota figures for one provider. Only subscription accounts have a
+ * quota. `source` says where it came from: the `rate_limit_event` the CLI
+ * sends on every call, or the idle `/usage` probe (no model call, no tokens).
+ */
+export type QuotaSnapshot = {
+  providerId: ProviderId;
+  fiveHour?: QuotaWindow;
+  sevenDay?: QuotaWindow;
+  isUsingOverage: boolean;
+  capturedAt: number;             // epoch ms
+  source: 'stream' | 'usage-probe';
 };
 
 export type StreamEvent =
@@ -708,7 +742,7 @@ export type AuditResult = {
 
 // === Build ===
 
-export type BuildFormat = 'md' | 'docx' | 'epub' | 'pdf';
+export type BuildFormat = 'md' | 'docx' | 'epub';
 
 export type BuildResult = {
   success: boolean;

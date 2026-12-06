@@ -125,6 +125,21 @@ export function toStoredBookPath(relativePath: string): string {
   return relativePath.replace(/\\/g, '/');
 }
 
+/**
+ * True for a body-chapter directory name (`NN-slug`, number 01 or higher).
+ * Front matter (`00-N-…`) and back matter (`zNN-…`) are not body chapters.
+ */
+export function isBodyChapterSlug(slug: string): boolean {
+  const match = /^(\d+)-/.exec(slug);
+  return match !== null && parseInt(match[1], 10) >= 1;
+}
+
+/** True for `chapters/NN-slug/draft.md` of a body chapter: Verity's draft, which gets tracked-edit handling. */
+export function isVerityDraftPath(path: string): boolean {
+  const match = toStoredBookPath(path).match(/^chapters\/([^/]+)\/draft\.md$/);
+  return match !== null && isBodyChapterSlug(match[1]);
+}
+
 // Creative agents only — excludes Wrangler (used for UI agent lists)
 export const CREATIVE_AGENT_NAMES: CreativeAgentName[] = ['Spark', 'Verity', 'Ghostlight', 'Lumen', 'Sable', 'Forge', 'Quill'];
 
@@ -142,7 +157,7 @@ export const PIPELINE_PHASES: { id: PipelinePhaseId; label: string; agent: Agent
   { id: 'copy-edit',          label: 'Copy Edit',             agent: 'Sable',      description: 'Grammar, consistency, and mechanical polish' },
   { id: 'revision-plan-2',    label: 'Fix Planning',          agent: 'Forge',      description: 'Plan copy-level fixes' },
   { id: 'mechanical-fixes',   label: 'Mechanical Fixes',      agent: 'Verity',     description: 'Implement copy-level fixes' },
-  { id: 'build',              label: 'Build',                 agent: null,          description: 'Generate DOCX, EPUB, and PDF' },
+  { id: 'build',              label: 'Build',                 agent: null,          description: 'Generate Markdown, DOCX, and EPUB' },
   { id: 'publish',            label: 'Publish & Audit',       agent: 'Quill',      description: 'Audit outputs and prepare metadata' },
   { id: 'query-agents',       label: 'Query Agents',           agent: 'Quill',      description: 'Research agents and publishers, generate query letters, track submissions' },
 ];
@@ -204,14 +219,20 @@ export const AVAILABLE_MODELS = [
 export const CLAUDE_CLI_PROVIDER_ID: ProviderId = 'claude-cli';
 
 /**
- * Shell commands the Claude CLI may run through Bash without approval.
- * Print mode can't grant approval, so anything else (python, awk, sed, jq,
- * shell variables) fails as a tool error. ContextBuilder lists these in the
- * system prompt so agents don't waste turns on denied commands.
+ * Built-in tools an agent run has, passed to `--tools`. A list of what exists,
+ * not of what is denied: no shell of any kind (Bash, PowerShell, Monitor), no
+ * skills, and whatever a later CLI adds stays off until it is listed here.
+ * WebFetch is added when settings allow it. Subagents get the same list.
  */
-export const CLAUDE_CLI_ALLOWED_BASH_COMMANDS = [
-  'mkdir', 'cat', 'mv', 'cp', 'ls', 'find', 'grep', 'wc', 'head', 'tail', 'rm', 'rmdir',
+export const CLAUDE_CLI_AGENT_TOOLS = [
+  'Read', 'Write', 'Edit', 'Grep', 'Glob', 'Agent', 'ToolSearch', 'WebSearch', 'TodoWrite',
 ] as const;
+
+/** MCP server name of the app's own book file tools. */
+export const CLAUDE_CLI_BOOK_TOOLS_SERVER = 'book';
+
+/** Tools that server offers, for what Read/Write/Edit can't do. */
+export const CLAUDE_CLI_BOOK_TOOLS = ['move', 'trash', 'word_count'] as const;
 
 /**
  * Convert an absolute filesystem path to the form Claude CLI permission rules
@@ -229,41 +250,62 @@ export function toClaudeCliRulePath(absPath: string): string {
 /**
  * Value of the CLI's `--allowedTools` flag.
  *
- * Read/Write/Edit are limited to `scopes`: absolute paths, where a trailing
- * `/**` covers a directory tree. WebFetch is included only when enabled in
- * settings (`allowWebFetch`).
+ * Read, Write, Edit, Grep and Glob are limited to `scopes`: absolute paths,
+ * where a trailing `/**` covers a directory tree. WebFetch is included only
+ * when enabled in settings (`allowWebFetch`), and the book file tools only
+ * when `bookTools` says the run has them.
  */
-export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean }): string {
+export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean; bookTools?: boolean }): string {
   const fileRules = options.scopes.flatMap((scope) => {
     const rulePath = toClaudeCliRulePath(scope);
-    return [`Read(${rulePath})`, `Write(${rulePath})`, `Edit(${rulePath})`];
+    return ['Read', 'Write', 'Edit', 'Grep', 'Glob'].map((tool) => `${tool}(${rulePath})`);
   });
   return [
     ...fileRules,
-    'LS', 'Glob', 'Grep', 'WebSearch',
+    'WebSearch',
     ...(options.webFetch ? ['WebFetch'] : []),
     'Task', 'TodoWrite',
-    ...CLAUDE_CLI_ALLOWED_BASH_COMMANDS.map((cmd) => `Bash(${cmd}:*)`),
+    ...(options.bookTools
+      ? CLAUDE_CLI_BOOK_TOOLS.map((tool) => `mcp__${CLAUDE_CLI_BOOK_TOOLS_SERVER}__${tool}`)
+      : []),
   ].join(',');
 }
 
 /**
+ * Environment overrides for agent runs of the Claude CLI. They are also put
+ * in the run's `--settings`, which outranks other settings.
+ * - `@path` in a prompt stays plain text, and agents open files with Read (see
+ *   FILE_REFERENCE_NOTE in ClaudeCodeClient).
+ * - Auto memory and account connectors are off: a book agent's context is
+ *   what the app gives it.
+ * - No git status snapshot.
+ * - Windows programs the CLI starts don't look in the working directory first.
+ */
+export const CLAUDE_CLI_AGENT_ENV = {
+  CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  NoDefaultCurrentDirectoryInExePath: '1',
+} as const;
+
+/**
  * Folder name the Claude CLI reads project settings and hooks from. NE runs
- * the CLI with `--setting-sources user`, and strips this folder from books
+ * the CLI with no setting sources, and strips this folder from books
  * that are unarchived or imported from another data folder.
  */
 export const CLAUDE_PROJECT_CONFIG_DIR = '.claude';
 
 /**
- * True when `slug` is a single folder name: non-empty, not `.` or `..`, and
+ * True when `slug` is a single folder name: non-empty, not only dots and
+ * spaces (Windows drops those, so the name would mean the parent folder), and
  * free of path separators, drive colons and NUL. Book folders copied in by
  * hand may hold spaces or capitals, so this checks structure, not style.
  */
 export function isSafePathSegment(slug: unknown): slug is string {
   return typeof slug === 'string'
     && slug.length > 0
-    && slug !== '.'
-    && slug !== '..'
+    && !/^[. ]+$/.test(slug)
     && !/[/\\:\0]/.test(slug);
 }
 
@@ -341,6 +383,13 @@ export const LLAMA_SERVER_PROVIDER_ID: ProviderId = 'llama-server';
 
 /** Built-in Codex CLI provider ID. Always present if CLI is detected. */
 export const CODEX_CLI_PROVIDER_ID: ProviderId = 'codex-cli';
+
+/**
+ * Codex CLI provider switch. Off until its sandbox and the user-level Codex
+ * configuration it loads have been reviewed the way the Claude CLI's were.
+ * While off, the provider isn't registered and detection reports "not found".
+ */
+export const CODEX_CLI_ENABLED = false;
 
 /**
  * Claude CLI alias for the current Fable model.
@@ -632,7 +681,7 @@ export const AGENT_QUICK_ACTIONS: Record<CreativeAgentName, QuickAction[]> = {
     { label: 'Synthesize report', prompt: 'Synthesize the final Reader Report. Read source/.scratch/ghostlight-read-1.md and source/.scratch/ghostlight-read-2.md. Combine into the complete reader report with engagement map, emotional arc, running questions, prediction log, strongest/weakest moments, and overall verdict. Write to source/reader-report.md.' },
   ],
   Lumen: [
-    { label: 'Full assessment', prompt: 'Run the full developmental assessment. Read the entire manuscript, apply all seven lenses, and produce the complete report with pacing map, scene necessity audit, and revision roadmap. Write it to source/dev-report.md.', fullPass: true },
+    { label: 'Full assessment', prompt: 'Run the full developmental assessment. Read the entire manuscript, apply all eight lenses, and produce the complete report with pacing map, scene necessity audit, and revision roadmap. Write it to source/dev-report.md.', fullPass: true },
     { label: 'Pacing & scenes', prompt: 'Focus on Lens 4 (Pacing & Momentum) and Lens 5 (Scene Necessity). Read the manuscript, produce the pacing map and scene audit table, and flag any sagging sections or underperforming scenes.' },
     { label: 'Character arcs', prompt: 'Focus on Lens 2 (Protagonist Arc) and Lens 3 (Supporting Cast). Map the protagonist\'s internal trajectory and assess every significant supporting character\'s function. Flag arc stalls, unearned transformations, and redundant characters.' },
     // ── Granular passes (manual fallback for multi-call orchestration) ──
@@ -642,8 +691,10 @@ export const AGENT_QUICK_ACTIONS: Record<CreativeAgentName, QuickAction[]> = {
     // Step 2: Analyze tracking notes through lenses (do NOT re-read chapters)
     { label: 'Lenses 1–3: Structure', prompt: 'Run Lenses 1–3 only. Do NOT read manuscript chapters — read ONLY the tracking note files in source/.scratch/ that start with lumen-read-. Analyze Premise & Promise, Protagonist Arc, and Supporting Cast from your structural notes. Write your analysis to source/.scratch/lumen-lenses-1-3.md. Do not produce the final dev report.' },
     { label: 'Lenses 4–5: Pacing', prompt: 'Run Lenses 4–5 only. Do NOT read manuscript chapters — read ONLY the tracking note files in source/.scratch/ that start with lumen-read-, plus source/.scratch/lumen-lenses-1-3.md for context. Produce the pacing map and scene necessity audit from your structural notes. Write to source/.scratch/lumen-lenses-4-5.md. Do not produce the final dev report.' },
-    { label: 'Lenses 6–7: Craft', prompt: 'Run Lenses 6–7 only. Do NOT read manuscript chapters — read ONLY the tracking note files in source/.scratch/ that start with lumen-read-, plus source/.scratch/lumen-lenses-1-3.md and source/.scratch/lumen-lenses-4-5.md for context. Analyze Prose & Craft and Thematic Integration from your structural notes. Write to source/.scratch/lumen-lenses-6-7.md. Do not produce the final dev report.' },
-    { label: 'Synthesize report', prompt: 'Synthesize the final Developmental Assessment. Read source/.scratch/lumen-lenses-1-3.md, source/.scratch/lumen-lenses-4-5.md, and source/.scratch/lumen-lenses-6-7.md. Do NOT read manuscript chapters. Produce the complete dev report with all 7 lenses, pacing map, scene audit table, and revision roadmap. Write to source/dev-report.md.' },
+    { label: 'Lens 6: Thematic Coherence', prompt: 'Run Lens 6 only. Do NOT read manuscript chapters — read ONLY the tracking note files in source/.scratch/ that start with lumen-read-. Analyze Thematic Coherence from your thematic markers. Write to source/.scratch/lumen-lens-6.md. Do not produce the final dev report.' },
+    { label: 'Lens 7: Opening & Closing', prompt: 'Run Lens 7 only. Read the first and last chapter drafts directly (chapters/<first>/draft.md and chapters/<last>/draft.md) and nothing else. Assess whether the opening hooks and the last line lands. Write to source/.scratch/lumen-lens-7.md. Do not produce the final dev report.' },
+    { label: 'Lens 8: Phrase audit', prompt: 'Run Lens 8 only. Do NOT read manuscript chapters — read ONLY the tracking note files in source/.scratch/ that start with lumen-read-. Tally repeated phrases and patterns across chapters, write the summary to source/.scratch/lumen-lens-8.md, and rebuild flaggedPhrases in source/motif-ledger.json as your system instructions describe. Do not produce the final dev report.' },
+    { label: 'Synthesize report', prompt: 'Synthesize the final Developmental Assessment. Read source/.scratch/lumen-lenses-1-3.md, source/.scratch/lumen-lenses-4-5.md, source/.scratch/lumen-lens-6.md, source/.scratch/lumen-lens-7.md, and source/.scratch/lumen-lens-8.md. Do NOT read manuscript chapters. Produce the complete dev report with all 8 lenses, pacing map, scene audit table, and revision roadmap. Write to source/dev-report.md.' },
   ],
   Sable: [
     { label: 'Copy edit', prompt: 'Copy edit the full manuscript. Read every chapter in order, audit for grammar, consistency, and mechanical issues, then produce the audit report and write it to source/audit-report.md. Build or update the style sheet at source/style-sheet.md.', fullPass: true },
@@ -1230,11 +1281,12 @@ Also update source/style-sheet.md if the analysis-1 pass built or modified it.`,
 ];
 
 /**
- * Lumen (Developmental Editor) — 7 steps: N read batches + 3 lens analyses + synthesis.
+ * Lumen (Developmental Editor) — N read batches + 5 lens-group steps + synthesis.
  *
  * Uses the same sip-and-track pattern as Ghostlight:
  *   1. Dynamic read batches (~25K words each) produce structural tracking notes
- *   2. Three lens-group steps analyze the tracking notes (never re-read chapters)
+ *   2. Lens-group steps analyze the tracking notes (never re-read chapters); Lens 7
+ *      is the exception and reads the first and last chapters directly
  *   3. Synthesis step combines all analyses into the final dev report
  *
  * The read batches have `dynamic: true` — the orchestrator expands them
@@ -1263,6 +1315,7 @@ For each chapter, track these structural elements in concise bullet form:
 - **Scene purpose**: What each scene accomplishes. Flag scenes doing < 2 jobs.
 - **Prose & craft notes**: Voice consistency, POV discipline, dialogue authenticity, standout passages.
 - **Thematic markers**: Motifs, symbols, thematic statements — organic or forced?
+- **Repeated phrases and patterns**: Exact phrases, sentence templates, narrator glosses, or paragraph shapes that recur or echo other chapters (quote them).
 - **Key quotes**: 1–2 pull quotes per chapter that exemplify strengths or weaknesses.
 
 **IMPORTANT: You MUST use the Write tool to create \`source/.scratch/lumen-read-1.md\` before finishing.** Do not end without writing the file.
@@ -1296,6 +1349,7 @@ For each chapter, track in concise bullet form:
 - **Scene purpose**: What each scene accomplishes. Flag scenes doing < 2 jobs.
 - **Prose & craft notes**: Voice consistency, POV discipline, dialogue authenticity, standout passages.
 - **Thematic markers**: Motifs, symbols, thematic statements — organic or forced?
+- **Repeated phrases and patterns**: Exact phrases, sentence templates, narrator glosses, or paragraph shapes that recur or echo other chapters (quote them).
 - **Key quotes**: 1–2 pull quotes per chapter that exemplify strengths or weaknesses.
 
 **IMPORTANT: You MUST use the Write tool to create \`source/.scratch/lumen-read-2.md\` before finishing.** Do not end without writing the file.
@@ -1350,7 +1404,7 @@ Focus on the **Pacing** and **Scene purpose** fields in each chapter's tracking 
 
 After reading all tracking files, analyze:
 - **Lens 4: Pacing & Momentum** — Using your tracked pacing data (tempo, tension levels, momentum), produce a **pacing map** (table: chapter | tempo | tension | momentum | notes). Flag sags, rushes, and structural dead zones.
-- **Lens 5: Scene Necessity** — Using your tracked scene purposes, produce a **scene audit table** (chapter | scene | jobs performed | verdict). Flag underperformers (scenes doing < 2 jobs) and dead weight.
+- **Lens 5: Scene Necessity Audit** — Using your tracked scene purposes, produce a **scene audit table** (chapter | scene | jobs performed | verdict). Flag underperformers (scenes doing < 2 jobs) and dead weight.
 
 Write your analysis (including the pacing map and scene audit table) to source/.scratch/lumen-lenses-4-5.md.
 
@@ -1360,26 +1414,67 @@ Do NOT produce the final dev report yet — this is lens group 2 of 3.`,
     isSynthesis: false,
   },
   {
-    id: 'lumen-lenses-6-7',
-    label: 'Lenses 6–7: Craft & Theme',
-    promptTemplate: `Run Lenses 6–7 of the developmental assessment.
+    id: 'lumen-lens-6',
+    label: 'Lens 6: Thematic Coherence',
+    promptTemplate: `Run Lens 6 of the developmental assessment.
 
 **IMPORTANT**: Do NOT read any manuscript chapters. Do NOT use the Read tool on any chapters/ files. Your structural tracking notes already contain everything you need.
 
 Read ONLY these tracking note files (use the Read tool on each one):
 {{READ_TRACKER_FILES}}
 
-Focus on the **Prose & craft notes** and **Thematic markers** fields in each chapter's tracking notes.
+Focus on the **Thematic markers** field in each chapter's tracking notes.
 
 After reading all tracking files, analyze:
-- **Lens 6: Prose & Craft** — Using your tracked prose/craft notes, assess voice consistency, POV discipline, dialogue authenticity, sensory detail quality. Quote specific examples from your tracking notes.
-- **Lens 7: Thematic Integration** — Using your tracked thematic markers, does the theme emerge organically? Over-signaled or under-developed? How do motifs and symbols evolve across the narrative?
+- **Lens 6: Thematic Coherence** — Does the manuscript know what it is about, and does every major element serve that understanding? Identify the theme(s) as embodied in the manuscript, not as stated in notes. Do the protagonist's arc, the central conflict, and the resolution point toward the same conclusion? Flag thematic dead ends, thematic contradictions, and over-the-nose moments.
 
-Write your analysis to source/.scratch/lumen-lenses-6-7.md.
+Write your analysis to source/.scratch/lumen-lens-6.md.
 
-Do NOT produce the final dev report yet — this is lens group 3 of 3.`,
-    scratchFile: 'source/.scratch/lumen-lenses-6-7.md',
+Do NOT produce the final dev report yet.`,
+    scratchFile: 'source/.scratch/lumen-lens-6.md',
     maxTurns: 10,
+    isSynthesis: false,
+  },
+  {
+    id: 'lumen-lens-7',
+    label: 'Lens 7: Opening & Closing',
+    promptTemplate: `Run Lens 7 of the developmental assessment.
+
+Tracking notes cannot tell you whether a last line lands, so read the first and last chapters directly. Use the **Read** tool on exactly these files, and no others:
+{{FIRST_LAST_CHAPTERS}}
+
+Analyze:
+- **Lens 7: Opening & Closing** — Does the opening hook and the ending resonate? First chapter: does it establish voice, create a question, introduce stakes, and make the reader want to continue? How soon is the central tension hinted at? Final chapter: does it deliver emotional payoff, resolve or intentionally leave open the dramatic question, and does the last line land? Flag slow openings that bury the hook, endings that over-explain or introduce new information, and epilogues that undercut the climax.
+
+Write your analysis to source/.scratch/lumen-lens-7.md.
+
+Do NOT produce the final dev report yet.`,
+    scratchFile: 'source/.scratch/lumen-lens-7.md',
+    maxTurns: 10,
+    isSynthesis: false,
+  },
+  {
+    id: 'lumen-lens-8',
+    label: 'Lens 8: Phrase & Pattern Audit',
+    promptTemplate: `Run Lens 8 of the developmental assessment.
+
+**IMPORTANT**: Do NOT read any manuscript chapters. Do NOT use the Read tool on any chapters/ files. Your structural tracking notes already contain everything you need.
+
+Read ONLY these tracking note files (use the Read tool on each one):
+{{READ_TRACKER_FILES}}
+
+Focus on the **Repeated phrases and patterns** field in each chapter's tracking notes.
+
+After reading all tracking files, analyze:
+- **Lens 8: Phrase & Pattern Audit** — Combine the per-chapter notes into one tally of every phrase, construction, or narrative move that recurs across chapters. Categorize each (thematic phrase, structural formulation, editorial intrusion, rhetorical move) and record the exact phrase, every chapter where it appears, and the total count. If source/reader-report.md exists, read it and cross-reference its "Repetition Fatigue" section.
+
+Write the prose summary of the significant patterns (what to keep at most twice, what to eliminate) to source/.scratch/lumen-lens-8.md.
+
+Then follow the Lens 8 process in your system instructions to rebuild \`flaggedPhrases\` in \`source/motif-ledger.json\`: read the existing ledger (or create it if missing), replace only the \`flaggedPhrases\` array, and leave every other section unchanged.
+
+Do NOT produce the final dev report yet.`,
+    scratchFile: 'source/.scratch/lumen-lens-8.md',
+    maxTurns: 12,
     isSynthesis: false,
   },
   // ── Synthesis (reads all lens analyses, writes final report) ──
@@ -1389,18 +1484,20 @@ Do NOT produce the final dev report yet — this is lens group 3 of 3.`,
     promptTemplate: `Synthesize the final Developmental Assessment Report.
 
 **CRITICAL RULES — read carefully before doing anything:**
-1. You have EXACTLY 3 files to read. Do NOT read anything else — no chapters, no batch trackers, no other files.
-2. After reading all 3 files, write the report IMMEDIATELY. Do not re-read files.
+1. You have EXACTLY 5 files to read. Do NOT read anything else — no chapters, no batch trackers, no other files.
+2. After reading all 5 files, write the report IMMEDIATELY. Do not re-read files.
 3. If you are tempted to read a file not listed below, STOP and write the report instead.
 
-Read these 3 files (use the Read tool on each):
-- source/.scratch/lumen-lenses-1-3.md (Premise, Protagonist Arc, Supporting Cast)
-- source/.scratch/lumen-lenses-4-5.md (Pacing & Scene Necessity — includes pacing map and scene audit table)
-- source/.scratch/lumen-lenses-6-7.md (Prose Craft & Thematic Integration)
+Read these 5 files (use the Read tool on each):
+- source/.scratch/lumen-lenses-1-3.md (Lens 1: Premise & Promise, Lens 2: Protagonist Arc, Lens 3: Supporting Cast)
+- source/.scratch/lumen-lenses-4-5.md (Lens 4: Pacing & Momentum, Lens 5: Scene Necessity Audit — includes pacing map and scene audit table)
+- source/.scratch/lumen-lens-6.md (Lens 6: Thematic Coherence)
+- source/.scratch/lumen-lens-7.md (Lens 7: Opening & Closing)
+- source/.scratch/lumen-lens-8.md (Lens 8: Phrase & Pattern Audit)
 
 Then IMMEDIATELY write the final report to source/dev-report.md with these sections:
 - Executive summary (what's working, what's not, why)
-- All 7 lens sections (consolidated from the three analyses)
+- All 8 lens sections (consolidated from the analyses), using the lens names above
 - Pacing map
 - Scene necessity audit table
 - Prioritized revision roadmap`,

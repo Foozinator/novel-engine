@@ -103,7 +103,7 @@ describe('ManuscriptView', () => {
     expect(await screen.findByText('No draft yet for Copyright.')).toBeInTheDocument();
   });
 
-  it('edits an untracked chapter in Editor mode and saves through the bridge', async () => {
+  it('edits chapter 01 in Editor mode with tracked-edit banner and saves through the bridge', async () => {
     const { bridge } = renderView();
     await screen.findByText('Opening prose.');
 
@@ -111,8 +111,9 @@ describe('ManuscriptView', () => {
 
     const textarea = await screen.findByPlaceholderText('Start writing...');
     expect(textarea).toHaveValue('Opening prose.');
-    // Chapter 01 is below the tracked threshold — no tracked-edit banner
-    expect(screen.queryByText(/editing Verity's draft/)).toBeNull();
+    // Chapter 01 is a body chapter, so it is a tracked Verity draft
+    expect(screen.getByText(/You're editing Verity's draft\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View my changes' })).toBeInTheDocument();
 
     fireEvent.change(textarea, { target: { value: 'Opening prose, revised.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -126,7 +127,7 @@ describe('ManuscriptView', () => {
     );
   });
 
-  it('shows the tracked-edit banner for Verity drafts (chapter 02+) and opens the edits modal', async () => {
+  it('shows the tracked-edit banner for Verity drafts (any body chapter) and opens the edits modal', async () => {
     renderView();
     await screen.findByText('Opening prose.');
 
@@ -158,6 +159,29 @@ describe('ManuscriptView', () => {
     });
 
     fireEvent.click(screen.getByText('The Burger'));
+    fireEvent.click(screen.getByRole('button', { name: 'Editor' }));
+
+    expect(
+      await screen.findByText(/Verity is working on this book — editing is paused\./),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Start writing...')).toHaveAttribute('readonly');
+  });
+
+  it('pauses chapter 01 editing while an agent call is active for this book', async () => {
+    renderView();
+    await screen.findByText('Opening prose.');
+
+    act(() => {
+      useCliActivityStore.getState().handleStreamEvent({
+        type: 'callStart',
+        agentName: 'Verity',
+        model: 'test-model',
+        bookSlug: 'book-a',
+        callId: 'call-2',
+        conversationId: 'conv-2',
+      });
+    });
+
     fireEvent.click(screen.getByRole('button', { name: 'Editor' }));
 
     expect(
