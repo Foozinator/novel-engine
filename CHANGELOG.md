@@ -621,7 +621,7 @@ Agent runs no longer depend on how Claude Code is set up on the machine, as the 
 Consistency work ahead of the headless build. Agents always run in the books folder with the same scopes for every file tool, series and cover paths are validated like book paths, and Pandoc runs sandboxed. Revision-queue sessions now run in their book's folder, so relative chapter paths resolve.
 
 ### Added
-- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment, EPUB identifier and export date.
+- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment and export date. The EPUB identifier is the book id from #125, not a new one.
 - `src/application/build/zipEntries.ts` — Edits one text entry in a DOCX or EPUB.
 - `src/application/build/zipEntries.test.ts` — Tests for both helpers.
 - `src/application/BuildService.pandoc.test.ts` — Export tests against the bundled Pandoc; skipped where it isn't downloaded.

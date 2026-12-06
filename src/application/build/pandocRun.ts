@@ -1,16 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { editZipTextEntry } from './zipEntries';
 
 /**
  * How Novel Engine runs Pandoc: `--sandbox` (it reads only the files named on
  * the command line) and a small environment.
  *
- * The sandbox also has no clock and no random source, so every export would be
- * dated 1970 and every EPUB would get the same identifier. `withEpubIdentity`
- * and `stampExportDate` put those back.
+ * The sandbox also has no clock, so every export would be dated 1970.
+ * `stampExportDate` puts the date back. The EPUB identifier is the book's own
+ * id (#125), passed by BuildService.
  */
 export const PANDOC_SANDBOX_FLAG = '--sandbox';
 
@@ -27,22 +24,6 @@ export function pandocEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Proce
     if (source[key] !== undefined) env[key] = source[key];
   }
   return env;
-}
-
-/**
- * Run `task` with Pandoc args that give the EPUB its own random identifier.
- * A metadata file, unlike `--metadata`, yields to an identifier (an ISBN, say)
- * set in the manuscript.
- */
-export async function withEpubIdentity<T>(task: (args: string[]) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'novel-engine-export-'));
-  try {
-    const file = path.join(dir, 'metadata.json');
-    await writeFile(file, JSON.stringify({ identifier: `urn:uuid:${randomUUID()}` }), 'utf-8');
-    return await task([`--metadata-file=${file}`]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 }
 
 const SANDBOX_DATE = '1970-01-01T00:00:00Z';

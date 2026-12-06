@@ -78,13 +78,9 @@ describe.skipIf(!existsSync(pandocPath))('BuildService with the bundled Pandoc',
     expect(String(first.docx.get('docProps/core.xml'))).not.toContain('>1970-');
     expect([...first.epub.keys()][0]).toBe('mimetype');
 
+    // Each book gets its own identifier (#125). The sandbox must not give every book the same one.
     const id = (book: typeof first) => /urn:uuid:[0-9a-f-]{36}/.exec(String(book.epub.get('EPUB/content.opf')))?.[0];
     expect(id(first)).toBeTruthy();
     expect(id(first)).not.toBe(id(second));
-  }, 30_000);
-
-  it('keeps an identifier set in the manuscript', async () => {
-    const { epub } = await buildBook(() => '# One\n\n---\nidentifier: "urn:isbn:9780000000002"\n---\n\nText.\n');
-    expect(String(epub.get('EPUB/content.opf'))).toContain('urn:isbn:9780000000002');
   }, 30_000);
 });

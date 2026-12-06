@@ -275,7 +275,7 @@ File: `src/application/syncBooks.ts`. `syncBooks(fs, db)` runs `fs.ensureBookIds
 **Pandoc runs** (`src/application/build/pandocRun.ts`):
 - `--sandbox` and a minimal environment (`pandocEnv()`). Local paths and URLs in the manuscript aren't fetched.
 - The EPUB cover is also passed as `--reference-doc`, which lets the sandbox read it; the EPUB writer ignores that option.
-- The sandbox has no clock or random source. `withEpubIdentity()` supplies a random identifier through a metadata file (one set in the manuscript wins), and `stampExportDate()` rewrites the 1970 timestamps through `editZipTextEntry()` (`build/zipEntries.ts`).
+- The sandbox has no clock, so `stampExportDate()` rewrites the 1970 timestamps through `editZipTextEntry()` (`build/zipEntries.ts`). The EPUB identifier is the book's own `urn:uuid:<about.json id>` (#125), passed by BuildService.
 - `--sandbox` needs a Pandoc with embedded data files, as the bundled builds are.
 
 ### ClaudeCliUpdateService

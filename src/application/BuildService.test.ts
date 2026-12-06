@@ -92,7 +92,6 @@ describe('build', () => {
     expect(docx.args).toContain('--to=docx');
     expect(docx.args).toContain('--sandbox');
     expect(epub.args).toContain('--sandbox');
-    expect(epub.args.some((a) => a.startsWith('--metadata-file='))).toBe(true);
     expect(docx.args).toContain('--metadata=title:My Novel');
     expect(docx.args).toContain('--metadata=identifier:urn:uuid:id-book');
     expect(epub.args).toContain('--metadata=identifier:urn:uuid:id-book');

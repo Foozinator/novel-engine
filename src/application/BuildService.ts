@@ -4,7 +4,7 @@ import type { BuildFormat, BuildResult } from '@domain/types';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
-import { PANDOC_SANDBOX_FLAG, pandocEnv, stampExportDate, withEpubIdentity } from './build/pandocRun';
+import { PANDOC_SANDBOX_FLAG, pandocEnv, stampExportDate } from './build/pandocRun';
 
 const execFileAsync = promisify(execFile);
 
@@ -210,10 +210,7 @@ export class BuildService implements IBuildService {
       }
 
       try {
-        const run = (extra: string[] = []) =>
-          execFileAsync(this.pandocPath, [...args, ...extra], { env: pandocEnv() });
-        if (format === 'epub') await withEpubIdentity(run);
-        else await run();
+        await execFileAsync(this.pandocPath, args, { env: pandocEnv() });
 
         try {
           await stampExportDate(outputPath, format === 'epub' ? 'epub' : 'docx');
