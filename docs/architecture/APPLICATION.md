@@ -313,6 +313,8 @@ Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService
 
 Every action first brings the log up to date, then appends its events plus a `legacy-synced` with the new state-file hash in one write. Reports (`PipelineLogReport`: migrated, remigrated, issues, error) repeat only when they change; a cleared error is reported again if it returns. The composition root writes them to the console and `{userData}/logs/run-log.jsonl`.
 
+**Skips survive a new migration.** A skip leaves no file, so the old rules would call the phase unfinished. When an older build changes pipeline-state.json, the new epoch is built with `detectPhases(bookSlug, skipped)` (the phases skipped in the current epoch count as having their files; the state file must still confirm them) and `migrate(…, skipped)` records them as `skipped` with their reason and no outputs.
+
 **Unreadable pipeline-state.json:** `PipelineService` no longer treats it as missing. It confirms nothing and leaves the file alone; the migration records `readable: false` and a notice. A confirm writes a fresh file.
 
 **Known differences from the old pipeline:**

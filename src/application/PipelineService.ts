@@ -103,10 +103,14 @@ export class PipelineService implements IPipelineService {
    * If no pipeline-state.json exists (first run / legacy book), all currently
    * file-complete phases are auto-confirmed and the state file is created.
    */
-  async detectPhases(bookSlug: string): Promise<PipelinePhase[]> {
+  async detectPhases(bookSlug: string, skipped: PipelinePhaseId[] = []): Promise<PipelinePhase[]> {
     // Run all completeness checks and load stored confirmations concurrently
     const [completionResults, storedState] = await Promise.all([
-      Promise.all(PIPELINE_PHASES.map((phase) => this.isPhaseComplete(bookSlug, phase.id))),
+      Promise.all(
+        PIPELINE_PHASES.map((phase) =>
+          skipped.includes(phase.id) ? true : this.isPhaseComplete(bookSlug, phase.id),
+        ),
+      ),
       this.loadPipelineState(bookSlug),
     ]);
 

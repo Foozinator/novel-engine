@@ -85,7 +85,11 @@ export class RunLogService implements IRunLogService {
     });
   }
 
-  async migrate(bookSlug: string, legacy: PipelinePhase[]): Promise<RunLogMigration> {
+  async migrate(
+    bookSlug: string,
+    legacy: PipelinePhase[],
+    skipped: Partial<Record<PipelinePhaseId, string>> = {},
+  ): Promise<RunLogMigration> {
     let outcome: RunLogMigration['outcome'] = 'up-to-date';
     let notice: string | null = null;
 
@@ -110,7 +114,7 @@ export class RunLogService implements IRunLogService {
 
       outcome = current.migrated ? 'remigrated' : 'migrated';
       const statuses: LegacyStatuses = Object.fromEntries(legacy.map((p) => [p.id, p.status]));
-      const bodies = await this.migrationEvents(bookSlug, current, statuses);
+      const bodies = await this.migrationEvents(bookSlug, current, statuses, skipped);
       return [
         {
           e: 'migrated',
@@ -214,6 +218,7 @@ export class RunLogService implements IRunLogService {
     bookSlug: string,
     current: RunLog,
     statuses: LegacyStatuses,
+    skipped: Partial<Record<PipelinePhaseId, string>>,
   ): Promise<RunEventBody[]> {
     const id = (i: number) => runId(current.maxRun + i + 1);
     const bodies: RunEventBody[] = LEGACY_PHASE_SLOTS.map((slot, i) => ({
@@ -227,10 +232,18 @@ export class RunLogService implements IRunLogService {
       legacyPhase: slot.legacyPhase,
     }));
 
-    const outputs = await this.attributeOutputs(bookSlug, statuses);
+    // A skipped run made no output: it takes none of the versions on disk.
+    const forOutputs: LegacyStatuses = { ...statuses };
+    for (const phase of Object.keys(skipped) as PipelinePhaseId[]) {
+      if (statuses[phase] === 'complete') forOutputs[phase] = 'locked';
+    }
+    const outputs = await this.attributeOutputs(bookSlug, forOutputs);
     for (const [i, slot] of LEGACY_PHASE_SLOTS.entries()) {
       const status = statuses[slot.legacyPhase] ?? 'locked';
-      if (status === 'complete') {
+      const skipReason = skipped[slot.legacyPhase];
+      if (status === 'complete' && skipReason !== undefined) {
+        bodies.push({ e: 'skipped', run: id(i), reason: skipReason });
+      } else if (status === 'complete') {
         bodies.push({ e: 'done', run: id(i), outputs: outputs.get(i) ?? [] });
       } else if (status === 'pending-completion') {
         bodies.push({ e: 'started', run: id(i), baseline: null });

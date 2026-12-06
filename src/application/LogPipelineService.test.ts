@@ -191,6 +191,26 @@ describe('LogPipelineService', () => {
     expect(log.runs[0].id).toBe('r16');
   });
 
+  it('a skip survives a new migration after an older build touched the state file', async () => {
+    const { b, pipeline, reports, events, statuses } = await setup(3, 'active'); // First Read, no report
+    pipeline.openBook(SLUG);
+    await pipeline.detectPhases(SLUG);
+    await pipeline.markPhaseComplete(SLUG, 'first-read');
+
+    // An older build confirms the next phase by hand
+    await b.legacy.confirmPhaseAdvancement(SLUG, 'first-assessment');
+
+    const now = await statuses();
+    const log = await events();
+    expect(reports.map((r) => r.kind)).toEqual(['migrated', 'remigrated']);
+    expect(now['first-read']).toBe('complete');
+    expect(log.runs.find((r) => r.legacyPhase === 'first-read')).toMatchObject({
+      state: 'skipped',
+      skipReason: expect.stringContaining('without new output'),
+    });
+    expect(log.runs.find((r) => r.legacyPhase === 'first-read')?.outputs).toEqual([]);
+  });
+
   it('an unreadable pipeline-state.json confirms nothing and is left alone', async () => {
     const { b, pipeline, reports, statuses } = await setup(4, 'pending');
     const file = path.join(b.dir, 'pipeline-state.json');

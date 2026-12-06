@@ -155,8 +155,15 @@ export class LogPipelineService implements IPipelineService {
 
     if (!log.migrated || log.legacySha !== (await this.runLog.legacyStateHash(bookSlug))) {
       // The wrapped service creates a missing state file and reads the rest.
-      const phases = await this.legacy.detectPhases(bookSlug);
-      const result = await this.runLog.migrate(bookSlug, phases);
+      // Skips leave no files, so the old rules would call them unfinished.
+      const skipped: Partial<Record<PipelinePhaseId, string>> = {};
+      for (const run of log.runs) {
+        if (run.state === 'skipped' && run.legacyPhase) {
+          skipped[run.legacyPhase] = run.skipReason ?? 'Skipped by the author.';
+        }
+      }
+      const phases = await this.legacy.detectPhases(bookSlug, Object.keys(skipped) as PipelinePhaseId[]);
+      const result = await this.runLog.migrate(bookSlug, phases, skipped);
       log = result.log;
       if (result.outcome !== 'up-to-date') {
         this.report({ kind: result.outcome, bookSlug, notice: result.notice });

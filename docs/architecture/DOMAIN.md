@@ -517,7 +517,7 @@ Implemented by: `PipelineService` (`src/application/`), wrapped by `LogPipelineS
 
 | Method | Signature | Returns |
 |--------|-----------|---------|
-| `detectPhases` | `(bookSlug) => Promise<PipelinePhase[]>` | All 15 phases with statuses |
+| `detectPhases` | `(bookSlug, skipped?: PipelinePhaseId[]) => Promise<PipelinePhase[]>` | All 15 phases with statuses; `skipped` phases count as having their files |
 | `getActivePhase` | `(bookSlug) => Promise<PipelinePhase \| null>` | First non-complete phase |
 | `getAgentForPhase` | `(phaseId) => AgentName \| null` | Agent assignment |
 | `markPhaseComplete` | `(bookSlug, phaseId) => Promise<void>` | Advances book status |
@@ -533,7 +533,7 @@ Implemented by: `RunLogService` (`src/application/`) (#87)
 |--------|-----------|---------|
 | `load` | `(bookSlug) => Promise<RunLog>` | The log folded into its current plan; a missing log is empty. Bad lines are dropped and listed in `issues` |
 | `update` | `(bookSlug, plan: (log) => Promise<RunEventBody[]>) => Promise<RunLog>` | Appends what `plan` returns, one book at a time. Throws, writing nothing, if a new event would be dropped on read |
-| `migrate` | `(bookSlug, legacy: PipelinePhase[]) => Promise<RunLogMigration>` | Builds an epoch from the legacy view when the log is missing or behind pipeline-state.json. Writes only the log |
+| `migrate` | `(bookSlug, legacy: PipelinePhase[], skipped?) => Promise<RunLogMigration>` | Builds an epoch from the legacy view when the log is missing or behind pipeline-state.json. Writes only the log |
 | `legacyStateHash` | `(bookSlug) => Promise<string \| null>` | sha256 of pipeline-state.json, or null |
 | `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = a migrated run that was already waiting, or (Draft, Mechanical Fixes) the book status has moved on |
 | `projectLegacy` | `(bookSlug, log) => Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>` | The legacy view recomputed from the log and the files |
