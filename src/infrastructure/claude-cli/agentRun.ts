@@ -49,6 +49,9 @@ export function buildAgentSettings(
     `Edit(${toClaudeCliRulePath(path.join(home, '.claude.json'))})`,
     // A HEAD file is what lets git treat an ordinary folder as a repository.
     `Edit(${toClaudeCliRulePath(booksDir)}/**/[Hh][Ee][Aa][Dd])`,
+    // The app writes the run log and the draft snapshots. Agents never need to.
+    `Edit(${toClaudeCliRulePath(booksDir)}/*/[Pp][Ii][Pp][Ee][Ll][Ii][Nn][Ee]-[Ll][Oo][Gg].jsonl)`,
+    `Edit(${toClaudeCliRulePath(booksDir)}/*/[Dd][Rr][Aa][Ff][Tt][Ss]/**)`,
   ];
 
   return {

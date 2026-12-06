@@ -57,6 +57,13 @@ describe('buildAgentSettings', () => {
       .toContain(`Edit(${toClaudeCliRulePath(config)}/**)`);
   });
 
+  it('denies edits to the run log and the draft snapshots in every book', () => {
+    const rules = deny(buildAgentSettings(path.join(dir, 'books'), {}, dir));
+    const books = toClaudeCliRulePath(path.join(dir, 'books'));
+    expect(rules).toContain(`Edit(${books}/*/[Pp][Ii][Pp][Ee][Ll][Ii][Nn][Ee]-[Ll][Oo][Gg].jsonl)`);
+    expect(rules).toContain(`Edit(${books}/*/[Dd][Rr][Aa][Ff][Tt][Ss]/**)`);
+  });
+
   it.skipIf(process.platform === 'win32')('covers a linked config folder at both paths', () => {
     const real = path.join(dir, 'real');
     mkdirSync(real);

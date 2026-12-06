@@ -67,6 +67,17 @@ describe('move', () => {
     await expect(tools.move(name, `moved${path.extname(name)}`)).rejects.toThrow('protected');
   });
 
+  it('keeps the run log and the draft snapshots where they are', async () => {
+    put('books/b/pipeline-log.jsonl', '{}\n');
+    put('books/b/drafts/Draft-1/chapters/01.md', 'ONE');
+    await expect(tools.move('pipeline-log.jsonl', 'old.jsonl')).rejects.toThrow('protected');
+    await expect(tools.trash('pipeline-log.jsonl')).rejects.toThrow('protected');
+    await expect(tools.move('drafts/Draft-1', 'source/Draft-1')).rejects.toThrow('protected');
+    await expect(tools.trash('drafts/Draft-1/chapters/01.md')).rejects.toThrow('protected');
+    await expect(tools.move('source/project-tasks.md', 'drafts/x.md')).rejects.toThrow('protected');
+    expect(read('books/b/drafts/Draft-1/chapters/01.md')).toBe('ONE');
+  });
+
   it('never overwrites', async () => {
     put('books/b/source/taken.md', 'TAKEN');
     await expect(tools.move('source/project-tasks.md', 'source/taken.md')).rejects.toThrow('already exists');
