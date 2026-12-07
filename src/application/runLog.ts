@@ -60,6 +60,21 @@ export function stampEvents(bodies: RunEventBody[], lastSeq: number, at: string)
   return bodies.map((body, i) => ({ ...body, v: 1, seq: lastSeq + i + 1, at }) as RunEvent);
 }
 
+/** The plan types the revision queue runs. */
+export const PLAN_RUN_TYPES: ReadonlySet<PhaseType> = new Set<PhaseType>(['revision-plan', 'fix-plan']);
+
+/**
+ * The plan run the revision queue works from: the latest plan run that has
+ * started (planned runs have not). Null when the log has none.
+ */
+export function queuePlanRun(log: RunLog): Run | null {
+  for (let i = log.runs.length - 1; i >= 0; i--) {
+    const run = log.runs[i];
+    if (PLAN_RUN_TYPES.has(run.type) && run.state !== 'planned' && run.state !== 'proposed' && run.state !== 'declined') return run;
+  }
+  return null;
+}
+
 /** Reopen each listed run that is done or skipped. */
 export function reopenEvents(log: RunLog, runIds: string[]): RunEventBody[] {
   return runIds

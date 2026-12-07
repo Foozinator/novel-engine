@@ -291,7 +291,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     return log.runs.find((r) => r.legacyPhase === phase)?.id ?? null;
   });
   const build = new BuildService(fs, pandocPath, booksDir);
-  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version);
+  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version, runLog);
   const motifLedger = new MotifLedgerService(fs, providers, settings);
   motifLedger.setNormalizationCallback((status, error) => {
     events.broadcast('motifLedger:normalizing', status, error);

@@ -13,6 +13,8 @@ import type {
   StreamEvent,
   Agent,
   AppSettings,
+  Run,
+  RunLog,
 } from '@domain/types';
 import type {
   IRevisionQueueService,
@@ -22,6 +24,7 @@ import type {
   IDatabaseService,
   ISettingsService,
   IVersionService,
+  IRunLogService,
 } from '@domain/interfaces';
 import {
   AGENT_REGISTRY,
@@ -30,10 +33,12 @@ import {
   MULTI_CALL_RETRY_EXTRA_TURNS,
   REVISION_QUEUE_PROTOCOL,
   MAX_AUTO_GATE_REPLIES,
+  phaseTypeOutputs,
 } from '@domain/constants';
 import { latestPlanArchive, type PlanArchive } from './archives';
 import { ContextBuilder } from './ContextBuilder';
 import { classifyGate, isSessionComplete } from './revisionGate';
+import { queuePlanRun, sha256Text } from './runLog';
 
 /** Fixed follow-up for an approved yes/no gate. */
 const APPROVE_REPLY = 'Approved. Continue with the next task.';
@@ -72,6 +77,9 @@ type SessionStateFile = {
    *  auto-clear stale state from the previous cycle. Files created before this
    *  field was added default to `1` on read. */
   revisionCycle: 1 | 2;
+  /** The run log's plan run this state belongs to (#87). Absent in older files
+   *  and for books without a run log; then `revisionCycle` decides. */
+  planRunId?: string;
   sessions: Record<number, {
     status: RevisionSessionStatus;
     conversationId: string | null;
@@ -101,6 +109,8 @@ export class RevisionQueueService implements IRevisionQueueService {
   /** Tracks the current revision cycle per book — `1` for first revision,
    *  `2` for mechanical fixes. Set in `loadPlan()`, used by `writeState()`. */
   private cycleByBook: Map<string, 1 | 2> = new Map();
+  /** The plan run each book's queue was loaded for (null: no run log). */
+  private planRunByBook: Map<string, string | null> = new Map();
   private listeners: Set<(event: RevisionQueueEvent) => void> = new Set();
   /** Per-plan paused flags — keyed by planId. */
   private pausedPlans: Set<string> = new Set();
@@ -120,6 +130,7 @@ export class RevisionQueueService implements IRevisionQueueService {
     private db: IDatabaseService,
     private settings: ISettingsService,
     private version: IVersionService,
+    private runLog?: IRunLogService,
   ) {}
 
   onEvent(callback: (event: RevisionQueueEvent) => void): () => void {
@@ -245,6 +256,7 @@ export class RevisionQueueService implements IRevisionQueueService {
       planHash: contentHash,
       mode: plan.mode,
       revisionCycle,
+      ...(this.planRunByBook.get(bookSlug) ? { planRunId: this.planRunByBook.get(bookSlug) as string } : {}),
       sessions: {},
       parsed,
     };
@@ -259,6 +271,60 @@ export class RevisionQueueService implements IRevisionQueueService {
     } catch {
       // Best-effort
     }
+  }
+
+  /**
+   * The plan run the queue should load, from the run log; null when the book
+   * has no log or no plan run has started (the cycle is then guessed from
+   * files). Throws when the run has no plan for the queue yet:
+   * - the run is active and the live plan still has the hashes recorded when it started;
+   * - the run was skipped;
+   * - a copy edit after it is finished or ready, so Forge has to write the next plan.
+   */
+  private async planRunFor(
+    bookSlug: string,
+    hasPlanFiles: boolean,
+  ): Promise<{ run: Run; cycle: 1 | 2 } | null> {
+    if (!this.runLog) return null;
+    let log: RunLog;
+    try {
+      log = await this.runLog.load(bookSlug);
+    } catch {
+      return null;
+    }
+    if (!log.migrated) return null;
+    const run = queuePlanRun(log);
+    if (!run) return null;
+
+    const fixes = run.type === 'fix-plan';
+    const noPlan = (why: string, nextIsFixes = fixes): Error =>
+      new Error(`No ${nextIsFixes ? 'mechanical fixes' : 'revision'} plan yet: ${why} Run Forge to write it.`);
+
+    if (hasPlanFiles) {
+      if (run.state === 'skipped') throw noPlan('that step was skipped.');
+      if (run.state === 'active' && run.baseline) {
+        let unchanged = true;
+        for (const path of phaseTypeOutputs(run.type, bookSlug)) {
+          let content: string | null = null;
+          try {
+            content = await this.fs.readFile(bookSlug, path);
+          } catch {
+            // Missing counts as unchanged only if it was missing at the start
+          }
+          if ((content === null ? null : sha256Text(content)) !== (run.baseline[path] ?? null)) unchanged = false;
+        }
+        if (unchanged) throw noPlan('the plan on disk is still the earlier one.');
+      }
+      const index = log.runs.indexOf(run);
+      for (const later of log.runs.slice(index + 1)) {
+        if (later.type !== 'copy-edit') continue;
+        const finished = later.state === 'done' || later.state === 'skipped';
+        if (finished || (later.state === 'active' && (await this.runLog.isReady(bookSlug, later)))) {
+          throw noPlan('the plan on disk is the one the earlier revision ran from.', true);
+        }
+      }
+    }
+    return { run, cycle: fixes ? 2 : 1 };
   }
 
   /**
@@ -308,51 +374,70 @@ export class RevisionQueueService implements IRevisionQueueService {
       // File may not exist
     }
 
-    // 1a. Determine which revision cycle we're in.
-    //
-    // Sable's output (audit-report.md) signals the copy-edit phase is complete,
-    // meaning we are now in the SECOND revision cycle (mechanical fixes).
-    // The first-cycle plan must have been archived (Complete Revision copies
-    // it; a Forge run moves it) before the second queue can load. If it wasn't,
-    // or the live plan is still that archived plan, the live files belong to
-    // the first cycle and must not be run as the second cycle's plan.
+    // 1a. Which plan is this? With a run log, the queue belongs to the plan
+    // run (Forge's revision plan or fix plan) it was written by. Without one,
+    // the cycle is guessed from the audit report and the plan archives.
     const [auditExists, planArchive] = await Promise.all([
       this.fs.fileExists(bookSlug, 'source/audit-report.md'),
       latestPlanArchive(this.fs, bookSlug),
     ]);
-    const archivedTasksExist = planArchive !== null;
+    const hasPlanFiles = Boolean(revisionPromptsContent || projectTasksContent);
 
-    if (auditExists && (revisionPromptsContent || projectTasksContent)) {
-      if (!planArchive) {
-        throw new Error(
-          'Sable has completed copy editing, but the first revision plan has not been archived yet. ' +
-          'Complete the revision, then run Forge to write the mechanical fixes plan.',
-        );
+    const logPlan = await this.planRunFor(bookSlug, hasPlanFiles);
+    let currentCycle: 1 | 2;
+    if (logPlan) {
+      currentCycle = logPlan.run.type === 'fix-plan' ? 2 : 1;
+    } else {
+      // Sable's output (audit-report.md) signals the copy-edit phase is complete,
+      // meaning we are now in the SECOND revision cycle (mechanical fixes).
+      // The first-cycle plan must have been archived (Complete Revision copies
+      // it; a Forge run moves it) before the second queue can load. If it wasn't,
+      // or the live plan is still that archived plan, the live files belong to
+      // the first cycle and must not be run as the second cycle's plan.
+      if (auditExists && hasPlanFiles) {
+        if (!planArchive) {
+          throw new Error(
+            'Sable has completed copy editing, but the first revision plan has not been archived yet. ' +
+            'Complete the revision, then run Forge to write the mechanical fixes plan.',
+          );
+        }
+        if (await this.isArchivedPlan(bookSlug, planArchive, projectTasksContent, revisionPromptsContent)) {
+          throw new Error(
+            `No mechanical fixes plan yet: the plan on disk is the one already archived as version ${planArchive.version}. ` +
+            'Run Forge to write the mechanical fixes plan.',
+          );
+        }
       }
-      if (await this.isArchivedPlan(bookSlug, planArchive, projectTasksContent, revisionPromptsContent)) {
-        throw new Error(
-          `No mechanical fixes plan yet: the plan on disk is the one already archived as version ${planArchive.version}. ` +
-          'Run Forge to write the mechanical fixes plan.',
-        );
-      }
+      currentCycle = auditExists && planArchive !== null ? 2 : 1;
     }
-
-    // Determine which revision cycle we're loading and auto-clear stale state
-    // from a previous cycle. A cycle transition is detected when the on-disk
-    // state file records a different cycle than the one we're about to load.
-    const isSecondCycle = auditExists && archivedTasksExist;
-    const currentCycle: 1 | 2 = isSecondCycle ? 2 : 1;
+    const planRunId = logPlan?.run.id ?? null;
     this.cycleByBook.set(bookSlug, currentCycle);
+    this.planRunByBook.set(bookSlug, planRunId);
 
+    // Auto-clear state left by another plan. With run ids the state's plan run
+    // is compared with this one, and a different id clears only when the plan
+    // content differs too: a book migrated again gets new run ids, and the
+    // author's progress on the same plan stays. Otherwise the saved cycle decides.
     const savedStateForCycleCheck = await this.readState(bookSlug);
-    if (savedStateForCycleCheck && (savedStateForCycleCheck.revisionCycle ?? 1) !== currentCycle) {
-      console.log(
-        `[RevisionQueue] Cycle transition detected: state is cycle ${savedStateForCycleCheck.revisionCycle ?? 1}, ` +
-        `now loading cycle ${currentCycle}. Clearing stale cache and state.`,
-      );
-      await this.clearCache(bookSlug);
-      // Re-set the cycle since clearCache deletes it
-      this.cycleByBook.set(bookSlug, currentCycle);
+    if (savedStateForCycleCheck) {
+      const savedRun = savedStateForCycleCheck.planRunId;
+      let stale: boolean;
+      if (planRunId && savedRun) {
+        const hash = this.computeHash((revisionPromptsContent ?? '') + '\0' + (projectTasksContent ?? ''));
+        stale = savedRun !== planRunId && savedStateForCycleCheck.planHash !== hash;
+      } else {
+        stale = (savedStateForCycleCheck.revisionCycle ?? 1) !== currentCycle;
+      }
+      if (stale) {
+        console.log(
+          `[RevisionQueue] Plan changed (state: ${savedRun ?? `cycle ${savedStateForCycleCheck.revisionCycle ?? 1}`}, ` +
+          `now: ${planRunId ?? `cycle ${currentCycle}`}). Clearing stale cache and state.`,
+        );
+        await this.clearCache(bookSlug);
+        // clearCache forgets these
+        this.cycleByBook.set(bookSlug, currentCycle);
+        this.planRunByBook.set(bookSlug, planRunId);
+      }
     }
 
     if (!revisionPromptsContent && !projectTasksContent) {
@@ -669,6 +754,7 @@ export class RevisionQueueService implements IRevisionQueueService {
     this.hashByBook.delete(bookSlug);
     this.parsedByBook.delete(bookSlug);
     this.cycleByBook.delete(bookSlug);
+    this.planRunByBook.delete(bookSlug);
   }
 
   // ── Session execution ────────────────────────────────────────────
