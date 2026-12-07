@@ -4,6 +4,43 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-06] — Queue, archives and reports by run (#87, PR 3)
+
+### Summary
+
+Runs now carry through the rest of the app. A pipeline conversation records the run it belongs to (`conversations.run_id`), and so does a multi-call run record. The revision queue belongs to a plan run instead of "cycle 1 or 2", and checks for a stale plan against the run log. Every run type, not just the multi-call agents, keeps its earlier output as a `-vN` file before an agent can overwrite it, and the log notes each archive. The Reports tab lists each agent's runs by label ("Read 2") with where each output lives now. Books with no run log behave as before.
+
+### Added
+- `src/application/runArchive.ts` — `archiveBeforeRun` (copy an earlier run's output, only when a run recorded it) and `recordArchives` (`archived` events for the newest archive of each path).
+- `src/application/runArchive.test.ts`, `src/application/RevisionQueueService.runLog.test.ts`, `src/application/RunLogService.listRuns.test.ts` — Tests.
+- `src/infrastructure/database/migrations.ts` — v7: `ALTER TABLE conversations ADD COLUMN run_id TEXT`.
+- `src/domain/types.ts` — `Conversation.runId`, `RunReport`, `RunSummary`.
+- `src/domain/interfaces.ts` — `IRunLogService.listRuns`.
+- `src/main/ipc/handlers.ts`, `src/preload/index.ts` — `pipeline:runs` / `pipeline.runs(bookSlug)`; `IpcServices.runLog`.
+
+### Changed
+- `src/infrastructure/database/DatabaseService.ts` — reads and writes `run_id`; `runId` appears on a conversation only when set.
+- `src/application/ChatService.ts` — `setRunLog`; new pipeline conversations get the run for their phase; a pipeline send runs `archiveBeforeRun` before the agent works and shows a status line.
+- `src/application/MultiCallOrchestrator.ts` — `runId` on the run record (a record of another run is not resumed); `setArchiveRecorder`; archives made at the start of a run are noted in the log.
+- `src/application/RevisionQueueService.ts` — optional `IRunLogService`. With a log, the queue belongs to the latest started plan run (`planRunId` in `source/revision-queue-state.json`); a stale or missing plan is judged from the run's recorded hashes and later copy edits. A different run id clears the state only when the plan content differs, so a new migration keeps progress. Without a log the old file-based cycle check runs.
+- `src/application/runLog.ts` — `queuePlanRun`, `PLAN_RUN_TYPES`.
+- `src/application/RunLogService.ts` — `listRuns`.
+- `src/main/composition.ts` — `chat.setRunLog(runLog)`; the revision queue gets `runLog`; `runLog` in the IPC services.
+- `src/renderer/components/Workbench/companion/ReportsTab.tsx` — lists runs by label, newest first, with Current / Earlier version / In progress / Skipped; files no run lists still show.
+- `src/test/novelEngineMock.ts`, `src/application/ChatService.test.ts`, `src/application/MultiCallOrchestrator.test.ts`, `src/infrastructure/database/DatabaseService.conversations.test.ts`, `src/renderer/components/Workbench/companion/ReportsTab.test.tsx` — Cover the above.
+- `docs/USER_GUIDE.md`, `docs/architecture/*.md` — Match.
+
+### Architecture Impact
+- New dependency: `RevisionQueueService` → `IRunLogService`; `ChatService` → `IRunLogService` (setter).
+- New IPC channel: `pipeline:runs`.
+- Schema change: added column `run_id` to `conversations` (migration v7).
+
+### Migration Notes
+- Schema v7 is additive. A build older than this one may refuse a database at v7; open books with this build or later once you have.
+- `source/revision-queue-state.json` gains `planRunId`. Older builds ignore it and still read `revisionCycle`.
+
+---
+
 ## [2026-12-06] — Pipeline on the run log (#87, PR 2)
 
 ### Summary

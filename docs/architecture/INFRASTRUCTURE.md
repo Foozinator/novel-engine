@@ -43,7 +43,7 @@ Key behavior:
 | File | Purpose |
 |------|---------|
 | `schema.ts` | CREATE TABLE statements, WAL mode, foreign keys, migration guards |
-| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v6) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
+| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v7) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
 | `backup.ts` | Pre-migration snapshot (#58): `backupBeforeMigrations`, `pruneMigrationBackups`, `MigrationBackupError` |
 | `DatabaseService.ts` | Implements `IDatabaseService`. Prepared statements for all queries. |
 | `bookHistory.ts` | Per-book history snapshots: export, merge, revert, stats (#37; the seam for #36 archives) |
@@ -294,12 +294,15 @@ Key behavior:
 | `pipeline_phase` | TEXT | | Nullable for ad-hoc |
 | `purpose` | TEXT | NOT NULL DEFAULT 'pipeline' | ConversationPurpose |
 | `title` | TEXT | NOT NULL DEFAULT '' | From first user message |
+| `run_id` | TEXT | | The run log's run (#87); NULL for ad-hoc and older conversations |
 | `created_at` | TEXT | NOT NULL | ISO 8601, defaults to datetime('now') |
 | `updated_at` | TEXT | NOT NULL | ISO 8601, defaults to datetime('now') |
 
 Index: `idx_conversations_book_slug` on `book_slug`
 
 Migration v6 (#148) adds `book_id TEXT` (indexed) to `conversations`, `file_versions`, `word_count_snapshots` and `stream_sessions`, plus an AFTER INSERT trigger on each that fills it from `books.folder = book_slug`.
+
+Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `ADD COLUMN`).
 
 ### `books`
 

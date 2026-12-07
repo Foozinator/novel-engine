@@ -294,6 +294,13 @@ Dependencies: `IFileSystemService`. Implements `IRunLogService`.
 
 **Migration writes only the log.** pipeline-state.json, about.json, reports and archives stay byte for byte, so an older build opens the book where it was. Deleting the log undoes the migration.
 
+### Run ids and archives (#87, PR 3)
+
+- `ChatService.setRunLog(runLog)` (composition root) gives a new pipeline conversation the `runId` of the run for its phase (a failed lookup is logged and ignored), and the orchestrator a recorder for its archives.
+- A pipeline send with a `runId` runs `archiveBeforeRun` (`src/application/runArchive.ts`) before the agent works: if a live output of the run's type matches an output some run recorded, `archiveGroup(…, 'copy')` keeps it as the next `-vN` and `recordArchives` appends an `archived` event (path, `to`, sha256). Copies only, so a question to Forge never removes the live plan. Files no run recorded (the author's, or the agent's own writing) are left alone. Build and agentless runs are skipped. The multi-call branch archives as before (Forge's plan moves) and records the same events.
+- `MultiCallRunRecord.runId`: a record of another run is not resumed.
+- `RunLogService.listRuns` feeds the Reports tab through `pipeline:runs`.
+
 ### LogPipelineService (#87, PR 2: the pipeline on the log)
 
 File: `src/application/LogPipelineService.ts`
@@ -426,7 +433,7 @@ File: `src/application/streamUsage.ts`
 
 File: `src/application/RevisionQueueService.ts`
 
-Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IDatabaseService`, `ISettingsService`
+Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IDatabaseService`, `ISettingsService`, `IVersionService`, optional `IRunLogService`
 
 | Method | What It Does |
 |--------|-------------|
@@ -449,6 +456,8 @@ Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IData
 Uses Wrangler model (Sonnet) with `WRANGLER-PARSE.md` (loaded via `AgentService.loadRaw()`) to parse Forge's markdown output into structured JSON. Caches the parsed result on disk.
 
 **Cycle detection:** `audit-report.md` plus any plan archive (`latestPlanArchive`) means cycle 2 (mechanical fixes). With an audit report and a live plan, `loadPlan` refuses when there is no plan archive, or when the live plan matches the newest archived plan (`isArchivedPlan`, checkbox ticks ignored). Either way, the live plan is still the one the first revision ran.
+
+**Plan runs (#87):** For a book with a run log, the queue belongs to a plan run: the latest `revision-plan` or `fix-plan` run that has started (`queuePlanRun`). `loadPlan` refuses, with "No revision/mechanical fixes plan yet … Run Forge", when that run was skipped, when it is active and the live plan still has the hashes recorded at its start, or when a copy edit after it is done or ready. The state file records `planRunId` (and `revisionCycle` for older builds). A different run id clears the cache and state only when the plan content also differs, so a book migrated again keeps its progress. A book with no log is judged from its files as above.
 
 **Gates** (`src/application/revisionGate.ts`, #17):
 - After each Verity reply, `isSessionComplete()` checks for `REVISION_SESSION_COMPLETE_MARKER` on the last non-empty line with no `?` in the paragraph before it. Only then is the session approved. Any other ending (including a turn-limit cutoff) is a gate.

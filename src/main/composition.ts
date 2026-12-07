@@ -391,7 +391,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   let disposed = false;
   return {
     services: {
-      settings, agents, db, fs, chat, audit, pipeline, build, usage, revisionQueue, motifLedger,
+      settings, agents, db, fs, chat, audit, pipeline, runLog, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
       query: queryService, claudeCliUpdate, fableAccess, quota,

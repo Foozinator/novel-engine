@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
+import type { RunSummary } from '@domain/types';
 import { ReportsTab } from './ReportsTab';
 import { useBookStore } from '../../../stores/bookStore';
 import { useFileChangeStore } from '../../../stores/fileChangeStore';
@@ -14,9 +15,11 @@ function renderReports(
   {
     request = null,
     selectedPhaseId = null,
+    runs = [],
   }: {
     request?: Parameters<typeof ReportsTab>[0]['request'];
     selectedPhaseId?: string | null;
+    runs?: RunSummary[];
   } = {},
 ) {
   return renderApp(<ReportsTab request={request} />, {
@@ -25,6 +28,7 @@ function renderReports(
       [useWorkspaceStore, { selectedPhaseId }],
     ],
     bridge: {
+      pipeline: { runs: vi.fn(async () => runs) },
       files: {
         exists: vi.fn(async (_slug: string, path: string) => path in existing),
         read: vi.fn(async (_slug: string, path: string) => {
@@ -91,5 +95,32 @@ describe('ReportsTab', () => {
 
     expect(await screen.findByText('Names and hyphens.')).toBeInTheDocument();
     expect(screen.getByText('Style Sheet')).toBeInTheDocument();
+  });
+
+  it('lists every run of a tracked book by its label, newest first, and opens an earlier version', async () => {
+    const runs: RunSummary[] = [
+      { id: 'r4', type: 'read', label: 'Read 1', agent: 'Ghostlight', state: 'done', outputs: [{ path: 'source/reader-report.md', words: 3, where: 'source/reader-report-v1.md' }] },
+      { id: 'r8', type: 'read', label: 'Read 2', agent: 'Ghostlight', state: 'done', outputs: [{ path: 'source/reader-report.md', words: 4, where: 'source/reader-report.md' }] },
+    ];
+    renderReports(
+      { 'source/reader-report.md': 'Newer report text.', 'source/reader-report-v1.md': 'Old one.' },
+      { runs },
+    );
+
+    const read2 = await screen.findByRole('button', { name: /Read 2/ });
+    const read1 = screen.getByRole('button', { name: /Read 1/ });
+    expect(read2).toHaveTextContent('Current');
+    expect(read1).toHaveTextContent('Earlier version');
+    // Newest first, and the files the runs list are not listed a second time
+    expect(read2.compareDocumentPosition(read1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Reader Report/ })).toBeNull();
+
+    fireEvent.click(read1);
+    expect(await screen.findByText('Old one.')).toBeInTheDocument();
+  });
+
+  it('shows a skipped run without a report', async () => {
+    renderReports({}, { runs: [{ id: 'r4', type: 'read', label: 'Read', agent: 'Ghostlight', state: 'skipped', outputs: [] }] });
+    expect(await screen.findByText('Skipped')).toBeInTheDocument();
   });
 });

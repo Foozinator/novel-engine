@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-06
 
 Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between application services and the renderer.
 
@@ -142,6 +142,7 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | Channel | Direction | Handler | Returns |
 |---------|-----------|---------|---------|
 | `pipeline:detect` | invoke | `pipeline.detectPhases(bookSlug)` | `PipelinePhase[]` |
+| `pipeline:runs` | invoke | `runLog.listRuns(bookSlug)` | `RunSummary[]` |
 | `pipeline:getActive` | invoke | `pipeline.getActivePhase(bookSlug)` | `PipelinePhase \| null` |
 | `pipeline:markPhaseComplete` | invoke | `pipeline.markPhaseComplete(bookSlug, phaseId)` | `void` |
 | `pipeline:completeRevision` | invoke | `pipeline.completeRevision(bookSlug)` | `void` |
@@ -444,6 +445,7 @@ window.novelEngine: {
   pipeline: {
     detect(bookSlug: string): Promise<PipelinePhase[]>
     getActive(bookSlug: string): Promise<PipelinePhase | null>
+    runs(bookSlug: string): Promise<RunSummary[]>
     markPhaseComplete(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>
     completeRevision(bookSlug: string): Promise<void>
     confirmAdvancement(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>

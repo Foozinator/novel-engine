@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AGENT_REGISTRY, PHASE_OUTPUT_FILES } from '@domain/constants';
-import type { AgentName, PipelinePhaseId } from '@domain/types';
+import type { AgentName, PipelinePhaseId, RunSummary } from '@domain/types';
 import { useBookStore } from '../../../stores/bookStore';
 import { useFileChangeStore } from '../../../stores/fileChangeStore';
 import { useWorkspaceStore } from '../../../stores/workspaceStore';
@@ -70,6 +70,25 @@ function reportForPhase(phaseId: string): string | null {
 
 type DocStatus = { exists: boolean; wordCount: number };
 
+/** What a run's output is called in the list: the run's label, plus the file when the run wrote several. */
+function runEntries(runs: RunSummary[], agent: AgentName) {
+  return runs
+    .filter((run) => run.agent === agent)
+    .reverse() // newest first
+    .flatMap((run) => {
+      if (run.outputs.length === 0) {
+        return [{ key: `${run.id}:none`, label: run.label, note: run.state === 'skipped' ? 'Skipped' : 'No report', path: null as string | null, words: 0 }];
+      }
+      return run.outputs.map((out) => ({
+        key: `${run.id}:${out.path}`,
+        label: run.outputs.length > 1 ? `${run.label} · ${out.path.split('/').pop()}` : run.label,
+        note: run.state === 'active' ? 'In progress' : out.where === null ? 'No longer on disk' : out.where === out.path ? 'Current' : 'Earlier version',
+        path: out.where,
+        words: out.words,
+      }));
+    });
+}
+
 /**
  * Agent reports, phase-aware: selecting an Assess/Revise phase preselects that
  * agent's report. Grouped list → typeset viewer with back navigation.
@@ -82,6 +101,24 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
   const [selected, setSelected] = useState<string | null>(null);
   const [focusLine, setFocusLine] = useState<{ line: number; nonce: number } | null>(null);
   const [historyPath, setHistoryPath] = useState<string | null>(null);
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+
+  // The run log's runs and their outputs; empty for a book that isn't tracked yet.
+  useEffect(() => {
+    if (!activeSlug) return;
+    let cancelled = false;
+    window.novelEngine.pipeline
+      .runs(activeSlug)
+      .then((list) => {
+        if (!cancelled) setRuns(list);
+      })
+      .catch(() => {
+        if (!cancelled) setRuns([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSlug, revision]);
 
   useEffect(() => {
     if (!activeSlug) return;
@@ -133,7 +170,15 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
   }, [request]);
 
   const selectedReport = ALL_REPORTS.find((report) => report.path === selected) ?? null;
-  const selectedStatus = selected ? statuses[selected] : undefined;
+  const runStatuses: Record<string, DocStatus> = {};
+  for (const run of runs) {
+    for (const out of run.outputs) {
+      if (out.where) runStatuses[out.where] = { exists: true, wordCount: out.words };
+    }
+  }
+  // Files a run already lists are not listed twice.
+  const coveredByRuns = new Set(runs.flatMap((run) => run.outputs.flatMap((o) => (o.where ? [o.where] : []))));
+  const selectedStatus = selected ? (statuses[selected]?.exists ? statuses[selected] : runStatuses[selected] ?? statuses[selected]) : undefined;
   const { content, loading, error } = useBookFile(
     activeSlug,
     selectedStatus?.exists ? selected : null,
@@ -141,7 +186,12 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
 
   // ── Viewer ────────────────────────────────────────────────────────────────
   if (selected) {
-    const label = selectedReport?.label ?? selected.split('/').pop() ?? selected;
+    const runLabel = runs
+      .flatMap((run) => run.outputs.map((out) => ({ label: run.label, where: out.where, multi: run.outputs.length > 1, file: out.path })))
+      .find((entry) => entry.where === selected);
+    const label = runLabel
+      ? runLabel.multi ? `${runLabel.label} · ${runLabel.file.split('/').pop()}` : runLabel.label
+      : (selectedReport?.label ?? selected.split('/').pop() ?? selected);
     const agent = selectedReport?.agent ?? null;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -218,7 +268,29 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
             </span>
           </div>
           <div className="space-y-1">
-            {group.files.map((file) => {
+            {runEntries(runs, group.agent).map((entry) =>
+              entry.path === null ? (
+                <div key={entry.key} className="rounded-md border border-ne-line-soft px-2.5 py-1.5 opacity-60">
+                  <div className="text-[11.5px] text-ne-ink-faint">{entry.label}</div>
+                  <div className="text-[10px] text-ne-ink-faint">{entry.note}</div>
+                </div>
+              ) : (
+                <button
+                  key={entry.key}
+                  onClick={() => setSelected(entry.path)}
+                  className="block w-full rounded-md border border-ne-line bg-ne-bg1 px-2.5 py-1.5 text-left transition-colors hover:border-ne-brass/50 hover:bg-ne-bg2"
+                >
+                  <div className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ne-ink">{entry.label}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-ne-ink-faint">
+                      {entry.words.toLocaleString()}w
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-ne-ink-dim">{entry.note}</div>
+                </button>
+              ),
+            )}
+            {group.files.filter((file) => !coveredByRuns.has(file.path)).map((file) => {
               const status = statuses[file.path];
               if (!status?.exists) {
                 return (

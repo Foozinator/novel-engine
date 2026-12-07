@@ -300,6 +300,25 @@ export type RunLog = {
   issues: RunLogIssue[];
 };
 
+/** One output of a run, and where its content is now. */
+export type RunReport = {
+  path: string;
+  words: number;
+  /** The live file, an archive (`-vN`) or null when the content is gone. */
+  where: string | null;
+};
+
+/** A run that has outputs, for the Reports tab (#87). */
+export type RunSummary = {
+  id: string;
+  type: PhaseType;
+  /** The type's label, numbered when the book has several runs of it: "Read 2". */
+  label: string;
+  agent: AgentName | null;
+  state: RunState;
+  outputs: RunReport[];
+};
+
 export type RunLogMigration = {
   /** `remigrated`: a new epoch, because pipeline-state.json changed after the last one. */
   outcome: 'migrated' | 'remigrated' | 'up-to-date';
