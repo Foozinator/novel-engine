@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationPurpose, PipelinePhaseId, StreamEvent } from '@domain/types';
 import { AGENT_REGISTRY, CLAUDE_CLI_PROVIDER_ID, DEFAULT_SETTINGS } from '@domain/constants';
+import { RunLogService } from './RunLogService';
 import { ChatService } from './ChatService';
 import { StreamManager } from './StreamManager';
 import { makeDb } from '../test/db';
@@ -62,25 +63,37 @@ let events: StreamEvent[];
 
 describe('conversation runs (#87)', () => {
   beforeEach(() => {
-    h = makeHarness();
+    h = makeHarness({ fsFiles: { 'source/reader-report.md': 'a report', 'about.json': '{}' } });
   });
 
-  it('a pipeline conversation carries the run its phase is; others and failed lookups carry none', async () => {
-    h.chat.setRunLookup(async (_slug, phase) => (phase === 'first-read' ? 'r4' : null));
+  async function planRun(): Promise<RunLogService> {
+    const runLog = new RunLogService(h.fs);
+    await runLog.update('test-book', async () => [
+      { e: 'migrated', from: { file: 'pipeline-state.json', sha256: null, confirmedPhases: null, readable: true }, legacy: {}, batch: 1 },
+      { e: 'planned', run: 'r4', type: 'read', pass: 'p1', passKind: 'read', after: null, origin: 'migration', legacyPhase: 'first-read' },
+    ]);
+    return runLog;
+  }
+
+  it('a pipeline conversation carries the run its phase is; others carry none', async () => {
+    h.chat.setRunLog(await planRun());
 
     const read = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read' });
-    const adhoc = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read', purpose: 'voice-setup' });
-    const untracked = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    const other = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read', purpose: 'voice-setup' });
+    const noRun = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
     expect(read.runId).toBe('r4');
-    expect(adhoc.runId).toBeUndefined();
-    expect(untracked.runId).toBeUndefined();
+    expect(other.runId).toBeUndefined();
+    expect(noRun.runId).toBeUndefined();
+  });
 
+  it('a failing log does not stop a conversation from being created', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    h.chat.setRunLookup(async () => {
-      throw new Error('log unreadable');
-    });
-    const failed = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
-    expect(failed.runId).toBeUndefined();
+    const runLog = await planRun();
+    vi.spyOn(runLog, 'load').mockRejectedValue(new Error('log unreadable'));
+    h.chat.setRunLog(runLog);
+
+    const made = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    expect(made.runId).toBeUndefined();
   });
 });
 

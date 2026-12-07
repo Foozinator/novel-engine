@@ -104,6 +104,13 @@ export class MultiCallOrchestrator {
     return AGENT_MULTI_CALL_STEPS[agentName as CreativeAgentName] ?? null;
   }
 
+  /** Notes new archives in the run log (#87). Set by ChatService. */
+  private recordArchives: ((bookSlug: string, paths: readonly string[]) => Promise<void>) | null = null;
+
+  setArchiveRecorder(record: (bookSlug: string, paths: readonly string[]) => Promise<void>): void {
+    this.recordArchives = record;
+  }
+
   /**
    * Run all steps for the given agent sequentially.
    *
@@ -1052,6 +1059,12 @@ export class MultiCallOrchestrator {
       ? await archivePlan(this.fs, bookSlug, 'move')
       : await archiveGroup(this.fs, bookSlug, outputs, 'copy');
     if (!result) return null;
+
+    try {
+      await this.recordArchives?.(bookSlug, isPlan ? PLAN_FILES : outputs);
+    } catch (err) {
+      console.warn('[MultiCallOrchestrator] Could not note the archive in the run log:', err);
+    }
 
     const what = isPlan ? 'The earlier plan' : 'The earlier report';
     return result.created

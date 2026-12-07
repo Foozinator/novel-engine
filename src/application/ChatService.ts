@@ -11,6 +11,7 @@ import type {
   ISeriesService,
   ISettingsService,
   IVersionService,
+  IRunLogService,
 } from '@domain/interfaces';
 import type {
   ActiveStreamInfo,
@@ -29,6 +30,7 @@ import { randomPreparingStatus, randomWaitingStatus } from '@domain/statusMessag
 import { ContextBuilder } from './ContextBuilder';
 import { readAuthorProfile } from './context/readAuthorProfile';
 import { MultiCallOrchestrator } from './MultiCallOrchestrator';
+import { archiveBeforeRun, recordArchives } from './runArchive';
 import { StreamManager } from './StreamManager';
 import { resolveThinkingBudget } from './thinkingBudget';
 
@@ -59,8 +61,8 @@ export class ChatService implements IChatService {
   private contextBuilder = new ContextBuilder();
   private recoveredOrphans: StreamSessionRecord[] = [];
   private multiCallOrchestrator: MultiCallOrchestrator;
-  /** Finds the run log's run for a pipeline phase (#87). Null id: the book isn't tracked. */
-  private runLookup: ((bookSlug: string, phase: PipelinePhaseId) => Promise<string | null>) | null = null;
+  /** The run log (#87): finds a phase's run and notes archives. Null: conversations carry no run. */
+  private runLog: IRunLogService | null = null;
 
   constructor(
     private settings: ISettingsService,
@@ -82,8 +84,11 @@ export class ChatService implements IChatService {
   }
 
   /** The composition root wires the run log in; without it conversations carry no run id. */
-  setRunLookup(lookup: (bookSlug: string, phase: PipelinePhaseId) => Promise<string | null>): void {
-    this.runLookup = lookup;
+  setRunLog(runLog: IRunLogService): void {
+    this.runLog = runLog;
+    this.multiCallOrchestrator.setArchiveRecorder((bookSlug, paths) =>
+      recordArchives(this.fs, runLog, bookSlug, paths),
+    );
   }
 
   isCliIdle(bookSlug?: string): boolean {
@@ -277,6 +282,16 @@ export class ChatService implements IChatService {
           onEvent,
         });
         return result;
+      }
+
+      // Keep an earlier run's output before this run's agent can overwrite it (#87).
+      if (conversation?.purpose === 'pipeline' && conversation.runId && this.runLog) {
+        try {
+          const kept = await archiveBeforeRun(this.fs, this.runLog, bookSlug, conversation.runId);
+          if (kept) onEvent({ type: 'status', message: kept });
+        } catch (err) {
+          console.warn('[ChatService] Could not keep the earlier output:', err);
+        }
       }
 
       // Step 5b: Build lightweight manifest (fast — just file listing)
@@ -513,9 +528,10 @@ export class ChatService implements IChatService {
 
     // A pipeline conversation belongs to the run its phase is (#87).
     let runId: string | null = null;
-    if ((purpose ?? 'pipeline') === 'pipeline' && pipelinePhase && this.runLookup) {
+    if ((purpose ?? 'pipeline') === 'pipeline' && pipelinePhase && this.runLog) {
       try {
-        runId = await this.runLookup(bookSlug, pipelinePhase);
+        const log = await this.runLog.load(bookSlug);
+        runId = log.runs.find((r) => r.legacyPhase === pipelinePhase)?.id ?? null;
       } catch (err) {
         console.warn('[ChatService] Could not look up the run for a new conversation:', err);
       }

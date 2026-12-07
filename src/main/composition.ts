@@ -286,10 +286,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     runLog,
     makeRunLogReporter(userDataPath).report,
   );
-  chat.setRunLookup(async (bookSlug, phase) => {
-    const log = await runLog.load(bookSlug);
-    return log.runs.find((r) => r.legacyPhase === phase)?.id ?? null;
-  });
+  chat.setRunLog(runLog);
   const build = new BuildService(fs, pandocPath, booksDir);
   const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version, runLog);
   const motifLedger = new MotifLedgerService(fs, providers, settings);
