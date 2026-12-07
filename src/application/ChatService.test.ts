@@ -60,6 +60,30 @@ function makeHarness(opts: { fsFiles?: Record<string, string>; registryModels?: 
 let h: Harness;
 let events: StreamEvent[];
 
+describe('conversation runs (#87)', () => {
+  beforeEach(() => {
+    h = makeHarness();
+  });
+
+  it('a pipeline conversation carries the run its phase is; others and failed lookups carry none', async () => {
+    h.chat.setRunLookup(async (_slug, phase) => (phase === 'first-read' ? 'r4' : null));
+
+    const read = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read' });
+    const adhoc = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read', purpose: 'voice-setup' });
+    const untracked = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    expect(read.runId).toBe('r4');
+    expect(adhoc.runId).toBeUndefined();
+    expect(untracked.runId).toBeUndefined();
+
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    h.chat.setRunLookup(async () => {
+      throw new Error('log unreadable');
+    });
+    const failed = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    expect(failed.runId).toBeUndefined();
+  });
+});
+
 async function newConversation(
   purpose: ConversationPurpose = 'pipeline',
   agentName: Parameters<Harness['chat']['createConversation']>[0]['agentName'] = 'Spark',

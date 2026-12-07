@@ -59,6 +59,8 @@ export class ChatService implements IChatService {
   private contextBuilder = new ContextBuilder();
   private recoveredOrphans: StreamSessionRecord[] = [];
   private multiCallOrchestrator: MultiCallOrchestrator;
+  /** Finds the run log's run for a pipeline phase (#87). Null id: the book isn't tracked. */
+  private runLookup: ((bookSlug: string, phase: PipelinePhaseId) => Promise<string | null>) | null = null;
 
   constructor(
     private settings: ISettingsService,
@@ -77,6 +79,11 @@ export class ChatService implements IChatService {
     this.multiCallOrchestrator = new MultiCallOrchestrator(
       settings, agents, db, providers, fs, streamManager, series, version,
     );
+  }
+
+  /** The composition root wires the run log in; without it conversations carry no run id. */
+  setRunLookup(lookup: (bookSlug: string, phase: PipelinePhaseId) => Promise<string | null>): void {
+    this.runLookup = lookup;
   }
 
   isCliIdle(bookSlug?: string): boolean {
@@ -263,6 +270,7 @@ export class ChatService implements IChatService {
           agentName,
           conversationId,
           bookSlug,
+          runId: conversation.runId,
           authorNote: params.authorNote,
           thinkingBudgetOverride: params.thinkingBudgetOverride,
           callId: params.callId,
@@ -503,6 +511,16 @@ export class ChatService implements IChatService {
   }): Promise<Conversation> {
     const { bookSlug, agentName, pipelinePhase, purpose } = params;
 
+    // A pipeline conversation belongs to the run its phase is (#87).
+    let runId: string | null = null;
+    if ((purpose ?? 'pipeline') === 'pipeline' && pipelinePhase && this.runLookup) {
+      try {
+        runId = await this.runLookup(bookSlug, pipelinePhase);
+      } catch (err) {
+        console.warn('[ChatService] Could not look up the run for a new conversation:', err);
+      }
+    }
+
     return this.db.createConversation({
       id: nanoid(),
       bookSlug,
@@ -510,6 +528,7 @@ export class ChatService implements IChatService {
       pipelinePhase,
       purpose: purpose ?? 'pipeline',
       title: '',
+      ...(runId ? { runId } : {}),
     });
   }
 

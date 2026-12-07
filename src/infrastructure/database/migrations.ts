@@ -138,6 +138,14 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 7,
+    description: 'Add run_id to conversations: the pipeline run a conversation belongs to (#87)',
+    sql: '',
+    apply: (db) => {
+      addColumnIfMissing(db, 'conversations', 'run_id', 'TEXT');
+    },
+  },
 ];
 
 /** Highest version in `MIGRATIONS` — the schema version this build migrates to. */

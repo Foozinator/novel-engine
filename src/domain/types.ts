@@ -340,6 +340,8 @@ export type Conversation = {
   pipelinePhase: PipelinePhaseId | null;
   purpose: ConversationPurpose;  // defaults to 'pipeline'
   title: string;           // derived from first user message
+  /** The run log's run this conversation works on (#87); absent for ad-hoc and older conversations. */
+  runId?: string;
   createdAt: string;
   updatedAt: string;
 };

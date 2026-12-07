@@ -41,6 +41,8 @@ import { resolveThinkingBudget } from './thinkingBudget';
  */
 type MultiCallRunRecord = {
   agent: AgentName;
+  /** The run log's run this belongs to (#87). A record of another run is not resumed. */
+  runId?: string;
   startedAt: string;
   /** Hash of the expanded step list (ids, prompts, files, chapter batches). */
   stepsHash: string;
@@ -119,6 +121,8 @@ export class MultiCallOrchestrator {
     agentName: AgentName;
     conversationId: string;
     bookSlug: string;
+    /** The run log's run the conversation belongs to (#87). */
+    runId?: string;
     /** Text the author added to the full-pass action. Goes into every step's prompt. */
     authorNote?: string;
     thinkingBudgetOverride?: number;
@@ -188,6 +192,7 @@ export class MultiCallOrchestrator {
     if (
       prior &&
       prior.stepsHash === stepsHash &&
+      (prior.runId ?? null) === (params.runId ?? null) &&
       prior.inputsHash === (await this.fingerprintInputs(bookSlug))
     ) {
       record = prior;
@@ -206,6 +211,7 @@ export class MultiCallOrchestrator {
       }
       record = {
         agent: agentName,
+        ...(params.runId ? { runId: params.runId } : {}),
         startedAt: new Date().toISOString(),
         stepsHash,
         inputsHash: await this.fingerprintInputs(bookSlug),
