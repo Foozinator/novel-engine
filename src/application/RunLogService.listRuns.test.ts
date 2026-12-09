@@ -60,6 +60,17 @@ describe('RunLogService.listRuns', () => {
     expect(read1?.outputs[0].where).toBeNull();
   });
 
+  it('shows the newest report as edited, not gone, when the author changes it', async () => {
+    const { b, runLog, migrate } = await setup(COPY_EDIT);
+    await migrate();
+    await b.fs.writeFile(SLUG, 'source/reader-report.md', 'edited by hand');
+
+    const runs = await runLog.listRuns(SLUG);
+    expect(runs.find((r) => r.label === 'Read 2')?.outputs[0]).toMatchObject({ where: 'source/reader-report.md', edited: true, words: 3 });
+    // The earlier run keeps pointing at its own archive
+    expect(runs.find((r) => r.label === 'Read 1')?.outputs[0].where).toBe('source/reader-report-v1.md');
+  });
+
   it('a skipped run is listed without outputs', async () => {
     const { b, runLog, migrate } = await setup(3); // First Read, no report
     await migrate();

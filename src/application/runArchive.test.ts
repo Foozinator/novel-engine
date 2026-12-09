@@ -54,6 +54,22 @@ describe('archiveBeforeRun', () => {
     expect((await runLog.load(SLUG)).lastSeq).toBe(before);
   });
 
+  it('keeps a report the author edited before this run started', async () => {
+    const b = await legacyBookAt(SECOND_READ - 1, 'active'); // at Revision
+    const runLog = new RunLogService(b.fs);
+    await runLog.migrate(SLUG, await b.legacy.detectPhases(SLUG));
+    await b.fs.writeFile(SLUG, 'source/reader-report.md', text(90, 'author-edited'));
+    // Complete Revision starts Second Read with the edited file as its baseline
+    const revision = (await runLog.load(SLUG)).runs.find((r) => r.legacyPhase === 'revision')!;
+    await runLog.update(SLUG, (log) => runLog.doneEvents(SLUG, log, revision.id));
+    const secondRead = (await runLog.load(SLUG)).runs.find((r) => r.legacyPhase === 'second-read')!;
+
+    const note = await archiveBeforeRun(b.fs, runLog, SLUG, secondRead.id);
+
+    expect(note).toMatch(/kept as version 1/);
+    expect(await b.fs.readFile(SLUG, 'source/reader-report-v1.md')).toContain('author-edited');
+  });
+
   it('does nothing for a run with no output files', async () => {
     const { b, runLog, runOf } = await setup(SECOND_READ);
     expect(await archiveBeforeRun(b.fs, runLog, SLUG, await runOf('first-draft'))).toBeNull();

@@ -306,6 +306,8 @@ export type RunReport = {
   words: number;
   /** The live file, an archive (`-vN`) or null when the content is gone. */
   where: string | null;
+  /** The live file was changed after this run, and no later run has written it. */
+  edited?: boolean;
 };
 
 /** A run that has outputs, for the Reports tab (#87). */

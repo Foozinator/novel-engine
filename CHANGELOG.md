@@ -11,7 +11,7 @@ All notable changes to Novel Engine Spur are documented here.
 Runs now carry through the rest of the app. A pipeline conversation records the run it belongs to (`conversations.run_id`), and so does a multi-call run record. The revision queue belongs to a plan run instead of "cycle 1 or 2", and checks for a stale plan against the run log. Every run type, not just the multi-call agents, keeps its earlier output as a `-vN` file before an agent can overwrite it, and the log notes each archive. The Reports tab lists each agent's runs by label ("Read 2") with where each output lives now. Books with no run log behave as before.
 
 ### Added
-- `src/application/runArchive.ts` — `archiveBeforeRun` (copy an earlier run's output, only when a run recorded it) and `recordArchives` (`archived` events for the newest archive of each path).
+- `src/application/runArchive.ts` — `archiveBeforeRun` (copy an earlier output that a run recorded, or that is unchanged since this run started, so an author's edit is kept) and `recordArchives` (`archived` events for the newest archive of each path).
 - `src/application/runArchive.test.ts`, `src/application/RevisionQueueService.runLog.test.ts`, `src/application/RunLogService.listRuns.test.ts` — Tests.
 - `src/infrastructure/database/migrations.ts` — v7: `ALTER TABLE conversations ADD COLUMN run_id TEXT`.
 - `src/domain/types.ts` — `Conversation.runId`, `RunReport`, `RunSummary`.
@@ -26,7 +26,7 @@ Runs now carry through the rest of the app. A pipeline conversation records the 
 - `src/application/runLog.ts` — `queuePlanRun`, `PLAN_RUN_TYPES`.
 - `src/application/RunLogService.ts` — `listRuns`.
 - `src/main/composition.ts` — `chat.setRunLog(runLog)`; the revision queue gets `runLog`; `runLog` in the IPC services.
-- `src/renderer/components/Workbench/companion/ReportsTab.tsx` — lists runs by label, newest first, with Current / Earlier version / In progress / Skipped; files no run lists still show.
+- `src/renderer/components/Workbench/companion/ReportsTab.tsx` — lists runs by label, newest first, with Current / Earlier version / Edited since / In progress / Skipped; files no run lists still show, except the fixed `-v1` rows once runs exist.
 - `src/test/novelEngineMock.ts`, `src/application/ChatService.test.ts`, `src/application/MultiCallOrchestrator.test.ts`, `src/infrastructure/database/DatabaseService.conversations.test.ts`, `src/renderer/components/Workbench/companion/ReportsTab.test.tsx` — Cover the above.
 - `docs/USER_GUIDE.md`, `docs/architecture/*.md` — Match.
 

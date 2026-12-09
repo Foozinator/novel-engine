@@ -2,7 +2,7 @@ import type { IFileSystemService, IRunLogService } from '@domain/interfaces';
 import type { RunEventBody } from '@domain/types';
 import { PHASE_TYPES, phaseTypeOutputs } from '@domain/constants';
 import { archiveGroup, archivePath, archiveVersions } from './archives';
-import { sha256Text } from './runLog';
+import { countWords, sha256Text } from './runLog';
 
 /**
  * Archive-before-overwrite for every run type (#87).
@@ -52,10 +52,11 @@ export async function recordArchives(
 }
 
 /**
- * Before an agent works on a run, keep a copy of an earlier run's output
- * that the agent could overwrite. Only a live output that matches what a run
- * recorded is kept: a file the author wrote or the agent is already writing
- * is not. Copies only, so nothing disappears under a message that was just a
+ * Before an agent works on a run, keep a copy of an earlier output that the
+ * agent could overwrite: a live output that matches what a run recorded, or
+ * that is unchanged since this run started (so an author's edit to an earlier
+ * report is kept). A file the agent is already writing is neither. Stubs
+ * under the type's minimum word count are not kept. Copies only, so nothing disappears under a message that was just a
  * question. Returns a status line for the author, or null.
  */
 export async function archiveBeforeRun(
@@ -77,7 +78,9 @@ export async function archiveBeforeRun(
   let earlier = false;
   for (const path of paths) {
     const content = await read(fs, bookSlug, path);
-    if (content !== null && recorded.has(`${path}\0${sha256Text(content)}`)) earlier = true;
+    if (content === null || countWords(content) < PHASE_TYPES[run.type].minWords) continue;
+    const sha = sha256Text(content);
+    if (recorded.has(`${path}\0${sha}`) || run.baseline?.[path] === sha) earlier = true;
   }
   if (!earlier) return null;
 

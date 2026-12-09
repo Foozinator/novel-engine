@@ -153,7 +153,7 @@ Tabs beside the chat:
 
 - **Chapter**: read a chapter as it's being written. Pick it from the chapter list.
 - **Sources**: Pitch, Scene Outline, Story Bible and Voice Profile.
-- **Reports**: the reports and plans from Ghostlight, Lumen, Sable and Forge, listed by run, newest first, such as **Read 2** or **Read 1**. A run's entry shows **Current**, **Earlier version** or **In progress**, and a skipped run shows **Skipped**. Earlier versions are also in the Explorer as files with a `-vN` number.
+- **Reports**: the reports and plans from Ghostlight, Lumen, Sable and Forge, listed by run, newest first, such as **Read 2** or **Read 1**. A run's entry shows **Current**, **Earlier version**, **Edited since** (you changed the file after that run) or **In progress**, and a skipped run shows **Skipped**. Earlier versions are also in the Explorer as files with a `-vN` number.
 - **Motifs**: the motif ledger (section 13).
 - **Explorer**: browse every file in the book folder. Text files (Markdown, JSON, YAML, plain text) open as a preview, with **History**, and **Edit**, which opens the file in the Manuscript editor. Images and other non-text files show only their name, type and size; they can't be opened or edited in the app, which keeps them from being damaged. Chapter drafts are edited from the Manuscript view.
 

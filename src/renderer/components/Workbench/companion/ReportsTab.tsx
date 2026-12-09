@@ -73,7 +73,8 @@ type DocStatus = { exists: boolean; wordCount: number };
 /** What a run's output is called in the list: the run's label, plus the file when the run wrote several. */
 function runEntries(runs: RunSummary[], agent: AgentName) {
   return runs
-    .filter((run) => run.agent === agent)
+    // A step in progress with nothing written yet is already shown as "Not yet generated"
+    .filter((run) => run.agent === agent && !(run.state === 'active' && run.outputs.length === 0))
     .reverse() // newest first
     .flatMap((run) => {
       if (run.outputs.length === 0) {
@@ -82,7 +83,7 @@ function runEntries(runs: RunSummary[], agent: AgentName) {
       return run.outputs.map((out) => ({
         key: `${run.id}:${out.path}`,
         label: run.outputs.length > 1 ? `${run.label} · ${out.path.split('/').pop()}` : run.label,
-        note: run.state === 'active' ? 'In progress' : out.where === null ? 'No longer on disk' : out.where === out.path ? 'Current' : 'Earlier version',
+        note: run.state === 'active' ? 'In progress' : out.where === null ? 'No longer on disk' : out.edited ? 'Edited since' : out.where === out.path ? 'Current' : 'Earlier version',
         path: out.where,
         words: out.words,
       }));
@@ -290,7 +291,10 @@ export function ReportsTab({ request }: { request: CompanionDocRequest | null })
                 </button>
               ),
             )}
-            {group.files.filter((file) => !coveredByRuns.has(file.path)).map((file) => {
+            {group.files
+              // With runs listed, the fixed "-v1" rows are only duplicates under old names
+              .filter((file) => !coveredByRuns.has(file.path) && !(runs.length > 0 && /-v\d+\.md$/.test(file.path)))
+              .map((file) => {
               const status = statuses[file.path];
               if (!status?.exists) {
                 return (

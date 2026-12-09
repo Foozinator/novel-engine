@@ -297,7 +297,7 @@ Dependencies: `IFileSystemService`. Implements `IRunLogService`.
 ### Run ids and archives (#87, PR 3)
 
 - `ChatService.setRunLog(runLog)` (composition root) gives a new pipeline conversation the `runId` of the run for its phase (a failed lookup is logged and ignored), and the orchestrator a recorder for its archives.
-- A pipeline send with a `runId` runs `archiveBeforeRun` (`src/application/runArchive.ts`) before the agent works: if a live output of the run's type matches an output some run recorded, `archiveGroup(…, 'copy')` keeps it as the next `-vN` and `recordArchives` appends an `archived` event (path, `to`, sha256). Copies only, so a question to Forge never removes the live plan. Files no run recorded (the author's, or the agent's own writing) are left alone. Build and agentless runs are skipped. The multi-call branch archives as before (Forge's plan moves) and records the same events.
+- A pipeline send with a `runId` runs `archiveBeforeRun` (`src/application/runArchive.ts`) before the agent works: if a live output of the run's type (at least the type's `minWords`) matches an output some run recorded, or is unchanged since this run started, `archiveGroup(…, 'copy')` keeps it as the next `-vN` and `recordArchives` appends an `archived` event (path, `to`, sha256). Copies only, so a question to Forge never removes the live plan. So an author's edit made before the run started is kept; the agent's own writing is left alone. Build and agentless runs are skipped. The multi-call branch archives as before (Forge's plan moves) and records the same events.
 - `MultiCallRunRecord.runId`: a record of another run is not resumed.
 - `RunLogService.listRuns` feeds the Reports tab through `pipeline:runs`.
 

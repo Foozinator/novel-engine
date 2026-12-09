@@ -210,8 +210,20 @@ export class RunLogService implements IRunLogService {
           if (content !== null) outputs.push({ path, words: countWords(content), where: path });
         }
       } else {
+        const later = counted.slice(counted.indexOf(run) + 1);
         for (const out of run.outputs) {
-          outputs.push({ path: out.path, words: out.words, where: await this.locate(bookSlug, log, out, liveContent) });
+          const where = await this.locate(bookSlug, log, out, liveContent);
+          // Content not found anywhere: if no later run has written the file,
+          // the live one is this run's report, changed since.
+          const rewritten = later.some(
+            (r) => (r.state === 'done' || r.state === 'active') && phaseTypeOutputs(r.type, bookSlug).includes(out.path),
+          );
+          const current = where === null && !rewritten ? await liveContent(out.path) : null;
+          outputs.push(
+            current !== null
+              ? { path: out.path, words: countWords(current), where: out.path, edited: true }
+              : { path: out.path, words: out.words, where },
+          );
         }
       }
       summaries.push({

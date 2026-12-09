@@ -79,7 +79,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `RunLogIssue` | `{ line, reason }`: a dropped line | `RunLog.issues` |
 | `RunLog` | `{ runs, migrated, legacySha, eventsSinceMigration, archived, drafts, lastSeq, maxRun, maxPass, issues }` | `IRunLogService.load` |
 | `RunLogMigration` | `{ outcome: 'migrated' \| 'remigrated' \| 'up-to-date', log, notice }` | `IRunLogService.migrate` |
-| `RunReport` | `{ path, words, where: string \| null }` | RunLogService.listRuns, ReportsTab |
+| `RunReport` | `{ path, words, where: string \| null, edited? }` | RunLogService.listRuns, ReportsTab |
 | `RunSummary` | `{ id, type, label, agent, state, outputs: RunReport[] }` | RunLogService.listRuns, ReportsTab |
 
 ### Chat / Conversation

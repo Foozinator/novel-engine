@@ -123,4 +123,20 @@ describe('ReportsTab', () => {
     renderReports({}, { runs: [{ id: 'r4', type: 'read', label: 'Read', agent: 'Ghostlight', state: 'skipped', outputs: [] }] });
     expect(await screen.findByText('Skipped')).toBeInTheDocument();
   });
+
+  it('leaves out an unwritten step in progress and the old fixed version rows, and marks an edited report', async () => {
+    renderReports(
+      { 'source/project-tasks-v1.md': 'old plan', 'source/reader-report.md': 'changed' },
+      {
+        runs: [
+          { id: 'r8', type: 'read', label: 'Read', agent: 'Ghostlight', state: 'done', outputs: [{ path: 'source/reader-report.md', words: 1, where: 'source/reader-report.md', edited: true }] },
+          { id: 'r10', type: 'copy-edit', label: 'Copy Edit', agent: 'Sable', state: 'active', outputs: [] },
+        ],
+      },
+    );
+
+    expect(await screen.findByText('Edited since')).toBeInTheDocument();
+    expect(screen.queryByText('Copy Edit')).toBeNull();
+    expect(screen.queryByText('Project Tasks v2')).toBeNull();
+  });
 });
