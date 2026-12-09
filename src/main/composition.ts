@@ -27,7 +27,7 @@ import { StreamManager } from '@app/StreamManager';
 import { ChapterValidator } from '@app/ChapterValidator';
 import { PipelineService } from '@app/PipelineService';
 import { RunLogService } from '@app/RunLogService';
-import { ShadowPipelineService } from '@app/ShadowPipelineService';
+import { LogPipelineService } from '@app/LogPipelineService';
 import { BuildService } from '@app/BuildService';
 import { UsageService } from '@app/UsageService';
 import { RevisionQueueService } from '@app/RevisionQueueService';
@@ -51,7 +51,7 @@ import type { EventSink, HostAdapter } from './host';
 import type { IpcServices } from './ipc/handlers';
 import { NotificationManager } from './notifications';
 import { bootstrap, needsBootstrap, ensureAgents, ensureUserGuide, AUTHOR_PROFILE_TEMPLATE } from './bootstrap';
-import { makeShadowReporter } from './shadowLog';
+import { makeRunLogReporter } from './runLogReport';
 import { fetchCodexModels, fetchLlamaServerModels, fetchOllamaModels, normalizeCodexModels } from './modelDiscovery';
 
 /**
@@ -278,13 +278,13 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   const series = new SeriesService(userDataPath);
   const version = new VersionService(db, fs);
   const chat = new ChatService(settings, agents, db, providers, fs, chapterValidator, pitchRoom, hotTake, adhocRevision, streamManager, series, version);
-  // Run log in shadow mode (#87): PipelineService still decides; the log
-  // is migrated on open, mirrors each action and is checked on each detect.
+  // The run log decides the pipeline (#87). PipelineService keeps
+  // pipeline-state.json current for older builds and migrates books on open.
   const runLog = new RunLogService(fs);
-  const pipeline = new ShadowPipelineService(
+  const pipeline = new LogPipelineService(
     new PipelineService(fs),
     runLog,
-    makeShadowReporter(userDataPath).report,
+    makeRunLogReporter(userDataPath).report,
   );
   const build = new BuildService(fs, pandocPath, booksDir);
   const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version);

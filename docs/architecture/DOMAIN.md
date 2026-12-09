@@ -59,7 +59,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 
 ### Run log (#87)
 
-A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. In shadow mode (PR 1) the legacy pipeline still decides; see `ShadowPipelineService` in APPLICATION.md.
+A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The log decides the pipeline from PR 2; see `LogPipelineService` in APPLICATION.md.
 
 | Type | Shape | Used By |
 |------|-------|---------|
@@ -513,11 +513,11 @@ Router/manager for all configured providers. Services call with a model ID; regi
 
 ### IPipelineService
 
-Implemented by: `PipelineService` (`src/application/`), wrapped by `ShadowPipelineService` in the composition root (#87). The wrapper returns exactly what `PipelineService` returns.
+Implemented by: `PipelineService` (`src/application/`), wrapped by `LogPipelineService` in the composition root (#87, PR 2), which projects the 15 rows from the run log. `PipelineService` still writes pipeline-state.json and book status, and builds the first migration.
 
 | Method | Signature | Returns |
 |--------|-----------|---------|
-| `detectPhases` | `(bookSlug) => Promise<PipelinePhase[]>` | All 15 phases with statuses |
+| `detectPhases` | `(bookSlug, skipped?: PipelinePhaseId[]) => Promise<PipelinePhase[]>` | All 15 phases with statuses; `skipped` phases count as having their files |
 | `getActivePhase` | `(bookSlug) => Promise<PipelinePhase \| null>` | First non-complete phase |
 | `getAgentForPhase` | `(phaseId) => AgentName \| null` | Agent assignment |
 | `markPhaseComplete` | `(bookSlug, phaseId) => Promise<void>` | Advances book status |
@@ -533,10 +533,11 @@ Implemented by: `RunLogService` (`src/application/`) (#87)
 |--------|-----------|---------|
 | `load` | `(bookSlug) => Promise<RunLog>` | The log folded into its current plan; a missing log is empty. Bad lines are dropped and listed in `issues` |
 | `update` | `(bookSlug, plan: (log) => Promise<RunEventBody[]>) => Promise<RunLog>` | Appends what `plan` returns, one book at a time. Throws, writing nothing, if a new event would be dropped on read |
-| `migrate` | `(bookSlug, legacy: PipelinePhase[]) => Promise<RunLogMigration>` | Builds an epoch from the legacy view when the log is missing or behind pipeline-state.json. Writes only the log |
+| `migrate` | `(bookSlug, legacy: PipelinePhase[], skipped?) => Promise<RunLogMigration>` | Builds an epoch from the legacy view when the log is missing or behind pipeline-state.json. Writes only the log |
 | `legacyStateHash` | `(bookSlug) => Promise<string \| null>` | sha256 of pipeline-state.json, or null |
-| `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = only a migrated run that was already waiting |
+| `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = a migrated run that was already waiting, or (Draft, Mechanical Fixes) the book status has moved on |
 | `projectLegacy` | `(bookSlug, log) => Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>` | The legacy view recomputed from the log and the files |
+| `skipEvents` | `(bookSlug, log, runId, reason) => Promise<RunEventBody[]>` | `skipped` with the reason, then `started` for the next planned run. Writes no file |
 | `doneEvents` | `(bookSlug, log, runId) => Promise<RunEventBody[]>` | `done` with today's outputs, then `started` for the next planned run with today's hashes as baseline |
 
 ### IBuildService

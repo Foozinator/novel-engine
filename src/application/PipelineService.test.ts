@@ -318,4 +318,17 @@ describe('revertPhase', () => {
     expect(fs.meta.status).toBe('first-draft');
     expect(stateOnDisk()).toEqual([]);
   });
+
+  it('an unreadable pipeline-state.json confirms nothing and is not rewritten (#87)', async () => {
+    seedThroughPlan();
+    fs.files.set('book/pipeline-state.json', '{ not json');
+
+    expect(await statusOf('pitch')).toBe('pending-completion');
+    expect(await statusOf('scaffold')).toBe('locked');
+    expect(fs.files.get('book/pipeline-state.json')).toBe('{ not json');
+
+    // The author's own confirmation starts the file afresh
+    await service.confirmPhaseAdvancement('book', 'pitch');
+    expect(stateOnDisk()).toEqual(['pitch']);
+  });
 });

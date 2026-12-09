@@ -225,6 +225,7 @@ Dependencies: `IFileSystemService`
   - `second-read` / `second-assessment`: live report's word count differs from its newest archive
   - `revision-plan-2`: live plan, audit report and a plan archive exist; the live task list and prompts differ from the newest archived plan (a missing prompts archive at that version is not required)
 - `pending-completion`: detection files exist but not yet confirmed in `pipeline-state.json`
+- An unreadable `pipeline-state.json` confirms nothing and is not rewritten (#87)
 - `ACTION_GATED` (`revision`): never `pending-completion`. Until Complete Revision confirms it, it stays `active`, because earlier archives stay on disk.
 - Confirmed phases stored in `{bookDir}/pipeline-state.json`
 - Done stubs for `second-read`, `second-assessment` and `revision-plan-2` write a `-v1` archive stub only when no archive exists.
@@ -284,34 +285,42 @@ Dependencies: `IFileSystemService`. Implements `IRunLogService`.
 | `update(bookSlug, plan)` | Per-book queue: read, fold, `plan(log)`, stamp, fold again to check, then `fs.appendFile`. New events that would be dropped throw and nothing is written. After a torn last line the append starts on a new line |
 | `migrate(bookSlug, legacy)` | Up to date when the log has an epoch and its `legacySha` matches pipeline-state.json. Otherwise appends `migrated` (legacy file hash, parsed confirmed phases or `readable: false`, the legacy view, batch size), one `planned` per `LEGACY_PHASE_SLOTS` entry, then complete → `done` (attributed outputs), pending-completion → `started` with a null baseline, active → `started` with today's hashes. Run and pass numbers continue after earlier epochs |
 | `legacyStateHash(bookSlug)` | sha256 of pipeline-state.json or null |
-| `isReady(bookSlug, run)` | No word-count comparisons: outputs exist with `minWords` and differ from the baseline (no baseline: they count as new). Action gate: only a null baseline |
+| `isReady(bookSlug, run)` | No word-count comparisons: outputs exist with `minWords` and differ from the baseline (no baseline: they count as new). Action gate: a null baseline, or for Draft and Mechanical Fixes the book status has moved on |
 | `projectLegacy(bookSlug, log)` | `projectStatuses` with `isReady` of the current run |
 | `doneEvents(bookSlug, log, runId)` | `done` with today's outputs, then `started` for the next planned run with today's hashes |
+| `skipEvents(bookSlug, log, runId, reason)` | `skipped`, then `started` for the next planned run. Writes no file |
 
 **Output attribution at migration:** per output path, the versions are its `-vN` archives (oldest first) then the live file, with repeats collapsed. Walking that path's legacy phases from the last back, each complete or pending phase takes the newest version left; complete ones record it. An active phase keeps a live file that differs from the newest archive. Leftovers (abandoned attempts) stay on disk, unattributed.
 
 **Migration writes only the log.** pipeline-state.json, about.json, reports and archives stay byte for byte, so an older build opens the book where it was. Deleting the log undoes the migration.
 
-### ShadowPipelineService (#87, PR 1: shadow mode)
+### LogPipelineService (#87, PR 2: the pipeline on the log)
 
-File: `src/application/ShadowPipelineService.ts`
+File: `src/application/LogPipelineService.ts`
 
-Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService`, a report callback. Implements `IPipelineService`; every call returns what `PipelineService` returns and its errors propagate.
+Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService`, a report callback. Implements `IPipelineService`.
 
 | Method | What It Does |
 |--------|-------------|
-| `openBook(bookSlug)` | Marks the book opened; its next detection migrates it. Called by the composition root for the active book at startup and on every active-book change |
-| `detectPhases(bookSlug)` | Legacy detection, then the check: skip a book that has no log and wasn't opened; migrate when the log is missing or its `legacySha` doesn't match pipeline-state.json (a new epoch: an older build was used or a mirror failed); report dropped lines; compare `projectLegacy` with the legacy statuses and report differences |
-| `confirmPhaseAdvancement`, `markPhaseComplete`, `completeRevision` | Legacy action, then `doneEvents` for the phase's run (`revision` for Complete Revision) |
-| `revertPhase` | Legacy revert, then `reopened` for the phase's run and every later done or skipped run |
-| `getActivePhase`, `getAgentForPhase` | Legacy only |
+| `openBook(bookSlug)` | Marks the book opened; its next call migrates it. Called by the composition root for the active book at startup and on every active-book change |
+| `detectPhases(bookSlug)` | A book with no log that wasn't opened goes straight to `PipelineService`. Otherwise: migrate when the log is missing or its `legacySha` doesn't match pipeline-state.json (a new epoch: an older build was used); report dropped lines; return the 15 `PIPELINE_PHASES` rows with status from `projectLegacy` (`locked` for a phase with no run). A log error is reported and the call falls back to `PipelineService` |
+| `confirmPhaseAdvancement` | The run must be current and `isReady`, else it throws. Then `PipelineService` confirms (pipeline-state.json) and the log gets `doneEvents` |
+| `markPhaseComplete` | The run must be the current one (throws otherwise). `revision` → `completeRevision`. `first-draft` and `mechanical-fixes` → `PipelineService` moves book status, then `done`. Others: if ready, `done`; if not, `skipped` with a reason. The state file is confirmed through `PipelineService`; no placeholder file is written |
+| `completeRevision` | `PipelineService` archives and confirms, then `done` for the `revision` run |
+| `revertPhase` | `PipelineService` reverts, then `reopened` for the phase's run and every later done or skipped run |
+| `getActivePhase` | First active or pending row of `detectPhases` |
+| `getAgentForPhase` | `PipelineService` |
 
-Mirroring records an action only when the log matched pipeline-state.json before it, and then appends `legacy-synced` with the new hash. Shadow errors are reported, never thrown. Reports (`ShadowReport`: migrated, remigrated, mismatch, issues, error) repeat only when they change; a cleared error is reported again if it returns.
+Every action first brings the log up to date, then appends its events plus a `legacy-synced` with the new state-file hash in one write. Reports (`PipelineLogReport`: migrated, remigrated, issues, error) repeat only when they change; a cleared error is reported again if it returns. The composition root writes them to the console and `{userData}/logs/run-log.jsonl`.
 
-**Known differences the check reports (by design of the new model):**
-- A new report with the same word count as the one it replaces is ready in the log; today's pipeline misses it (#87).
-- After a revert past several phases, leftover work counts differently: a book reverted before migration has later runs start fresh (today's pipeline counts some leftover files); after a revert in shadow mode and a redone revision, a reopened read keeps its report (today's pipeline wants a new read because Complete Revision archived it).
-- A status-based phase an agent completes by changing `about.json` status is pending in today's pipeline only.
+**Skips survive a new migration.** A skip leaves no file, so the old rules would call the phase unfinished. When an older build changes pipeline-state.json, the new epoch is built with `detectPhases(bookSlug, skipped)` (the phases skipped in the current epoch count as having their files; the state file must still confirm them) and `migrate(…, skipped)` records them as `skipped` with their reason and no outputs.
+
+**Unreadable pipeline-state.json:** `PipelineService` no longer treats it as missing. It confirms nothing and leaves the file alone; the migration records `readable: false` and a notice. A confirm writes a fresh file.
+
+**Known differences from the old pipeline:**
+- A new report with the same word count as the one it replaces counts as new work (#87).
+- After a revert past several phases, leftover work counts differently: a book reverted before migration has later runs start fresh; a reopened read keeps its report even after Complete Revision archived it.
+- Done on a phase with no new output records a skip. The old pipeline wrote a stub file that later agents read as the report.
 
 ### BuildService
 

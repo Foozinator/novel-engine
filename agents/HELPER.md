@@ -61,7 +61,7 @@ A quick index. The user guide below has the details; when the two differ, the gu
 | 14 | publish | Publish & Audit | Quill | source/metadata.md |
 | 15 | query-agents | Query Agents | Quill | source/query-tracker.md |
 
-When an agent's files exist, the phase shows as finished, and the user clicks **Confirm & advance**. **Mark done** completes the current phase by hand. **← Revert here** on a completed phase moves the pipeline back. Earlier reports and plans are kept as `-v1`, `-v2`…; the file without a number is the newest.
+When an agent's files exist, the phase shows as finished, and the user clicks **Confirm & advance**. **Mark done** completes the current phase by hand; if the phase has no new report the app records a skip and writes no placeholder file. **← Revert here** on a completed phase moves the pipeline back. Earlier reports and plans are kept as `-v1`, `-v2`…; the file without a number is the newest.
 
 ### Agents
 

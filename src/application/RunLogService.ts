@@ -1,5 +1,6 @@
 import type { IFileSystemService, IRunLogService } from '@domain/interfaces';
 import type {
+  BookStatus,
   PhaseStatus,
   PhaseType,
   PipelinePhase,
@@ -29,6 +30,9 @@ import {
   sha256Text,
   stampEvents,
 } from './runLog';
+
+const FIRST_DRAFT_IN_PROGRESS: ReadonlySet<BookStatus> = new Set(['scaffolded', 'outlining', 'first-draft']);
+const COPY_EDIT_OR_LATER: ReadonlySet<BookStatus> = new Set(['copy-edit', 'final', 'published']);
 
 type LegacyStatuses = Partial<Record<PipelinePhaseId, PhaseStatus>>;
 
@@ -81,7 +85,11 @@ export class RunLogService implements IRunLogService {
     });
   }
 
-  async migrate(bookSlug: string, legacy: PipelinePhase[]): Promise<RunLogMigration> {
+  async migrate(
+    bookSlug: string,
+    legacy: PipelinePhase[],
+    skipped: Partial<Record<PipelinePhaseId, string>> = {},
+  ): Promise<RunLogMigration> {
     let outcome: RunLogMigration['outcome'] = 'up-to-date';
     let notice: string | null = null;
 
@@ -106,7 +114,7 @@ export class RunLogService implements IRunLogService {
 
       outcome = current.migrated ? 'remigrated' : 'migrated';
       const statuses: LegacyStatuses = Object.fromEntries(legacy.map((p) => [p.id, p.status]));
-      const bodies = await this.migrationEvents(bookSlug, current, statuses);
+      const bodies = await this.migrationEvents(bookSlug, current, statuses, skipped);
       return [
         {
           e: 'migrated',
@@ -129,7 +137,7 @@ export class RunLogService implements IRunLogService {
   async isReady(bookSlug: string, run: Run): Promise<boolean> {
     if (run.state !== 'active') return false;
     const def = PHASE_TYPES[run.type];
-    if (def.gate === 'action') return run.baseline === null;
+    if (def.gate === 'action') return run.baseline === null || (await this.statusReached(bookSlug, run.type));
 
     const paths = phaseTypeOutputs(run.type, bookSlug);
     if (paths.length === 0) return false;
@@ -141,6 +149,28 @@ export class RunLogService implements IRunLogService {
       if (run.baseline && run.baseline[path] !== sha256Text(content)) changed = true;
     }
     return changed;
+  }
+
+  /**
+   * Draft and Mechanical Fixes still finish when the book's status moves
+   * on (the app takes over status in a later step of #87). Other action
+   * runs wait for the author.
+   */
+  private async statusReached(bookSlug: string, type: PhaseType): Promise<boolean> {
+    try {
+      if (type === 'draft') {
+        const words = (await this.fs.countWordsPerChapter(bookSlug)).reduce((sum, ch) => sum + ch.wordCount, 0);
+        if (words <= 1000) return false;
+        return !FIRST_DRAFT_IN_PROGRESS.has((await this.fs.getBookMeta(bookSlug)).status);
+      }
+      if (type === 'mechanical-fixes') {
+        if ((await this.read(bookSlug, 'source/audit-report.md')) === null) return false;
+        return COPY_EDIT_OR_LATER.has((await this.fs.getBookMeta(bookSlug)).status);
+      }
+    } catch {
+      // Unreadable book: not ready.
+    }
+    return false;
   }
 
   async projectLegacy(bookSlug: string, log: RunLog): Promise<LegacyStatuses> {
@@ -163,6 +193,18 @@ export class RunLogService implements IRunLogService {
     return bodies;
   }
 
+  async skipEvents(bookSlug: string, log: RunLog, id: string, reason: string): Promise<RunEventBody[]> {
+    const run = log.runs.find((r) => r.id === id);
+    if (!run || (run.state !== 'planned' && run.state !== 'active')) return [];
+
+    const bodies: RunEventBody[] = [{ e: 'skipped', run: id, reason }];
+    const next = log.runs.find((r) => r.id !== id && (r.state === 'planned' || r.state === 'active'));
+    if (next?.state === 'planned') {
+      bodies.push({ e: 'started', run: next.id, baseline: await this.baselineOf(bookSlug, next.type) });
+    }
+    return bodies;
+  }
+
   // ── Migration ───────────────────────────────────────────────────────────
 
   /**
@@ -176,6 +218,7 @@ export class RunLogService implements IRunLogService {
     bookSlug: string,
     current: RunLog,
     statuses: LegacyStatuses,
+    skipped: Partial<Record<PipelinePhaseId, string>>,
   ): Promise<RunEventBody[]> {
     const id = (i: number) => runId(current.maxRun + i + 1);
     const bodies: RunEventBody[] = LEGACY_PHASE_SLOTS.map((slot, i) => ({
@@ -189,10 +232,18 @@ export class RunLogService implements IRunLogService {
       legacyPhase: slot.legacyPhase,
     }));
 
-    const outputs = await this.attributeOutputs(bookSlug, statuses);
+    // A skipped run made no output: it takes none of the versions on disk.
+    const forOutputs: LegacyStatuses = { ...statuses };
+    for (const phase of Object.keys(skipped) as PipelinePhaseId[]) {
+      if (statuses[phase] === 'complete') forOutputs[phase] = 'locked';
+    }
+    const outputs = await this.attributeOutputs(bookSlug, forOutputs);
     for (const [i, slot] of LEGACY_PHASE_SLOTS.entries()) {
       const status = statuses[slot.legacyPhase] ?? 'locked';
-      if (status === 'complete') {
+      const skipReason = skipped[slot.legacyPhase];
+      if (status === 'complete' && skipReason !== undefined) {
+        bodies.push({ e: 'skipped', run: id(i), reason: skipReason });
+      } else if (status === 'complete') {
         bodies.push({ e: 'done', run: id(i), outputs: outputs.get(i) ?? [] });
       } else if (status === 'pending-completion') {
         bodies.push({ e: 'started', run: id(i), baseline: null });

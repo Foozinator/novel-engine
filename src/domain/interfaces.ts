@@ -528,7 +528,11 @@ export interface IProviderRegistry {
 }
 
 export interface IPipelineService {
-  detectPhases(bookSlug: string): Promise<PipelinePhase[]>;
+  /**
+   * `skipped`: phases the author skipped. They count as having their files, so
+   * a book migrated again after an older build touched it keeps its place.
+   */
+  detectPhases(bookSlug: string, skipped?: PipelinePhaseId[]): Promise<PipelinePhase[]>;
   getActivePhase(bookSlug: string): Promise<PipelinePhase | null>;
   getAgentForPhase(phaseId: PipelinePhaseId): AgentName | null;
 
@@ -613,7 +617,12 @@ export interface IRunLogService {
    * matches pipeline-state.json; otherwise 'up-to-date'. Writes the log
    * and nothing else.
    */
-  migrate(bookSlug: string, legacy: PipelinePhase[]): Promise<RunLogMigration>;
+  migrate(
+    bookSlug: string,
+    legacy: PipelinePhase[],
+    /** Legacy phases the author skipped in the earlier epoch, with the recorded reason. Complete in `legacy`; recorded as skipped. */
+    skipped?: Partial<Record<PipelinePhaseId, string>>,
+  ): Promise<RunLogMigration>;
 
   /** sha256 of pipeline-state.json, or null when it doesn't exist. */
   legacyStateHash(bookSlug: string): Promise<string | null>;
@@ -630,6 +639,9 @@ export interface IRunLogService {
 
   /** Events that record `runId` as done with its outputs as they are now, then start the next run. */
   doneEvents(bookSlug: string, log: RunLog, runId: string): Promise<RunEventBody[]>;
+
+  /** Events that record `runId` as skipped, then start the next run. No files are written. */
+  skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
 }
 
 export interface IBuildService {
