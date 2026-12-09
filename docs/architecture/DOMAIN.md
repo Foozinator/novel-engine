@@ -79,6 +79,8 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `RunLogIssue` | `{ line, reason }`: a dropped line | `RunLog.issues` |
 | `RunLog` | `{ runs, migrated, legacySha, eventsSinceMigration, archived, drafts, lastSeq, maxRun, maxPass, issues }` | `IRunLogService.load` |
 | `RunLogMigration` | `{ outcome: 'migrated' \| 'remigrated' \| 'up-to-date', log, notice }` | `IRunLogService.migrate` |
+| `RunReport` | `{ path, words, where: string \| null, edited? }` | RunLogService.listRuns, ReportsTab |
+| `RunSummary` | `{ id, type, label, agent, state, outputs: RunReport[] }` | RunLogService.listRuns, ReportsTab |
 
 ### Chat / Conversation
 
@@ -88,7 +90,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `Message` | `{ id, conversationId, role, content, thinking, timestamp }` | DatabaseService, ChatView |
 | `ConversationPurpose` | `'pipeline' \| 'voice-setup' \| 'author-profile' \| 'pitch-room' \| 'hot-take' \| 'adhoc-revision' \| 'helper'` | Conversation creation |
 | `PitchDraft` | `{ conversationId, title, hasPitch, createdAt, updatedAt }` | PitchRoom UI |
-| `Conversation` | `{ id, bookSlug, agentName, pipelinePhase, purpose, title, createdAt, updatedAt }` | DatabaseService, ChatView |
+| `Conversation` | `{ id, bookSlug, agentName, pipelinePhase, purpose, title, runId?, createdAt, updatedAt }` (`runId`: the run log's run a pipeline conversation belongs to, #87) | DatabaseService, ChatView |
 
 ### Streaming
 
@@ -537,6 +539,7 @@ Implemented by: `RunLogService` (`src/application/`) (#87)
 | `legacyStateHash` | `(bookSlug) => Promise<string \| null>` | sha256 of pipeline-state.json, or null |
 | `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = a migrated run that was already waiting, or (Draft, Mechanical Fixes) the book status has moved on |
 | `projectLegacy` | `(bookSlug, log) => Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>` | The legacy view recomputed from the log and the files |
+| `listRuns` | `(bookSlug) => Promise<RunSummary[]>` | The runs that have output files, in plan order, numbered by type ("Read 2"), with where each recorded output lives now (live file, archive, or null). An active run lists its live files. [] without a log |
 | `skipEvents` | `(bookSlug, log, runId, reason) => Promise<RunEventBody[]>` | `skipped` with the reason, then `started` for the next planned run. Writes no file |
 | `doneEvents` | `(bookSlug, log, runId) => Promise<RunEventBody[]>` | `done` with today's outputs, then `started` for the next planned run with today's hashes as baseline |
 

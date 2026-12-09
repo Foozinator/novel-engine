@@ -98,17 +98,17 @@ export class DatabaseService implements IDatabaseService {
     initializeSchema(this.db);
 
     this.stmtInsertConversation = this.db.prepare(`
-      INSERT INTO conversations (id, book_slug, agent_name, pipeline_phase, purpose, title, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      INSERT INTO conversations (id, book_slug, agent_name, pipeline_phase, purpose, title, run_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     `);
 
     this.stmtGetConversation = this.db.prepare(`
-      SELECT id, book_slug, agent_name, pipeline_phase, purpose, title, created_at, updated_at
+      SELECT id, book_slug, agent_name, pipeline_phase, purpose, title, run_id, created_at, updated_at
       FROM conversations WHERE id = ?
     `);
 
     this.stmtListConversations = this.db.prepare(`
-      SELECT id, book_slug, agent_name, pipeline_phase, purpose, title, created_at, updated_at
+      SELECT id, book_slug, agent_name, pipeline_phase, purpose, title, run_id, created_at, updated_at
       FROM conversations WHERE book_slug = ? ORDER BY updated_at DESC
     `);
 
@@ -390,6 +390,7 @@ export class DatabaseService implements IDatabaseService {
       conv.pipelinePhase,
       conv.purpose,
       conv.title,
+      conv.runId ?? null,
     );
 
     const row = this.stmtGetConversation.get(conv.id) as ConversationRow;
@@ -833,6 +834,7 @@ type ConversationRow = {
   pipeline_phase: string | null;
   purpose: string;
   title: string;
+  run_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -942,6 +944,7 @@ function mapConversationRow(row: ConversationRow): Conversation {
     pipelinePhase: row.pipeline_phase as PipelinePhaseId | null,
     purpose: row.purpose as ConversationPurpose,
     title: row.title,
+    ...(row.run_id ? { runId: row.run_id } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -17,6 +17,16 @@ afterEach(() => {
 });
 
 describe('conversations', () => {
+  it('keeps the run a conversation belongs to, and leaves it off when there is none (#87)', () => {
+    const withRun = makeConversation(db, { id: 'conv-r', bookSlug: 'my-book', runId: 'r7' });
+    const without = makeConversation(db, { id: 'conv-n', bookSlug: 'my-book' });
+
+    expect(withRun.runId).toBe('r7');
+    expect(db.getConversation('conv-r')?.runId).toBe('r7');
+    expect(db.listConversations('my-book').find((c) => c.id === 'conv-r')?.runId).toBe('r7');
+    expect(without).not.toHaveProperty('runId');
+  });
+
   it('createConversation persists all fields and stamps timestamps', () => {
     const created = makeConversation(db, {
       id: 'conv-a',

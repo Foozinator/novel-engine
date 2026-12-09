@@ -11,6 +11,8 @@ import type {
   RunLog,
   RunLogMigration,
   RunOutput,
+  RunReport,
+  RunSummary,
 } from '@domain/types';
 import {
   LEGACY_PHASE_SLOTS,
@@ -176,6 +178,87 @@ export class RunLogService implements IRunLogService {
   async projectLegacy(bookSlug: string, log: RunLog): Promise<LegacyStatuses> {
     const current = currentRun(log);
     return projectStatuses(log, current ? await this.isReady(bookSlug, current) : false);
+  }
+
+  async listRuns(bookSlug: string): Promise<RunSummary[]> {
+    const log = await this.load(bookSlug);
+    if (!log.migrated) return [];
+
+    const live = new Map<string, string | null>();
+    const liveContent = async (path: string): Promise<string | null> => {
+      if (!live.has(path)) live.set(path, await this.read(bookSlug, path));
+      return live.get(path) ?? null;
+    };
+
+    const counted = log.runs.filter((r) => r.state !== 'declined' && r.state !== 'proposed');
+    const total = (type: PhaseType) => counted.filter((r) => r.type === type).length;
+    const seen = new Map<PhaseType, number>();
+
+    const summaries: RunSummary[] = [];
+    for (const run of counted) {
+      const n = (seen.get(run.type) ?? 0) + 1;
+      seen.set(run.type, n);
+
+      const def = PHASE_TYPES[run.type];
+      const paths = phaseTypeOutputs(run.type, bookSlug);
+      if (paths.length === 0 || run.state === 'planned') continue;
+
+      const outputs: RunReport[] = [];
+      if (run.state === 'active') {
+        for (const path of paths) {
+          const content = await liveContent(path);
+          if (content !== null) outputs.push({ path, words: countWords(content), where: path });
+        }
+      } else {
+        const later = counted.slice(counted.indexOf(run) + 1);
+        for (const out of run.outputs) {
+          const where = await this.locate(bookSlug, log, out, liveContent);
+          // Content not found anywhere: if no later run has written the file,
+          // the live one is this run's report, changed since.
+          const rewritten = later.some(
+            (r) => (r.state === 'done' || r.state === 'active') && phaseTypeOutputs(r.type, bookSlug).includes(out.path),
+          );
+          const current = where === null && !rewritten ? await liveContent(out.path) : null;
+          outputs.push(
+            current !== null
+              ? { path: out.path, words: countWords(current), where: out.path, edited: true }
+              : { path: out.path, words: out.words, where },
+          );
+        }
+      }
+      summaries.push({
+        id: run.id,
+        type: run.type,
+        label: total(run.type) > 1 ? `${def.label} ${n}` : def.label,
+        agent: def.agent,
+        state: run.state,
+        outputs,
+      });
+    }
+    return summaries;
+  }
+
+  /** Where a recorded output is now: the live file, a recorded archive, or any archive with the same content. */
+  private async locate(
+    bookSlug: string,
+    log: RunLog,
+    out: RunOutput,
+    liveContent: (path: string) => Promise<string | null>,
+  ): Promise<string | null> {
+    const current = await liveContent(out.path);
+    if (current !== null && sha256Text(current) === out.sha256) return out.path;
+
+    for (const note of log.archived) {
+      if (note.path === out.path && note.sha256 === out.sha256 && (await this.read(bookSlug, note.to)) !== null) {
+        return note.to;
+      }
+    }
+    for (const version of (await archiveVersions(this.fs, bookSlug, out.path)).reverse()) {
+      const to = archivePath(out.path, version);
+      const content = await this.read(bookSlug, to);
+      if (content !== null && sha256Text(content) === out.sha256) return to;
+    }
+    return null;
   }
 
   async doneEvents(bookSlug: string, log: RunLog, id: string): Promise<RunEventBody[]> {
