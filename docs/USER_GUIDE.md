@@ -111,7 +111,7 @@ These appear in the phase header and on the spine's current-phase card:
 
 - **Primary action**: each phase has one, such as **Start First Read**, **Build Revision Plan** or **Run Audit**. It opens the phase's conversation. On Build it opens the Exports view. On Publish & Audit it builds the book first if there's no build yet.
 - **Confirm & advance**: shown when the agent has finished.
-- **Mark done**: marks the current phase complete without its agent, for work done elsewhere or a phase you want to skip. Click twice to confirm. First Draft, and usually Mechanical Fixes, are finished this way, because they have no single output file.
+- **Mark done**: marks the current phase complete without its agent, for work done elsewhere or a phase you want to skip. Click twice to confirm. First Draft, and usually Mechanical Fixes, are finished this way, because they have no single output file. If the phase has no new report, the app notes that you skipped it and writes no placeholder file, so the next agent reads only real reports.
 - **← Revert here**: on a completed phase. Moves the pipeline back to that phase; it and every later phase need confirming again. Click twice to confirm. Files aren't deleted, so a reverted phase whose files exist shows as finished and needs **Confirm & advance** again.
 - **Complete Revision** (Revision phase only): saves copies of the reader report, the dev report and the revision plan, then moves on to Second Read. Click twice to confirm.
 
@@ -463,7 +463,7 @@ books/my-novel/
 
 Agents keep working notes in `source/.scratch/` while a long read is running.
 
-The app starts `pipeline-log.jsonl` the first time you open a book and adds to it each time a phase moves. For now it only records; the pipeline still follows `pipeline-state.json`. Older versions of the app ignore it. If you delete it, the app starts it again from the book's current position.
+The app starts `pipeline-log.jsonl` the first time you open a book and adds to it each time a phase moves. It decides where the book is: a phase is ready when its report is new, even if it's the same length as the old one. The app also keeps `pipeline-state.json` up to date, so older versions still open the book where it was. Don't edit either file. If `pipeline-state.json` can't be read, no phase counts as confirmed until you confirm it again. If you delete `pipeline-log.jsonl`, the app starts it again from the book's current position.
 
 ### Customizing Agent Prompts
 

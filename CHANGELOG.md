@@ -4,6 +4,38 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-06] — Pipeline on the run log (#87, PR 2)
+
+### Summary
+
+The run log now decides where a book is. `pipeline:detect` still returns the 15 rows, projected from the log, so the renderer is unchanged. A run is ready when an output differs from the hash recorded when the run started, so a new report of the same length counts. Done on a phase with no new output records a skip and writes no placeholder file. An unreadable `pipeline-state.json` no longer confirms every phase that has files. `PipelineService` still writes `pipeline-state.json` and book status, so an older build opens the book where it was. The `run_id` column on conversations is left for PR 3, which is where the run ID gets used.
+
+### Added
+- `src/application/LogPipelineService.ts` — Implements `IPipelineService` over `IRunLogService`. Migrates opened books, projects rows, records Advance, Done, Complete Revision and Revert, and re-migrates when the state file changed under the log.
+- `src/application/LogPipelineService.test.ts` — Replaces the shadow tests: migration, Advance, refused confirm, Revert, same-length report, skip without a placeholder, unreadable state file, log failure fallback, reported issues.
+
+### Changed
+- `src/application/PipelineService.ts` — `loadPipelineState` tells a missing file from an unreadable one. Unreadable: nothing is auto-confirmed and the file isn't rewritten. A confirm writes a fresh file.
+- `src/application/RunLogService.ts` — `migrate` takes the phases skipped in the earlier epoch and records them as `skipped` (they take no output versions), so a new migration keeps them. `skipEvents`. `isReady` for Draft and Mechanical Fixes also accepts the book status moving on, as the old pipeline did.
+- `src/application/PipelineService.ts` — `detectPhases(bookSlug, skipped?)`: skipped phases count as having their files, because a skip leaves none.
+- `src/domain/interfaces.ts` — `IRunLogService.skipEvents`; `IRunLogService.migrate` and `IPipelineService.detectPhases` take the skipped phases.
+- `src/main/composition.ts` — `pipeline` is `LogPipelineService` (was `ShadowPipelineService`).
+- `src/main/runLogReport.ts` (was `shadowLog.ts`) — `makeRunLogReporter`; reports go to `{userData}/logs/run-log.jsonl`.
+- `src/application/RunLogService.test.ts` — Drives whole books through `LogPipelineService`; the old "known mismatch" expectations are gone.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md`, `docs/architecture/ARCHITECTURE.md`, `DOMAIN.md`, `APPLICATION.md` — Match.
+
+### Removed
+- `src/application/ShadowPipelineService.ts` and its comparison/mismatch reports — The log is no longer compared with the old pipeline; it decides.
+
+### Architecture Impact
+- `IPipelineService` is `LogPipelineService` → (`PipelineService`, `RunLogService`). No new IPC channels.
+
+### Migration Notes
+- `logs/run-log-shadow.jsonl` in the data folder is no longer written; reports go to `logs/run-log.jsonl`. The old file can be deleted.
+- Books migrate on open as in PR 1. Nothing else is written until the author acts.
+
+---
+
 ## [2026-12-06] — Agents leave the run log and drafts/ alone (#87)
 
 ### Summary
