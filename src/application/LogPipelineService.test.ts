@@ -288,4 +288,107 @@ describe('LogPipelineService', () => {
 
     expect((await statuses())['second-read']).toBe('pending-completion');
   });
+
+  describe('passes (#87, PR 4)', () => {
+    it('adds a pass before the current run: the started run goes back to planned and the pass starts', async () => {
+      const { pipeline, events, statuses } = await setup(4, 'active'); // First Assessment is current
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      const before = await events();
+      const current = currentRun(before)!;
+      expect(current.legacyPhase).toBe('first-assessment');
+
+      await pipeline.addPass(SLUG, 'read');
+
+      const log = await events();
+      const plan = await pipeline.getPlan(SLUG);
+      const ids = plan.map((r) => r.id);
+      const added = plan.filter((r) => r.pass === `p${before.maxPass + 1}`);
+      expect(added).toHaveLength(1);
+      expect(added[0]).toMatchObject({ type: 'read', state: 'active', origin: 'author', passKind: 'read', alias: 'first-read' });
+      // It sits right before the run it displaced, which waits.
+      expect(ids.indexOf(added[0].id)).toBe(ids.indexOf(current.id) - 1);
+      expect(log.runs.find((r) => r.id === current.id)?.state).toBe('planned');
+      expect(currentRun(log)?.id).toBe(added[0].id);
+      // Nothing earlier was reverted, and the legacy view still has an active step.
+      expect((await statuses())['first-read']).toBe('active');
+      expect((await statuses())['first-assessment']).toBe('locked');
+      expect((await statuses())['first-draft']).toBe('complete');
+    });
+
+    it('numbers repeated runs and passes in the plan', async () => {
+      const { pipeline } = await setup(4, 'active');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      await pipeline.addPass(SLUG, 'read');
+
+      const reads = (await pipeline.getPlan(SLUG)).filter((r) => r.type === 'read');
+
+      expect(reads.map((r) => r.label)).toEqual(['Read 1', 'Read 2', 'Read 3']);
+      expect(reads.map((r) => r.passLabel)).toEqual(['Assess', 'Read', 'Revision pass']);
+    });
+
+    it('finishing an added run records it and leaves the state file alone', async () => {
+      const { b, pipeline, events, statuses } = await setup(4, 'active');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      await pipeline.addPass(SLUG, 'read');
+      const stateBefore = await readFile(path.join(b.dir, 'pipeline-state.json'), 'utf-8').catch(() => null);
+      await legacyWork(b, 'first-read', 2);
+
+      expect((await statuses())['first-read']).toBe('pending-completion');
+      await pipeline.confirmPhaseAdvancement(SLUG, 'first-read');
+
+      const log = await events();
+      const added = log.runs.find((r) => r.pass === `p${log.maxPass}`)!;
+      expect(added.state).toBe('done');
+      expect(currentRun(log)?.legacyPhase).toBe('first-assessment');
+      expect(currentRun(log)?.state).toBe('active');
+      expect(await readFile(path.join(b.dir, 'pipeline-state.json'), 'utf-8').catch(() => null)).toBe(stateBefore);
+    });
+
+    it('adds a pass at the end when every run is done', async () => {
+      const { pipeline } = await setup(15, 'complete');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+
+      await pipeline.addPass(SLUG, 'copy-edit');
+
+      const plan = await pipeline.getPlan(SLUG);
+      expect(plan.slice(-3).map((r) => [r.type, r.state])).toEqual([
+        ['copy-edit', 'active'],
+        ['fix-plan', 'planned'],
+        ['mechanical-fixes', 'planned'],
+      ]);
+    });
+
+    it('approves and declines runs an agent proposed, and refuses others', async () => {
+      const { runLog, pipeline, events } = await setup(4, 'active');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      const log = await events();
+      const last = log.runs[log.runs.length - 1];
+      await runLog.update(SLUG, async (l) => [
+        { e: 'planned', run: `r${l.maxRun + 1}`, type: 'read', pass: `p${l.maxPass + 1}`, passKind: 'read', after: last.id, origin: 'agent', proposedBy: 'Lumen', reason: 'Try again' },
+        { e: 'planned', run: `r${l.maxRun + 2}`, type: 'read', pass: `p${l.maxPass + 1}`, passKind: 'read', after: `r${l.maxRun + 1}`, origin: 'agent', proposedBy: 'Lumen' },
+      ]);
+      const proposed = (await pipeline.getPlan(SLUG)).filter((r) => r.state === 'proposed');
+      expect(proposed).toHaveLength(2);
+      expect(proposed[0]).toMatchObject({ proposedBy: 'Lumen', reason: 'Try again' });
+
+      await pipeline.approveRun(SLUG, proposed[0].id);
+      await pipeline.declineRun(SLUG, proposed[1].id);
+
+      const plan = await pipeline.getPlan(SLUG);
+      expect(plan.find((r) => r.id === proposed[0].id)?.state).toBe('planned');
+      expect(plan.find((r) => r.id === proposed[1].id)).toBeUndefined(); // declined runs leave the view
+      await expect(pipeline.approveRun(SLUG, proposed[0].id)).rejects.toThrow(/not waiting/);
+    });
+
+    it('has no plan for a book that was never opened', async () => {
+      const { pipeline } = await setup(4, 'active');
+      expect(await pipeline.getPlan(SLUG)).toEqual([]);
+      await expect(pipeline.addPass(SLUG, 'read')).rejects.toThrow(/Open the book/);
+    });
+  });
 });

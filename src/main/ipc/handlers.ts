@@ -3,7 +3,7 @@ import * as fsPromises from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import archiver from 'archiver';
-import { CODEX_CLI_ENABLED } from '@domain/constants';
+import { ADDABLE_PASS_KINDS, CODEX_CLI_ENABLED } from '@domain/constants';
 import type {
   IAuditService,
   IChatService,
@@ -41,6 +41,7 @@ import type {
   BookMeta,
   ConversationPurpose,
   MotifLedger,
+  PassKind,
   PipelinePhaseId,
   QueryStatus,
   QueryTarget,
@@ -625,6 +626,23 @@ export function registerIpcHandlers(
 
   handle('pipeline:runs', (_, bookSlug: string) =>
     services.runLog.listRuns(bookSlug),
+  );
+
+  handle('pipeline:plan', (_, bookSlug: string) =>
+    services.pipeline.getPlan(bookSlug),
+  );
+
+  handle('pipeline:addPass', (_, bookSlug: string, kind: PassKind) => {
+    if (!ADDABLE_PASS_KINDS.includes(kind)) throw new Error(`"${String(kind)}" is not a pass an author can add.`);
+    return services.pipeline.addPass(bookSlug, kind);
+  });
+
+  handle('pipeline:approveRun', (_, bookSlug: string, runId: string) =>
+    services.pipeline.approveRun(bookSlug, runId),
+  );
+
+  handle('pipeline:declineRun', (_, bookSlug: string, runId: string) =>
+    services.pipeline.declineRun(bookSlug, runId),
   );
 
   handle('pipeline:getActive', (_, bookSlug: string) =>

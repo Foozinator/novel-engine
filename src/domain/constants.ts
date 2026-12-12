@@ -210,6 +210,30 @@ export const PASS_TEMPLATES: Record<PassKind, { label: string; types: PhaseType[
   'readiness': { label: 'Readiness check', types: ['readiness'] },
 };
 
+/** The passes an author can add (#87). Conceive and Draft happen once; Ship ends the book. */
+export const ADDABLE_PASS_KINDS: PassKind[] = ['read', 'assess', 'revision', 'copy-edit'];
+
+/**
+ * The legacy phase whose agent, starter prompt and actions a run of each
+ * type uses when it has no legacy phase of its own (an added pass). A
+ * readiness check has none yet.
+ */
+export const PHASE_TYPE_ALIAS: Partial<Record<PhaseType, PipelinePhaseId>> = {
+  'pitch': 'pitch',
+  'scaffold': 'scaffold',
+  'draft': 'first-draft',
+  'read': 'first-read',
+  'assessment': 'first-assessment',
+  'revision-plan': 'revision-plan-1',
+  'revision': 'revision',
+  'copy-edit': 'copy-edit',
+  'fix-plan': 'revision-plan-2',
+  'mechanical-fixes': 'mechanical-fixes',
+  'build': 'build',
+  'publish': 'publish',
+  'query-agents': 'query-agents',
+};
+
 /** A new book's plan. Its 15 runs line up one-to-one with PIPELINE_PHASES. */
 export const DEFAULT_PLAN: PassKind[] = ['conceive', 'draft', 'assess', 'revision', 'copy-edit', 'ship'];
 

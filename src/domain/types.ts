@@ -321,6 +321,27 @@ export type RunSummary = {
   outputs: RunReport[];
 };
 
+/** One run of the plan, for the spine (#87). */
+export type PlanRun = {
+  id: string;
+  type: PhaseType;
+  /** The type's label, numbered when the plan has several runs of it: "Read 2". */
+  label: string;
+  agent: AgentName | null;
+  state: RunState;
+  origin: RunOrigin;
+  pass: string;
+  passKind: PassKind;
+  /** The pass's label, numbered when the plan has several of its kind: "Revision pass 2". */
+  passLabel: string;
+  /** The legacy phase this run replaced, when it came from the default plan. */
+  legacyPhase?: PipelinePhaseId;
+  /** The legacy phase whose agent, starter and actions this run uses. Null: none (a readiness check). */
+  alias: PipelinePhaseId | null;
+  proposedBy?: AgentName;
+  reason?: string;
+};
+
 export type RunLogMigration = {
   /** `remigrated`: a new epoch, because pipeline-state.json changed after the last one. */
   outcome: 'migrated' | 'remigrated' | 'up-to-date';

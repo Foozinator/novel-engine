@@ -28,6 +28,8 @@ import type {
   MotifLedger,
   PipelinePhase,
   RunSummary,
+  PassKind,
+  PlanRun,
   PipelinePhaseId,
   PitchDraft,
   QueryStatus,
@@ -285,6 +287,16 @@ const api = {
     /** The runs that have output files, with where each output lives now (#87). */
     runs: (bookSlug: string): Promise<RunSummary[]> =>
       ipcRenderer.invoke('pipeline:runs', bookSlug),
+    /** Every run of the book's plan, in order (#87). Empty for a book without a log. */
+    plan: (bookSlug: string): Promise<PlanRun[]> =>
+      ipcRenderer.invoke('pipeline:plan', bookSlug),
+    /** Insert a pass before the current run. */
+    addPass: (bookSlug: string, kind: PassKind): Promise<void> =>
+      ipcRenderer.invoke('pipeline:addPass', bookSlug, kind),
+    approveRun: (bookSlug: string, runId: string): Promise<void> =>
+      ipcRenderer.invoke('pipeline:approveRun', bookSlug, runId),
+    declineRun: (bookSlug: string, runId: string): Promise<void> =>
+      ipcRenderer.invoke('pipeline:declineRun', bookSlug, runId),
     markPhaseComplete: (bookSlug: string, phaseId: PipelinePhaseId): Promise<void> =>
       ipcRenderer.invoke('pipeline:markPhaseComplete', bookSlug, phaseId),
     completeRevision: (bookSlug: string): Promise<void> =>

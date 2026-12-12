@@ -1,6 +1,7 @@
 import type { IFileSystemService, IRunLogService } from '@domain/interfaces';
 import type {
   BookStatus,
+  PassKind,
   PhaseStatus,
   PhaseType,
   PipelinePhase,
@@ -22,6 +23,7 @@ import {
   phaseTypeOutputs,
 } from '@domain/constants';
 import { archivePath, archiveVersions } from './archives';
+import { addPassEvents } from './runPlan';
 import {
   countWords,
   currentRun,
@@ -286,6 +288,10 @@ export class RunLogService implements IRunLogService {
       bodies.push({ e: 'started', run: next.id, baseline: await this.baselineOf(bookSlug, next.type) });
     }
     return bodies;
+  }
+
+  addPassEvents(bookSlug: string, log: RunLog, kind: PassKind): Promise<RunEventBody[]> {
+    return addPassEvents(log, kind, (type) => this.baselineOf(bookSlug, type));
   }
 
   // ── Migration ───────────────────────────────────────────────────────────
