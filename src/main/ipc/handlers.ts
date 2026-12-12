@@ -12,6 +12,7 @@ import type {
   IDatabaseService,
   IFileSystemService,
   IPipelineService,
+  IRunLogService,
   IBuildService,
   IRevisionQueueService,
   IMotifLedgerService,
@@ -82,6 +83,7 @@ export interface IpcServices {
   chat: IChatService;
   audit: IAuditService;
   pipeline: IPipelineService;
+  runLog: IRunLogService;
   build: IBuildService;
   usage: IUsageService;
   revisionQueue: IRevisionQueueService;
@@ -619,6 +621,10 @@ export function registerIpcHandlers(
 
   handle('pipeline:detect', (_, bookSlug: string) =>
     services.pipeline.detectPhases(bookSlug),
+  );
+
+  handle('pipeline:runs', (_, bookSlug: string) =>
+    services.runLog.listRuns(bookSlug),
   );
 
   handle('pipeline:getActive', (_, bookSlug: string) =>

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationPurpose, PipelinePhaseId, StreamEvent } from '@domain/types';
 import { AGENT_REGISTRY, CLAUDE_CLI_PROVIDER_ID, DEFAULT_SETTINGS } from '@domain/constants';
+import { RunLogService } from './RunLogService';
 import { ChatService } from './ChatService';
 import { StreamManager } from './StreamManager';
 import { makeDb } from '../test/db';
@@ -59,6 +60,42 @@ function makeHarness(opts: { fsFiles?: Record<string, string>; registryModels?: 
 
 let h: Harness;
 let events: StreamEvent[];
+
+describe('conversation runs (#87)', () => {
+  beforeEach(() => {
+    h = makeHarness({ fsFiles: { 'source/reader-report.md': 'a report', 'about.json': '{}' } });
+  });
+
+  async function planRun(): Promise<RunLogService> {
+    const runLog = new RunLogService(h.fs);
+    await runLog.update('test-book', async () => [
+      { e: 'migrated', from: { file: 'pipeline-state.json', sha256: null, confirmedPhases: null, readable: true }, legacy: {}, batch: 1 },
+      { e: 'planned', run: 'r4', type: 'read', pass: 'p1', passKind: 'read', after: null, origin: 'migration', legacyPhase: 'first-read' },
+    ]);
+    return runLog;
+  }
+
+  it('a pipeline conversation carries the run its phase is; others carry none', async () => {
+    h.chat.setRunLog(await planRun());
+
+    const read = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read' });
+    const other = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Ghostlight', pipelinePhase: 'first-read', purpose: 'voice-setup' });
+    const noRun = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    expect(read.runId).toBe('r4');
+    expect(other.runId).toBeUndefined();
+    expect(noRun.runId).toBeUndefined();
+  });
+
+  it('a failing log does not stop a conversation from being created', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const runLog = await planRun();
+    vi.spyOn(runLog, 'load').mockRejectedValue(new Error('log unreadable'));
+    h.chat.setRunLog(runLog);
+
+    const made = await h.chat.createConversation({ bookSlug: 'test-book', agentName: 'Spark', pipelinePhase: 'pitch' });
+    expect(made.runId).toBeUndefined();
+  });
+});
 
 async function newConversation(
   purpose: ConversationPurpose = 'pipeline',

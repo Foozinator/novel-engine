@@ -103,6 +103,7 @@ src/
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
 │   ├── LogPipelineService.ts                # The pipeline on the run log: projects the 15 rows, records actions; wraps PipelineService (#87)
 │   ├── RunLogService.ts                     # Run log I/O: per-book appends, migration, readiness, legacy projection (#87)
+│   ├── runArchive.ts                        # Keep earlier outputs before a run overwrites them; note archives in the run log (#87)
 │   ├── runLog.ts                            # Run log format: validate and fold pipeline-log.jsonl (#87)
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
 │   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
@@ -273,7 +274,9 @@ RevisionQueueService
 ├── IProviderRegistry (AutoTurnResumer → ProviderRegistry)
 ├── IAgentService (AgentService)
 ├── IDatabaseService (DatabaseService)
-└── ISettingsService (SettingsService)
+├── ISettingsService (SettingsService)
+├── IVersionService (VersionService)
+└── IRunLogService (RunLogService)
 
 MotifLedgerService
 └── IFileSystemService (FileSystemService)

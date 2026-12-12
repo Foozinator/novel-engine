@@ -386,6 +386,7 @@ export function installNovelEngineMock(overrides: BridgeOverrides = {}): NovelEn
     pipeline: {
       detect: vi.fn(async () => []),
       getActive: vi.fn(async () => null),
+      runs: vi.fn(async () => []),
       markPhaseComplete: vi.fn(async () => undefined),
       completeRevision: vi.fn(async () => undefined),
       confirmAdvancement: vi.fn(async () => undefined),

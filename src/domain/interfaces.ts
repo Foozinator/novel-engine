@@ -47,6 +47,7 @@ import type {
   RunEventBody,
   RunLog,
   RunLogMigration,
+  RunSummary,
   PitchDraft,
   ProgressStage,
   ProjectManifest,
@@ -639,6 +640,13 @@ export interface IRunLogService {
 
   /** Events that record `runId` as done with its outputs as they are now, then start the next run. */
   doneEvents(bookSlug: string, log: RunLog, runId: string): Promise<RunEventBody[]>;
+
+  /**
+   * The current epoch's runs that have output files, in plan order, with
+   * where each recorded output lives now (the live file, an archive or nowhere).
+   * An active run lists its live files. A book with no log returns [].
+   */
+  listRuns(bookSlug: string): Promise<RunSummary[]>;
 
   /** Events that record `runId` as skipped, then start the next run. No files are written. */
   skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
