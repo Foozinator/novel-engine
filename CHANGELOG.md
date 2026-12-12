@@ -41,6 +41,24 @@ Runs now carry through the rest of the app. A pipeline conversation records the 
 
 ---
 
+## [2026-12-06] — Refresh six Dependabot bumps on current main
+
+### Summary
+
+The Dependabot PRs (#173–#176, #178, #203) failed at `npm ci`. Their lockfiles were generated before better-sqlite3 13 and Electron 45 landed, so the merge with `main` left `package-lock.json` out of sync. The same bumps are now applied to a lockfile built from current `main`. #177 (Forge 8, archiver 8, minimatch 11) is a major upgrade and is not included.
+
+### Changed
+- `package.json` — `dompurify` 3.4.18 → 3.5.0 (exact pin kept); `undici` ^7.25.0 → ^7.30.3.
+- `package-lock.json` — `cross-spawn` 7.1.2, `terser` 5.51.4, `fast-uri` 3.1.9, `lodash` 4.18.1 (transitive), plus the two direct bumps above.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-06] — Pipeline on the run log (#87, PR 2)
 
 ### Summary
