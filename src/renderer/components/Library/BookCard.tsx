@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { BookStatus, BookSummary } from '@domain/types';
 import { usePipelineStore } from '../../stores/pipelineStore';
 import { Icon } from '../common/Icon';
+import { coverUrl } from '../../utils/assetUrl';
 
 function chipClass(status: BookStatus): string {
   if (status === 'published' || status === 'final') {
@@ -127,7 +128,7 @@ export function BookCard({
           </div>
         ) : (
           <img
-            src={`novel-asset://cover/${book.slug}?t=${coverTimestamp}`}
+            src={coverUrl(book.slug, coverTimestamp)}
             alt=""
             className="aspect-[2/3] w-full rounded-[7px] border border-ne-line object-cover shadow-lg"
             onError={() => setCoverError(true)}

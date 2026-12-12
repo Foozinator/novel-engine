@@ -8,6 +8,8 @@ import type {
   ApprovalAction,
   AuditResult,
   BookDashboardData,
+  ChapterJobStatus,
+  SendMessageParams,
   BookHistoryCounts,
   BookHistoryImportReceipt,
   BookMeta,
@@ -1205,4 +1207,32 @@ export interface IQueryService {
 
   /** Quill researches and fills a single field on an existing target. Streams via onEvent. */
   fillTargetField(bookSlug: string, targetId: string, field: QueryFillableField, onEvent: (event: StreamEvent) => void): Promise<QueryFieldFillResult>;
+}
+
+/**
+ * The calls a chapter job makes into the agents (#73). The implementation
+ * (`src/main/chapterSteps.ts`) also does what the matching IPC channels do:
+ * broadcast stream events, notify, snapshot changed files. A job's calls look
+ * the same to every connected page as the same calls made by hand.
+ */
+export interface IChapterJobSteps {
+  /** Send one message to an agent and wait for the stream to end. Errors arrive as stream events, not exceptions. */
+  sendChat(params: SendMessageParams): Promise<void>;
+  auditChapter(params: { bookSlug: string; chapterSlug: string; conversationId: string; callId: string }): Promise<AuditResult | null>;
+  fixChapter(params: { bookSlug: string; chapterSlug: string; conversationId: string; auditResult: AuditResult; callId: string }): Promise<void>;
+  runMotifAudit(params: { bookSlug: string; callId: string }): Promise<void>;
+}
+
+export interface IChapterJobService {
+  /**
+   * Start a "Draft next chapter" job. Returns once the job is running, not when it ends.
+   * Throws when the book already has a running job, or an agent is already working on it.
+   */
+  start(bookSlug: string): Promise<ChapterJobStatus>;
+  /** Stop the book's running job and abort its agent call. No-op when none runs. */
+  stop(bookSlug: string): void;
+  /** The book's current or last job, or an `idle` status. */
+  getStatus(bookSlug: string): ChapterJobStatus;
+  /** Called with a copy of the status on every change. Returns an unsubscribe function. */
+  onChange(listener: (status: ChapterJobStatus) => void): () => void;
 }

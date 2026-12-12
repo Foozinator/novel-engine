@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
 import '@fontsource-variable/fraunces';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
@@ -14,5 +13,16 @@ if (!rootElement) {
   throw new Error('Root element not found');
 }
 
-const root = createRoot(rootElement);
-root.render(<App />);
+async function start(): Promise<void> {
+  // The desktop preload provides `window.novelEngine`. In a browser served by
+  // the headless server (#73) there is none, so install the web bridge first.
+  // The app is imported afterwards so no module reads the runtime too early.
+  if (!window.novelEngine) {
+    const { installWebBridge } = await import('./bridge/web');
+    await installWebBridge();
+  }
+  const { App } = await import('./App');
+  createRoot(rootElement as HTMLElement).render(<App />);
+}
+
+void start();

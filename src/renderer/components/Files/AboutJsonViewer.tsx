@@ -3,6 +3,7 @@ import { useBookStore } from '../../stores/bookStore';
 import { useChatStore } from '../../stores/chatStore';
 import { openConversationInWorkspace } from '../../stores/workspaceStore';
 import type { BookMeta, BookStatus } from '@domain/types';
+import { coverUrl } from '../../utils/assetUrl';
 
 const ALL_STATUSES: BookStatus[] = [
   'scaffolded', 'outlining', 'first-draft', 'revision-1', 'revision-2', 'copy-edit', 'final', 'published',
@@ -327,7 +328,7 @@ export function AboutJsonViewer({
   }
 
   const typedMeta = meta as Partial<BookMeta>;
-  const coverSrc = `novel-asset://cover/${bookSlug}?t=${coverTimestamp}`;
+  const coverSrc = coverUrl(bookSlug, coverTimestamp);
   const parsedDate = typedMeta.created ? new Date(typedMeta.created) : null;
   const createdDate =
     parsedDate && !isNaN(parsedDate.getTime())

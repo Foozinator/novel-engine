@@ -1,0 +1,55 @@
+/**
+ * What the page is running in (#73). The desktop app gets every feature. A
+ * browser served by the headless server hides or disables the ones that need
+ * the host OS: window controls, folder opening, data folder changes, the
+ * Claude CLI updater, and the page-side auto-draft loop.
+ *
+ * The web bridge (`bridge/web.ts`) sets `window.__spurRuntime` from the
+ * server's `/api/runtime` before the app renders. Without it the page is the
+ * desktop app, so no existing code path changes.
+ */
+export interface Runtime {
+  kind: 'desktop' | 'browser';
+  /** Minimize / maximize / close buttons in the title bar. */
+  windowControls: boolean;
+  /** "Open folder" buttons (the browser can only download files). */
+  openFolders: boolean;
+  /** Change or reset the data folder from Settings. */
+  changeDataFolder: boolean;
+  /** Run `claude update` from the app. */
+  updateCli: boolean;
+  /** The page-side auto-draft loop. Off in the browser: tablets suspend pages. */
+  autoDraft: boolean;
+  /** The server-side "Draft next chapter" job (browser only; the desktop keeps Auto Draft). */
+  chapterJob: boolean;
+  /** Set when the server fixes the web access setting. `null` means the user controls it. */
+  webFetchLocked: boolean | null;
+  /** The name of the environment variable that fixes the data folder, for the Settings note. */
+  dataDirEnv: string;
+}
+
+export const DESKTOP_RUNTIME: Runtime = {
+  kind: 'desktop',
+  windowControls: true,
+  openFolders: true,
+  changeDataFolder: true,
+  updateCli: true,
+  autoDraft: true,
+  chapterJob: false,
+  webFetchLocked: null,
+  dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
+};
+
+declare global {
+  interface Window {
+    __spurRuntime?: Runtime;
+  }
+}
+
+export function getRuntime(): Runtime {
+  return (typeof window !== 'undefined' && window.__spurRuntime) || DESKTOP_RUNTIME;
+}
+
+export function isBrowserRuntime(): boolean {
+  return getRuntime().kind === 'browser';
+}

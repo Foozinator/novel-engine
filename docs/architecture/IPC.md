@@ -1,8 +1,8 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-12 (#73)
 
-Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between application services and the renderer.
+Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. Thin adapter layer between application services and the renderer. Two transports carry the same channels: Electron IPC (desktop) and a WebSocket (headless server, #73).
 
 **Sender check:** `registerIpcHandlers(services, paths, hooks)` takes `paths.isAppUrl` (from `createAppUrlMatcher`, `src/main/appUrl.ts`). Every channel below is registered through a local `handle()` wrapper that throws `Refused <channel>: the call did not come from the app window` unless `event.senderFrame.url` is the app's entry page (packaged: the exact `index.html`, compared as a decoded file path; dev: the Vite server origin).
 
@@ -185,6 +185,16 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 | `verity:fixChapterWithAudit` | invoke | `chatService.fixChapter(params)` with parsed audit result | `void` |
 | `verity:runMotifAudit` | invoke | `chatService.runMotifAudit(params)` | `void` |
 
+### chapterJob:* (#73)
+
+| Channel | Direction | Handler | Returns |
+|---------|-----------|---------|---------|
+| `chapterJob:start` | invoke | `chapterJob.start(bookSlug)`. Rejects when a job is running or an agent is working on the book | `ChapterJobStatus` (running) |
+| `chapterJob:status` | invoke | `chapterJob.getStatus(bookSlug)` | `ChapterJobStatus` |
+| `chapterJob:stop` | invoke | `chapterJob.stop(bookSlug)` | `void` |
+
+`chat:send` and the `verity:*` channels run through `createChapterSteps()` (`src/main/chapterSteps.ts`), the same code the job uses for its agent calls.
+
 ### hot-take:*
 
 | Channel | Direction | Handler | Returns |
@@ -327,13 +337,14 @@ Events from main → renderer (not request/response).
 | `window:unmaximized` | (none) | Main window unmaximize event |
 | `import:generationProgress` | `SourceGenerationEvent` | SourceGenerationService during multi-agent source generation |
 | `motifLedger:normalizing` | `status: 'started' \| 'done' \| 'error', error?: string` | MotifLedgerService during CLI schema normalization |
+| `chapterJob:event` | `ChapterJobStatus` | ChapterDraftJobService on every status change (via `composeApp`), to every client |
 | `query:onStream` | `StreamEvent` | QueryService during Quill streaming (letter generation, target research, field fill) — sent to all windows. Also broadcast on `chat:streamEvent` with `source: 'query'` for CLI Activity panel visibility. |
 
 ---
 
 ## Preload Bridge Shape
 
-Exposed as `window.novelEngine` via `contextBridge.exposeInMainWorld`:
+`createNovelEngineApi(transport)` in `src/bridge/api.ts` builds the object. `src/preload/index.ts` passes it an `ipcRenderer` transport and exposes the result as `window.novelEngine` via `contextBridge.exposeInMainWorld`; the browser build (`src/renderer/bridge/web.ts`) passes it a WebSocket transport. A `BridgeTransport` is `{ invoke(channel, ...args), send(channel, ...args), on(channel, cb) → unsubscribe }`. The shape below is identical on both:
 
 ```typescript
 window.novelEngine: {
@@ -486,6 +497,13 @@ window.novelEngine: {
     runMotifAudit(bookSlug: string, callId?: string): Promise<void>
   }
 
+  chapterJob: {
+    start(bookSlug: string): Promise<ChapterJobStatus>
+    status(bookSlug: string): Promise<ChapterJobStatus>
+    stop(bookSlug: string): Promise<void>
+    onEvent(callback: (status: ChapterJobStatus) => void): () => void
+  }
+
   hotTake: {
     start(bookSlug: string): Promise<{conversationId, callId}>
   }
@@ -605,13 +623,40 @@ Handlers receive `(ctx: CallContext, ...args)`. `ctx.sender` is opaque to handle
 
 ### Channel table checks
 
-`handlers.test.ts` fails when the router's invoke routes differ from the preload's `ipcRenderer.invoke` channels, when its send routes differ from `ipcRenderer.send`, or when the preload's `ipcRenderer.on` channels differ from `PUSH_CHANNELS`. `electronIsolation.test.ts` fails when a file outside `src/main/electron/` and `src/preload/` imports `electron`.
+`handlers.test.ts` fails when the router's invoke routes differ from the `t.invoke` channels in `src/bridge/api.ts`, when its send routes differ from `t.send`, or when the `t.on` channels differ from `PUSH_CHANNELS`. The browser bridge uses the same factory, so it cannot drift. `electronIsolation.test.ts` fails when a file outside `src/main/electron/` and `src/preload/` imports `electron`.
 
 Revision queue events are forwarded to renderer via `revisionQueue.onEvent()` listener registered at the bottom of `registerIpcHandlers`. Also forwards `session:streamEvent` sub-events to `chat:streamEvent` channel with `rev:` prefixed callId, `conversationId` (falls back to `sessionId` if absent), and `source: 'revision'`.
 
 All broadcast sites inject a `source: StreamEventSource` discriminator into stream events so the renderer can filter by origin without fragile string-prefix conventions. The `rev:` prefix on callId is retained for backwards compatibility but `source` is the primary routing signal.
 
 Verity pipeline handlers (`verity:auditChapter`, `verity:fixChapter`, `verity:fixChapterWithAudit`, `verity:runMotifAudit`) emit synthetic `callStart` events via `emitVerityCallStart()` so audit/fix calls appear correctly in the CLI Activity Monitor.
+
+---
+
+## Web Transport (headless server, #73)
+
+`src/server/rpc.ts` binds the same `ChannelRouter` to a WebSocket at `/rpc`. The upgrade needs a valid session cookie and an allowed `Origin`. Frames are JSON (`src/bridge/protocol.ts`):
+
+| Direction | Frame | Meaning |
+|-----------|-------|---------|
+| client → server | `{ t: 'invoke', id, ch, args, uploads? }` | Request/response channel. `uploads` are IDs from `POST /upload` the call may use |
+| client → server | `{ t: 'send', ch, args }` | Fire-and-forget channel |
+| client → server | `{ t: 'resume', ids }` | After a reconnect: results the page still waits for |
+| client → server | `{ t: 'visibility', visible }` | Page on screen; the server skips notifications when any page is |
+| server → client | `{ t: 'ready' }` | Sent after the upgrade |
+| server → client | `{ t: 'result', id, ok, value \| error, downloads }` | Reply to an invoke. `downloads` lists files the call made (`{ id, name }`, fetched from `/download/:id/:name`) |
+| server → client | `{ t: 'event', ch, args }` | A push channel from `PUSH_CHANNELS`, to every socket. `ctx.reply()` goes to the caller's session only |
+| server → client | `{ t: 'notify', title, body }` | `HostAdapter.notify`; the page shows a Web Notification or an in-page notice |
+
+Behaviour:
+- A call keeps running when its socket closes. The result is kept for 10 minutes (200 per session) under the login session; `resume` replays it, and a call still running is delivered to the session's new socket when it finishes. An unknown ID gets an error saying the result is unknown. Push events sent while a page was disconnected are not replayed: pages re-sync from `chat:getActiveStream` and the other status channels.
+- A socket is closed (code 4401) when its login session ends: on `POST /logout`, or when the session is found revoked or expired on a frame or a 30-second heartbeat.
+- Results are JSON: `undefined` becomes `null` and Dates arrive as strings.
+- `ChannelRouter.kind(channel)` rejects an invoke on a send channel and the reverse.
+- `channelGuard.ts` runs before dispatch (see ARCHITECTURE → Security). Refused channels return an error frame. The refused set includes `books:getAbsolutePath` and `books:getCoverImagePath`, which return absolute server paths that only `shell:openPath` consumed (also refused). Browsers load covers from `/asset/cover/:slug`.
+- Dialogs: `WebHost.pickFiles()` returns the call's uploaded files (`ctx.sender` is a `WebCallState { uploads, downloads }`); `saveFile()` returns a new path in `{state}/downloads/<id>/` and records it in `downloads`. The browser bridge replaces `books.uploadCover`, `import.selectFile`, `seriesImport.selectFiles`, `dataFolderImport.selectFolder`, `build.exportZip`, `catalog.exportZip`, `shell.openExternal` and `shell.openPath` accordingly; the first four upload before calling or return the uploaded path.
+
+HTTP routes (`src/server/http.ts`): `GET /login`, `POST /login`, `POST /logout`, `GET /api/runtime`, `GET /api/import-dirs`, `GET /asset/cover/:slug`, `POST /upload` (raw body, `X-Filename` header), `GET /download/:id/:name`, and the web renderer for any other path.
 
 ---
 

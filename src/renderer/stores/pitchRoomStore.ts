@@ -4,6 +4,7 @@ import { PITCH_ROOM_SLUG, bookTitleFromPitch } from '@domain/constants';
 import { randomRespondingStatus } from '@domain/statusMessages';
 import { createStreamHandler } from './streamHandler';
 import { findTitleConflictMessage, ipcErrorMessage, type PitchToBookResult } from '../utils/bookTitle';
+import { newId } from '../utils/uuid';
 
 type PitchRoomState = {
   conversations: Conversation[];
@@ -171,7 +172,7 @@ export const usePitchRoomStore = create<PitchRoomState>((set, get) => ({
 
     const { id: conversationId, agentName } = activeConversation;
 
-    const callId = crypto.randomUUID();
+    const callId = newId();
 
     // Optimistic update: add user message immediately
     const tempMessage: Message = {

@@ -687,6 +687,31 @@ Key behaviors:
 - Letter generation reuses `ChatService.sendMessage` — Quill writes via tool-use OR content is extracted from assistant message
 - All streaming methods (`generateQueryLetter`, `researchTargets`, `fillTargetField`) forward `onEvent` callbacks that the IPC layer broadcasts on both `query:onStream` (for Query Manager UI) and `chat:streamEvent` (for CLI Activity panel with `source: 'query'`)
 
+### ChapterDraftJobService
+
+File: `src/application/ChapterDraftJobService.ts`
+
+Dependencies: `IChatService`, `IFileSystemService`, `IChapterJobSteps` (`createChapterSteps()` in `src/main/chapterSteps.ts`)
+
+Implements: `IChapterJobService`. "Draft next chapter" for the headless server (#73): one pass of the desktop auto-draft loop, run here so it finishes when a browser closes.
+
+| Method | What It Does |
+|--------|-------------|
+| `start(bookSlug)` | Refuses when the book's job is running or `chat.isCliIdle(bookSlug)` is false (both checks and the state change happen with no `await` between, so two starts cannot both pass). Returns the running status; the job continues in the background |
+| `stop(bookSlug)` | Sets the stop flag and calls `chat.abortStream(conversationId)` |
+| `getStatus(bookSlug)` | The current or last status for the book (kept in memory), or `idle` |
+| `onChange(listener)` | Status copies, on every step. `composeApp` forwards them as `chapterJob:event` |
+
+Flow: find or create Verity's first-draft conversation → list chapters → `sendChat(AUTO_DRAFT_PROMPT)` → compare chapter slugs and the assistant messages:
+- a new chapter folder → drafted;
+- no new assistant message → `failed` ("did not respond");
+- a reply containing `DRAFT_COMPLETE` → `done`, outcome `book-complete`;
+- any other reply → `failed`, quoting the first 300 characters of the reply.
+
+After a drafted chapter: audit (up to `MAX_AUDIT_FIX_RETRIES` tries; only failures containing `timed out`, `aborted`, `network` or `fetch` are retried), fix when the severity is at or above `VERITY_AUDIT_FIX_THRESHOLD`, then the motif audit when `bodyChapterCount()` is a multiple of `MOTIF_AUDIT_CADENCE`. `bodyChapterCount()` leaves out front matter (`00-<n>-…`) and back matter (`z<n>…`). A failed audit, fix or motif audit is a warning and the job still ends `done`. A stop ends the job as `stopped`. The stop flag is checked after the conversation is resolved, after the chapter list is read, before the draft call, after it, and before each later step. `stop()` aborts only the draft conversation, so a stop during the periodic motif audit (its own conversation ID) takes effect when the audit ends; the desktop auto-draft loop has the same limit.
+
+Before each audit, fix and motif audit it waits (up to 30 s) for the CLI to be idle.
+
 ---
 
 ## Context Assembly

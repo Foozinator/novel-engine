@@ -61,7 +61,7 @@ beforeEach(async () => {
     notifications: auto(), version: auto(), providerRegistry: auto(),
     manuscriptImport: auto(), sourceGeneration: auto(), series: auto(),
     seriesImport: auto(), helper: auto(), findReplace: auto(),
-    dashboard: auto(), statistics: auto(), query: auto(),
+    dashboard: auto(), statistics: auto(), query: auto(), chapterJob: auto(),
   };
   hooks = { onActiveBookChanged: vi.fn<(slug: string) => void>() };
 
@@ -89,20 +89,20 @@ describe('channel table', () => {
   const quoted = (source: string, call: string): string[] =>
     [...source.matchAll(new RegExp(`${call}\\(\\s*'([^']+)'`, 'g'))].map((m) => m[1]);
 
-  it('matches the preload bridge exactly: every invoke/send has a route and every route has a caller', async () => {
-    const preloadSource = await readFile(new URL('../../preload/index.ts', import.meta.url), 'utf-8');
+  it('matches the shared bridge (preload and browser) exactly: every invoke/send has a route and every route has a caller', async () => {
+    const bridgeSource = await readFile(new URL('../../bridge/api.ts', import.meta.url), 'utf-8');
     const table = router.table();
-    const invoked = quoted(preloadSource, 'ipcRenderer\\.invoke');
-    const sent = quoted(preloadSource, 'ipcRenderer\\.send');
+    const invoked = quoted(bridgeSource, 't\\.invoke');
+    const sent = quoted(bridgeSource, 't\\.send');
 
     const routed = (kind: 'invoke' | 'send') => table.filter((r) => r.kind === kind).map((r) => r.channel).sort();
-    expect(routed('invoke'), 'invoke routes vs preload invoke()').toEqual([...new Set(invoked)].sort());
-    expect(routed('send'), 'send routes vs preload send()').toEqual([...new Set(sent)].sort());
+    expect(routed('invoke'), 'invoke routes vs bridge invoke()').toEqual([...new Set(invoked)].sort());
+    expect(routed('send'), 'send routes vs bridge send()').toEqual([...new Set(sent)].sort());
   });
 
-  it('push channels match the events the preload bridge subscribes to', async () => {
-    const preloadSource = await readFile(new URL('../../preload/index.ts', import.meta.url), 'utf-8');
-    const subscribed = [...new Set(quoted(preloadSource, 'ipcRenderer\\.on'))].sort();
+  it('push channels match the events the shared bridge subscribes to', async () => {
+    const bridgeSource = await readFile(new URL('../../bridge/api.ts', import.meta.url), 'utf-8');
+    const subscribed = [...new Set(quoted(bridgeSource, 't\\.on'))].sort();
     expect(subscribed).toEqual([...PUSH_CHANNELS].sort());
   });
 
@@ -409,6 +409,58 @@ describe('verity namespace', () => {
     const auditCall = svc.audit.auditChapter.mock.calls[0][0] as Record<string, unknown>;
     expect(auditCall).toMatchObject({ bookSlug: 'book-a', chapterSlug: '01-first', conversationId: 'conv-7' });
     expect(result).toEqual({ chapter: '01' });
+  });
+});
+
+describe('verity namespace: fix channels', () => {
+  const verdict = { chapter: '01-first', violations: [], summary: { total: 3, by_type: {}, severity: 'heavy' } };
+
+  it('verity:fixChapterWithAudit parses the audit JSON and tags the stream as a fix', async () => {
+    svc.audit.fixChapter.mockImplementation(async ({ onEvent }: { onEvent: (e: Record<string, unknown>) => void }) => {
+      onEvent({ type: 'textDelta', text: 'fixing' });
+    });
+
+    await invoke('verity:fixChapterWithAudit', 'book-a', '01-first', 'conv-1', JSON.stringify(verdict), 'call-9');
+
+    const fixCall = svc.audit.fixChapter.mock.calls[0][0] as Record<string, unknown>;
+    expect(fixCall).toMatchObject({ bookSlug: 'book-a', chapterSlug: '01-first', conversationId: 'conv-1', auditResult: verdict });
+    expect(events.broadcast).toHaveBeenCalledWith('chat:streamEvent', {
+      type: 'textDelta', text: 'fixing', callId: 'call-9', conversationId: 'conv-1', source: 'fix',
+    });
+  });
+
+  it('verity:fixChapter sends an empty clean audit', async () => {
+    await invoke('verity:fixChapter', 'book-a', '01-first', 'conv-1', 'call-2');
+    const fixCall = svc.audit.fixChapter.mock.calls[0][0] as { auditResult: { summary: { total: number; severity: string } } };
+    expect(fixCall.auditResult.summary).toMatchObject({ total: 0, severity: 'clean' });
+  });
+
+  it('verity:runMotifAudit loads settings and tags the stream as a motif audit', async () => {
+    svc.audit.runMotifAudit.mockImplementation(async ({ onEvent }: { onEvent: (e: Record<string, unknown>) => void }) => {
+      onEvent({ type: 'done' });
+    });
+    await invoke('verity:runMotifAudit', 'book-a', 'call-3');
+    expect(svc.audit.runMotifAudit.mock.calls[0][0]).toMatchObject({ bookSlug: 'book-a', appSettings: settings.current });
+    expect(events.broadcast).toHaveBeenCalledWith('chat:streamEvent', expect.objectContaining({ callId: 'call-3', source: 'motif-audit' }));
+  });
+});
+
+describe('chapterJob namespace (#73)', () => {
+  it('forwards start, status and stop to the job service', async () => {
+    svc.chapterJob.start.mockResolvedValue({ state: 'running' });
+    svc.chapterJob.getStatus.mockReturnValue({ state: 'idle' });
+
+    expect(await invoke('chapterJob:start', 'book-a')).toEqual({ state: 'running' });
+    expect(svc.chapterJob.start).toHaveBeenCalledWith('book-a');
+    expect(await invoke('chapterJob:status', 'book-a')).toEqual({ state: 'idle' });
+    expect(svc.chapterJob.getStatus).toHaveBeenCalledWith('book-a');
+    await invoke('chapterJob:stop', 'book-a');
+    expect(svc.chapterJob.stop).toHaveBeenCalledWith('book-a');
+  });
+
+  it('passes a refused start back to the caller as an error', async () => {
+    svc.chapterJob.start.mockRejectedValue(new Error('A chapter job is already running for this book.'));
+    await expect(invoke('chapterJob:start', 'book-a')).rejects.toThrow(/already running/);
   });
 });
 

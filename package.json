@@ -13,6 +13,9 @@
     "package": "electron-forge package",
     "make": "electron-forge make",
     "publish": "electron-forge publish",
+    "build:web": "vite build --config vite.web.config.ts",
+    "build:server": "vite build --config vite.server.config.ts && npm run build:web",
+    "serve": "node scripts/ensure-native-abi.js && node .vite/server/main.cjs",
     "download-pandoc": "node scripts/download-pandoc.js",
     "generate-icons": "node scripts/generate-icons.js",
     "agent-hashes": "node scripts/agent-hashes.js",
@@ -52,6 +55,7 @@
     "@types/electron-squirrel-startup": "^1.0.2",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
+    "@types/ws": "^8.18.2",
     "@typescript-eslint/eslint-plugin": "^5.62.0",
     "@typescript-eslint/parser": "^5.62.0",
     "@vitejs/plugin-react": "^4.3.0",
@@ -83,6 +87,7 @@
     "react-dom": "^18.3.0",
     "recharts": "^3.8.1",
     "undici": "^7.30.3",
+    "ws": "^8.23.0",
     "zustand": "^5.0.0"
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useChatStore } from '../stores/chatStore';
 import { openConversationInWorkspace } from '../stores/workspaceStore';
+import { newId } from '../utils/uuid';
 
 /**
  * Chapter Deep Dive — triggers a scoped Lumen analysis of a chapter draft.
@@ -20,7 +21,7 @@ export function useChapterDeepDive(activeSlug: string): {
 
       setIsDeepDiving(true);
       try {
-        const callId = crypto.randomUUID();
+        const callId = newId();
 
         // Create the Lumen conversation in the chatStore (sets activeConversation)
         await useChatStore.getState().createConversation('Lumen', activeSlug, null, 'pipeline');
