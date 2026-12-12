@@ -27,6 +27,9 @@ const REFUSED: Record<string, string> = {
   'dataFolder:change': 'The data folder is set by NOVEL_ENGINE_DATA_DIR on the server.',
   'dataFolder:reset': 'The data folder is set by NOVEL_ENGINE_DATA_DIR on the server.',
   'shell:openPath': 'Files cannot be opened on the server. Download them instead.',
+  // These return an absolute path on the server. Only `shell:openPath` consumes one, and it is refused above.
+  'books:getAbsolutePath': 'Server paths are not available in a browser. Download the file instead.',
+  'books:getCoverImagePath': 'Server paths are not available in a browser. Use /asset/cover/<slug>.',
 };
 
 /** Fire-and-forget window controls have no meaning in a browser. */

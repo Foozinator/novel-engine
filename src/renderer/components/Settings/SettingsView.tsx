@@ -560,8 +560,8 @@ function WebAccessSection(): React.ReactElement {
       </HelpText>
       {locked !== null && (
         <HelpText>
-          On this server the setting is read-only. The operator sets it with SPUR_ALLOW_WEB_FETCH in the compose file
-          and restarts the server.
+          On this server the setting is read-only. The operator sets it with SPUR_ALLOW_WEB_FETCH in the server&apos;s
+          environment and restarts the server.
         </HelpText>
       )}
     </section>
@@ -909,7 +909,7 @@ function DataFolderSection(): React.ReactElement {
           )}
           {!getRuntime().changeDataFolder && (
             <p className="text-xs text-amber-700 dark:text-amber-300">
-              This server's data folder is set by {getRuntime().dataDirEnv}. Change it in the compose file.
+              This server's data folder is set by {getRuntime().dataDirEnv}. Change it in the server&apos;s environment and restart the server.
             </p>
           )}
           <div className="flex flex-wrap gap-2">

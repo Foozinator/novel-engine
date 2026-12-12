@@ -4,6 +4,28 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-12] — Headless server: fixes from the live browser check (#73)
+
+### Summary
+
+A live check of the headless server in Chromium on a throwaway book (PR #215) found two small problems, both fixed here. Browsers could read absolute server paths through two channels that only fed the desktop-only `shell:openPath`, and two Settings messages told operators to use a compose file that does not exist yet (#74). The check also saw an empty live-text buffer on a reconnected page; that is covered in the PR discussion, not changed here.
+
+### Changed
+- `src/server/channelGuard.ts` — Refuses `books:getAbsolutePath` and `books:getCoverImagePath` from browsers. Their only consumer, `shell:openPath`, was already refused, and covers load from `/asset/cover/:slug`.
+- `src/renderer/components/Settings/SettingsView.tsx` — The Web Access and Data Folder messages say "the server's environment" instead of "the compose file".
+- `docs/SERVER.md`, `docs/architecture/IPC.md` — Document the refused channels.
+
+### Added
+- `src/server/channelGuard.test.ts` — Tests the refused path channels.
+
+### Architecture Impact
+None — no wiring changes. Two more channels are refused for browser callers.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-11-27] — Headless server: "Draft next chapter" as a server-side job (#73, part 2)
 
 ### Summary

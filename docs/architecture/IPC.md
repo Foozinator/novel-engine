@@ -651,7 +651,7 @@ Behaviour:
 - A socket is closed (code 4401) when its login session ends: on `POST /logout`, or when the session is found revoked or expired on a frame or a 30-second heartbeat.
 - Results are JSON: `undefined` becomes `null` and Dates arrive as strings.
 - `ChannelRouter.kind(channel)` rejects an invoke on a send channel and the reverse.
-- `channelGuard.ts` runs before dispatch (see ARCHITECTURE → Security). Refused channels return an error frame.
+- `channelGuard.ts` runs before dispatch (see ARCHITECTURE → Security). Refused channels return an error frame. The refused set includes `books:getAbsolutePath` and `books:getCoverImagePath`, which return absolute server paths that only `shell:openPath` consumed (also refused). Browsers load covers from `/asset/cover/:slug`.
 - Dialogs: `WebHost.pickFiles()` returns the call's uploaded files (`ctx.sender` is a `WebCallState { uploads, downloads }`); `saveFile()` returns a new path in `{state}/downloads/<id>/` and records it in `downloads`. The browser bridge replaces `books.uploadCover`, `import.selectFile`, `seriesImport.selectFiles`, `dataFolderImport.selectFolder`, `build.exportZip`, `catalog.exportZip`, `shell.openExternal` and `shell.openPath` accordingly; the first four upload before calling or return the uploaded path.
 
 HTTP routes (`src/server/http.ts`): `GET /login`, `POST /login`, `POST /logout`, `GET /api/runtime`, `GET /api/import-dirs`, `GET /asset/cover/:slug`, `POST /upload` (raw body, `X-Filename` header), `GET /download/:id/:name`, and the web renderer for any other path.
