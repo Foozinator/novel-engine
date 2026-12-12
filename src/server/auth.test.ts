@@ -24,7 +24,10 @@ describe('AuthStore', () => {
 
     const stored = fs.readFileSync(path.join(dir, TOKEN_FILE), 'utf-8');
     expect(stored).not.toContain(token as string);
-    expect(fs.statSync(path.join(dir, TOKEN_FILE)).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX modes (files report 0o666), so the permission check is Unix-only.
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(path.join(dir, TOKEN_FILE)).mode & 0o777).toBe(0o600);
+    }
 
     expect(await auth.verifyToken(token as string)).toBe(true);
     expect(await auth.verifyToken('wrong')).toBe(false);

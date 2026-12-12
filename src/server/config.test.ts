@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config';
 
@@ -24,7 +25,7 @@ describe('loadConfig', () => {
       secureCookie: false,
       importDir: null,
       allowedOrigins: ['http://localhost:8420', 'http://127.0.0.1:8420'],
-      webRoot: '/app/.vite/web',
+      webRoot: path.join(path.resolve('/app'), '.vite', 'web'),
     });
   });
 
@@ -51,7 +52,7 @@ describe('loadConfig', () => {
   it('reads the page-fetch switch and the import folder', () => {
     const c = loadConfig({ ...base, SPUR_ALLOW_WEB_FETCH: 'true', SPUR_IMPORT_DIR: '/mnt/import' }, '/app');
     expect(c.allowWebFetch).toBe(true);
-    expect(c.importDir).toBe('/mnt/import');
+    expect(c.importDir).toBe(path.resolve('/mnt/import'));
     expect(() => loadConfig({ ...base, SPUR_IMPORT_DIR: 'rel' }, '/app')).toThrow(/SPUR_IMPORT_DIR/);
   });
 });

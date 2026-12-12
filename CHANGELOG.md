@@ -15,6 +15,9 @@ A live check of the headless server in Chromium on a throwaway book (PR #215) fo
 - `src/renderer/components/Settings/SettingsView.tsx` — The Web Access and Data Folder messages say "the server's environment" instead of "the compose file".
 - `docs/SERVER.md`, `docs/architecture/IPC.md` — Document the refused channels.
 
+### Fixed
+- `src/server/auth.test.ts`, `src/server/config.test.ts` — Three tests assumed POSIX: a `0o600` file mode (Windows reports `0o666`) and `/`-style paths (Windows resolves them to `D:\...`). The mode check is now Unix-only and the path expectations go through `path.resolve`. The server code was already correct.
+
 ### Added
 - `src/server/channelGuard.test.ts` — Tests the refused path channels.
 
