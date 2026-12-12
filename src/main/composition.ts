@@ -288,8 +288,9 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     runLog,
     makeRunLogReporter(userDataPath).report,
   );
+  chat.setRunLog(runLog);
   const build = new BuildService(fs, pandocPath, booksDir);
-  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version);
+  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version, runLog);
   const motifLedger = new MotifLedgerService(fs, providers, settings);
   motifLedger.setNormalizationCallback((status, error) => {
     events.broadcast('motifLedger:normalizing', status, error);
@@ -401,7 +402,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   let disposed = false;
   return {
     services: {
-      settings, agents, db, fs, chat, audit, pipeline, build, usage, revisionQueue, motifLedger,
+      settings, agents, db, fs, chat, audit, pipeline, runLog, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
       query: queryService, claudeCliUpdate, fableAccess, quota, chapterJob,

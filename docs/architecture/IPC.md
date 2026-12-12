@@ -142,6 +142,7 @@ Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. 
 | Channel | Direction | Handler | Returns |
 |---------|-----------|---------|---------|
 | `pipeline:detect` | invoke | `pipeline.detectPhases(bookSlug)` | `PipelinePhase[]` |
+| `pipeline:runs` | invoke | `runLog.listRuns(bookSlug)` | `RunSummary[]` |
 | `pipeline:getActive` | invoke | `pipeline.getActivePhase(bookSlug)` | `PipelinePhase \| null` |
 | `pipeline:markPhaseComplete` | invoke | `pipeline.markPhaseComplete(bookSlug, phaseId)` | `void` |
 | `pipeline:completeRevision` | invoke | `pipeline.completeRevision(bookSlug)` | `void` |
@@ -455,6 +456,7 @@ window.novelEngine: {
   pipeline: {
     detect(bookSlug: string): Promise<PipelinePhase[]>
     getActive(bookSlug: string): Promise<PipelinePhase | null>
+    runs(bookSlug: string): Promise<RunSummary[]>
     markPhaseComplete(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>
     completeRevision(bookSlug: string): Promise<void>
     confirmAdvancement(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>

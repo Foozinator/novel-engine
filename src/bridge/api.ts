@@ -27,6 +27,7 @@ import type {
   MotifLedger,
   PipelinePhase,
   PipelinePhaseId,
+  RunSummary,
   PitchDraft,
   QueryStatus,
   QueryTarget,
@@ -284,6 +285,9 @@ export function createNovelEngineApi(t: BridgeTransport) {
       t.invoke('pipeline:detect', bookSlug),
     getActive: (bookSlug: string): Promise<PipelinePhase | null> =>
       t.invoke('pipeline:getActive', bookSlug),
+    /** The runs that have output files, with where each output lives now (#87). */
+    runs: (bookSlug: string): Promise<RunSummary[]> =>
+      t.invoke('pipeline:runs', bookSlug),
     markPhaseComplete: (bookSlug: string, phaseId: PipelinePhaseId): Promise<void> =>
       t.invoke('pipeline:markPhaseComplete', bookSlug, phaseId),
     completeRevision: (bookSlug: string): Promise<void> =>
