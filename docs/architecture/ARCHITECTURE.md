@@ -101,6 +101,7 @@ src/
 │   ├── ChatService.ts                       # Full send→stream→save orchestration (via CLI)
 │   ├── ChapterValidator.ts                  # Validates/corrects chapter file placement
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
+│   ├── runPlan.ts                           # Plan view, add-a-pass events, run-context block (#87, PR 4)
 │   ├── LogPipelineService.ts                # The pipeline on the run log: projects the 15 rows, records actions; wraps PipelineService (#87)
 │   ├── RunLogService.ts                     # Run log I/O: per-book appends, migration, readiness, legacy projection (#87)
 │   ├── runArchive.ts                        # Keep earlier outputs before a run overwrites them; note archives in the run log (#87)

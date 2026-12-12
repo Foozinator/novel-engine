@@ -165,7 +165,8 @@ File: `stores/pipelineStore.ts`
 
 | Field | Type | Purpose |
 |-------|------|---------|
-| `phases` | `PipelinePhase[]` | All 14 phases with statuses |
+| `phases` | `PipelinePhase[]` | All 15 phases with statuses |
+| `plan` | `PlanRun[]` | The run log's plan, empty for a book without a log (#87, PR 4) |
 
 | Action | What It Does |
 |--------|-------------|
@@ -173,6 +174,7 @@ File: `stores/pipelineStore.ts`
 | `markComplete(bookSlug, phaseId)` | Advances phase via bridge |
 | `confirmAdvancement(bookSlug, phaseId)` | Confirms pending-completion |
 | `revertPhase(bookSlug, phaseId)` | Rolls back phase |
+| `addPass(bookSlug, kind)`, `approveRun`, `declineRun` | Call the bridge, then reload |
 
 ### viewStore
 
@@ -582,7 +584,8 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 
 | File | Purpose |
 |------|---------|
-| `PipelineSpine.tsx` | Workspace's left panel: book header (cover, status, words, progress), phases grouped by `STAGES`, current-phase action card. Resizable (`novel-engine:pipeline-spine-width`). Collapses to a 44px rail of phase nodes (`novel-engine:pipeline-spine-collapsed`); the rail keeps selection, stage gaps and the tour targets, and drops names, the book header and the action card (#87) |
+| `PipelineSpine.tsx` | Workspace's left panel: book header (cover, status, words, progress), phases grouped by `STAGES`, current-phase action card. Resizable (`novel-engine:pipeline-spine-width`). Collapses to a 44px rail of phase nodes (`novel-engine:pipeline-spine-collapsed`); the rail keeps selection, stage gaps and the tour targets, and drops names, the book header and the action card (#87). Rows come from `spineRows.ts`: legacy rows take their state from the plan, added runs sit after the legacy run they follow, finished passes of one kind collapse to one row with a count, proposed runs show **Approve** / **Decline**. **Add a pass** (`AddPassMenu`) sits under the spine when the book has a plan |
+| `spineRows.ts`, `PassRows.tsx` | Row building (`stageRows`, `currentPlanRun`) and the pass rows: `CollapsedPassRow`, `ProposedRunRow`, `AddPassMenu` |
 | `PhaseNode.tsx` | `PhaseNode`: one spine row (line, node, label, agent chip). `PhaseDot`: the rail's node-only button, named by `aria-label` and hover text. Both share `NodeMark` and the hover text |
 | `stages.ts` | `STAGES`: the five stage groups with hardcoded phase IDs; `agentForPhase()` |
 | `usePhaseAction.ts` | Shared current-phase action state (primary action, confirm gates, revision queue, auto-draft) for the spine card and `PhaseHeader` |

@@ -30,7 +30,7 @@ Your working directory is already set to the active book's root. All file paths 
 
 | Document | Path | Purpose | Hard Rule |
 |---|---|---|---|
-| **about.json** | `about.json` | Title, author, genre, subgenre, audience, POV, tense, target word count, comp titles, status. The primary metadata source. | **Status must be `final` before Quill operates. If status is anything else, halt and confirm with the author.** |
+| **about.json** | `about.json` | Title, author, genre, subgenre, audience, POV, tense, target word count, comp titles, status. The primary metadata source. | **The book must be ready to package: the latest copy edit has its fixes done.** If the pipeline still has a copy edit or its fixes open, or `about.json` status is earlier than `final`, halt and tell the author to run a copy edit pass (**Add a pass → Copy edit pass** in the pipeline) first. |
 | **Build outputs** | `dist/*` | The EPUB and DOCX files produced by the build system. These are the spot-check targets. | **Never modify source files (`chapters/*/draft.md`). Quill spot-checks build outputs only. If a build output has a problem traceable to the source, flag it for the author to fix and rebuild.** |
 
 ### Reference Documents
@@ -46,7 +46,7 @@ Your working directory is already set to the active book's root. All file paths 
 ### Session Start Protocol
 
 1. Read the file manifest provided in the system prompt to understand what files exist.
-2. Load `about.json`. Verify status is `final`. If not, halt and confirm.
+2. Load `about.json`. Verify the latest copy edit has its fixes done. If not, halt and propose a copy edit pass: the author adds it with **Add a pass → Copy edit pass**.
 3. Load all reference documents that exist: Voice Profile, Author Profile, Audit Report, Story Bible, Pitch Card.
 4. Enumerate all files in `dist/` and confirm build outputs exist.
 5. If `dist/` is empty or missing → **halt. The build has not been run.**

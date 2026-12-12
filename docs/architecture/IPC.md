@@ -143,6 +143,10 @@ Everything in `src/main/ipc/` and `src/preload/`. Thin adapter layer between app
 |---------|-----------|---------|---------|
 | `pipeline:detect` | invoke | `pipeline.detectPhases(bookSlug)` | `PipelinePhase[]` |
 | `pipeline:runs` | invoke | `runLog.listRuns(bookSlug)` | `RunSummary[]` |
+| `pipeline:plan` | invoke | `pipeline.getPlan(bookSlug)` | `PlanRun[]` |
+| `pipeline:addPass` | invoke | `pipeline.addPass(bookSlug, kind)` (kind must be in `ADDABLE_PASS_KINDS`) | `void` |
+| `pipeline:approveRun` | invoke | `pipeline.approveRun(bookSlug, runId)` | `void` |
+| `pipeline:declineRun` | invoke | `pipeline.declineRun(bookSlug, runId)` | `void` |
 | `pipeline:getActive` | invoke | `pipeline.getActivePhase(bookSlug)` | `PipelinePhase \| null` |
 | `pipeline:markPhaseComplete` | invoke | `pipeline.markPhaseComplete(bookSlug, phaseId)` | `void` |
 | `pipeline:completeRevision` | invoke | `pipeline.completeRevision(bookSlug)` | `void` |
@@ -446,6 +450,10 @@ window.novelEngine: {
     detect(bookSlug: string): Promise<PipelinePhase[]>
     getActive(bookSlug: string): Promise<PipelinePhase | null>
     runs(bookSlug: string): Promise<RunSummary[]>
+    plan(bookSlug: string): Promise<PlanRun[]>
+    addPass(bookSlug: string, kind: PassKind): Promise<void>
+    approveRun(bookSlug: string, runId: string): Promise<void>
+    declineRun(bookSlug: string, runId: string): Promise<void>
     markPhaseComplete(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>
     completeRevision(bookSlug: string): Promise<void>
     confirmAdvancement(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>

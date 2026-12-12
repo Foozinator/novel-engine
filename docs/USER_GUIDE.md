@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-12
 
 ---
 
@@ -118,6 +118,10 @@ These appear in the phase header and on the spine's current-phase card:
 ### Auto Draft (First Draft)
 
 **Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**.
+
+### Add a Pass
+
+**Add a pass** (under the spine) inserts another round before the step you're on: **Read**, **Assess**, **Revision pass** or **Copy edit pass**. Nothing is reverted. If you were midway through a step, it waits and the new pass starts first. Added steps appear on the spine between the usual phases, numbered ("Read 3"), and use the same agent as their phase. Finished passes of one kind collapse into one row with a count (×2). **Confirm & advance** and **Mark done** work on an added step as on any other. You can't revert an added pass. A pass an agent proposes shows **Approve** and **Decline**. Each agent's chat is told which step it is and which earlier reports to read (an assessment gets every reader report since the last one). Opening the book in an older version of the app drops added passes from the plan.
 
 ### Earlier Reports Are Kept
 

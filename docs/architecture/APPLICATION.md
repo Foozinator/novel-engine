@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-12
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -328,6 +328,8 @@ Every action first brings the log up to date, then appends its events plus a `le
 - A new report with the same word count as the one it replaces counts as new work (#87).
 - After a revert past several phases, leftover work counts differently: a book reverted before migration has later runs start fresh; a reopened read keeps its report even after Complete Revision archived it.
 - Done on a phase with no new output records a skip. The old pipeline wrote a stub file that later agents read as the report.
+
+**Passes (#87, PR 4).** `getPlan`, `addPass`, `approveRun` and `declineRun` run through `runPlan.ts` (`planView`, `addPassEvents`). `addPass` inserts a pass's runs before the current run and leaves everything before it alone; a started current run is `deferred` and the pass's first run starts. A phase ID resolves to the current run when that run has no legacy phase and its type's alias (`PHASE_TYPE_ALIAS`) is the ID, so the spine's actions and starters work on added runs. Confirm, Done and Complete Revision on an added run write the log only. `projectStatuses` shows the current added run on its alias row. `RunLogService.runContext` builds the "This run" block (`runContextText`): an assessment lists every done reader report since the last assessment, a plan lists the latest assessment and reports since the last plan, a revision lists its plan, a read says to read cold. `ChatService` adds it to the system prompt through `ContextBuilder`'s `runContextSection`.
 
 ### BuildService
 
