@@ -25,7 +25,8 @@ import type {
   StreamSessionRecord,
 } from '@domain/types';
 import { nanoid } from 'nanoid';
-import { VERITY_PHASE_FILES, VERITY_LEDGER_FILE, AGENT_REGISTRY, PHASE_OUTPUT_FILES, PHASE_OUTPUT_CONTENT_MARKERS, CLAUDE_CLI_PROVIDER_ID, MAX_CALL_CONTEXT_TOKENS, isFullPassAction } from '@domain/constants';
+import { VERITY_PHASE_FILES, VERITY_LEDGER_FILE, AGENT_REGISTRY, PHASE_OUTPUT_FILES, PHASE_OUTPUT_CONTENT_MARKERS, CLAUDE_CLI_PROVIDER_ID, MAX_CALL_CONTEXT_TOKENS, isFullPassAction, PHASE_TYPE_ALIAS } from '@domain/constants';
+import { currentRun } from './runLog';
 import { randomPreparingStatus, randomWaitingStatus } from '@domain/statusMessages';
 import { ContextBuilder } from './ContextBuilder';
 import { readAuthorProfile } from './context/readAuthorProfile';
@@ -531,7 +532,10 @@ export class ChatService implements IChatService {
     if ((purpose ?? 'pipeline') === 'pipeline' && pipelinePhase && this.runLog) {
       try {
         const log = await this.runLog.load(bookSlug);
-        runId = log.runs.find((r) => r.legacyPhase === pipelinePhase)?.id ?? null;
+        // An added pass shares its phase's agent: its current run owns the conversation.
+        const current = currentRun(log);
+        const added = current && !current.legacyPhase && PHASE_TYPE_ALIAS[current.type] === pipelinePhase ? current : null;
+        runId = (added ?? log.runs.find((r) => r.legacyPhase === pipelinePhase))?.id ?? null;
       } catch (err) {
         console.warn('[ChatService] Could not look up the run for a new conversation:', err);
       }

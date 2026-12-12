@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
-import type { PipelinePhase, PipelinePhaseId, PhaseStatus } from '@domain/types';
+import type { PipelinePhase, PipelinePhaseId, PhaseStatus, PlanRun } from '@domain/types';
 import { PipelineSpine } from './PipelineSpine';
 import { useBookStore } from '../../stores/bookStore';
 import { usePipelineStore } from '../../stores/pipelineStore';
@@ -139,5 +139,39 @@ describe('PipelineSpine collapse', () => {
 
     expect(container.querySelector('[data-tour="pipeline-spine"]')).not.toBeNull();
     expect(container.querySelector('[data-tour="pipeline-phase-pitch"]')).not.toBeNull();
+  });
+
+  describe('passes (#87)', () => {
+    const PLAN: PlanRun[] = [
+      { id: 'r1', type: 'pitch', label: 'Story Pitch', agent: 'Spark', state: 'done', origin: 'template', pass: 'p1', passKind: 'conceive', passLabel: 'Conceive', legacyPhase: 'pitch', alias: 'pitch' },
+      { id: 'r2', type: 'scaffold', label: 'Story Scaffold', agent: 'Verity', state: 'active', origin: 'template', pass: 'p1', passKind: 'conceive', passLabel: 'Conceive', legacyPhase: 'scaffold', alias: 'scaffold' },
+      { id: 'r3', type: 'scaffold', label: 'Pitch again', agent: 'Spark', state: 'proposed', origin: 'agent', pass: 'p2', passKind: 'read', passLabel: 'Read', alias: 'pitch', proposedBy: 'Lumen', reason: 'Try a second angle' },
+    ];
+
+    it('offers Add a pass and calls the bridge with the chosen kind', async () => {
+      renderSpine(PHASES.slice(0, 2));
+      usePipelineStore.setState({ plan: PLAN.slice(0, 2) });
+
+      fireEvent.click(await screen.findByRole('button', { name: /Add a pass/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Revision pass' }));
+
+      await vi.waitFor(() => expect(window.novelEngine.pipeline.addPass).toHaveBeenCalledWith('test-book', 'revision'));
+    });
+
+    it('shows a proposed run with Approve and Decline', async () => {
+      renderSpine(PHASES.slice(0, 2));
+      usePipelineStore.setState({ plan: PLAN });
+
+      expect(await screen.findByText(/Lumen proposed this run — Try a second angle/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      await vi.waitFor(() => expect(window.novelEngine.pipeline.approveRun).toHaveBeenCalledWith('test-book', 'r3'));
+      fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+      await vi.waitFor(() => expect(window.novelEngine.pipeline.declineRun).toHaveBeenCalledWith('test-book', 'r3'));
+    });
+
+    it('has no Add a pass for a book without a plan', () => {
+      renderSpine();
+      expect(screen.queryByRole('button', { name: /Add a pass/ })).toBeNull();
+    });
   });
 });

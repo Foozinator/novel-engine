@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PipelinePhase, PipelinePhaseId } from '@domain/types';
+import type { PassKind, PipelinePhase, PipelinePhaseId, PlanRun } from '@domain/types';
 
 /**
  * Per-book pipeline cache entry.
@@ -7,6 +7,7 @@ import type { PipelinePhase, PipelinePhaseId } from '@domain/types';
 type BookPipelineCache = {
   phases: PipelinePhase[];
   activePhase: PipelinePhase | null;
+  plan: PlanRun[];
 };
 
 type PipelineState = {
@@ -20,8 +21,14 @@ type PipelineState = {
   phases: PipelinePhase[];
   /** Derived: active phase for the currently displayed book. */
   activePhase: PipelinePhase | null;
+  /** Derived: the displayed book's plan (empty for a book without a run log). */
+  plan: PlanRun[];
 
   loadPipeline: (bookSlug: string) => Promise<void>;
+  /** Insert a pass before the current run, then reload. */
+  addPass: (bookSlug: string, kind: PassKind) => Promise<void>;
+  approveRun: (bookSlug: string, runId: string) => Promise<void>;
+  declineRun: (bookSlug: string, runId: string) => Promise<void>;
   markPhaseComplete: (bookSlug: string, phaseId: PipelinePhaseId) => Promise<void>;
   completeRevision: (bookSlug: string) => Promise<void>;
   /**
@@ -48,11 +55,13 @@ type PipelineState = {
 function deriveDisplayed(cache: Record<string, BookPipelineCache>, slug: string): {
   phases: PipelinePhase[];
   activePhase: PipelinePhase | null;
+  plan: PlanRun[];
 } {
   const entry = cache[slug];
   return {
     phases: entry?.phases ?? [],
     activePhase: entry?.activePhase ?? null,
+    plan: entry?.plan ?? [],
   };
 }
 
@@ -62,6 +71,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
   loading: false,
   phases: [],
   activePhase: null,
+  plan: [],
 
   loadPipeline: async (bookSlug: string) => {
     // Only show the loading spinner if this is the displayed book
@@ -75,8 +85,10 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
         window.novelEngine.pipeline.detect(bookSlug),
         window.novelEngine.pipeline.getActive(bookSlug),
       ]);
+      // After detect: it migrates the book, so the plan exists by now.
+      const plan = await window.novelEngine.pipeline.plan(bookSlug);
 
-      const entry: BookPipelineCache = { phases, activePhase };
+      const entry: BookPipelineCache = { phases, activePhase, plan };
       const newCache = { ...get().cache, [bookSlug]: entry };
 
       // Only update the displayed phases if this book is still the displayed one
@@ -96,6 +108,21 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
         set({ loading: false });
       }
     }
+  },
+
+  addPass: async (bookSlug: string, kind: PassKind) => {
+    await window.novelEngine.pipeline.addPass(bookSlug, kind);
+    await get().loadPipeline(bookSlug);
+  },
+
+  approveRun: async (bookSlug: string, runId: string) => {
+    await window.novelEngine.pipeline.approveRun(bookSlug, runId);
+    await get().loadPipeline(bookSlug);
+  },
+
+  declineRun: async (bookSlug: string, runId: string) => {
+    await window.novelEngine.pipeline.declineRun(bookSlug, runId);
+    await get().loadPipeline(bookSlug);
   },
 
   markPhaseComplete: async (bookSlug: string, phaseId: PipelinePhaseId) => {
