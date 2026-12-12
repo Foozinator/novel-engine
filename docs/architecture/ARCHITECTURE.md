@@ -542,7 +542,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Command | What runs | Where |
 |---------|-----------|-------|
 | `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload,server,bridge}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
-| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`) and the server (`.vite/server/main.cjs`); runs the server (rebuilds better-sqlite3 for Node first) | `vite.web.config.ts`, `vite.server.config.ts` |
+| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`) and the server (`.vite/server/main.cjs`); runs the server (`node .vite/server/main.cjs`; better-sqlite3 13 is N-API, so no rebuild step) | `vite.web.config.ts`, `vite.server.config.ts` |
 | `npm run test:coverage` | Same, with coverage thresholds | `vitest.config.ts` |
 | `npm run test:e2e` | `pretest:e2e` packages the app (`electron-forge package`), then Playwright launches the packaged binary under `out/` | `e2e/*.spec.ts`, `playwright.config.ts` |
 
