@@ -8,7 +8,7 @@ All notable changes to Novel Engine Spur are documented here.
 
 ### Summary
 
-A live check of the headless server in Chromium on a throwaway book (PR #215) found two small problems, both fixed here. Browsers could read absolute server paths through two channels that only fed the desktop-only `shell:openPath`, and two Settings messages told operators to use a compose file that does not exist yet (#74). The check also saw an empty live-text buffer on a reconnected page; that is covered in the PR discussion, not changed here.
+A live check of the headless server in Chromium on a throwaway book (PR #215) found two small problems, both fixed here. Browsers could read absolute server paths through two channels that only fed the desktop-only `shell:openPath`, and two Settings messages told operators to use a compose file that does not exist yet (#74). The check also saw an empty live-text buffer on a reconnected page. That is not a bug: the Claude CLI sends the reply as one `textDelta` when it finishes (measured: buffer 0 until the end, then the whole reply in one event), so there is no partial text to replay. No code change.
 
 ### Changed
 - `src/server/channelGuard.ts` — Refuses `books:getAbsolutePath` and `books:getCoverImagePath` from browsers. Their only consumer, `shell:openPath`, was already refused, and covers load from `/asset/cover/:slug`.
