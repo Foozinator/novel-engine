@@ -385,6 +385,34 @@ describe('LogPipelineService', () => {
       await expect(pipeline.approveRun(SLUG, proposed[0].id)).rejects.toThrow(/not waiting/);
     });
 
+    it('the run context names every reader report since the last assessment', async () => {
+      const { b, runLog, pipeline, events } = await setup(4, 'active');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      const assessment = currentRun(await events())!;
+      const first = await runLog.runContext(SLUG, assessment.id);
+      expect(first).toContain('You are working on **Structural Assessment 1**');
+      expect(first).toMatch(/Reader reports since the last assessment[^\n]*\n  - `source\/reader-report\.md` \(Read 1\)/);
+
+      await pipeline.addPass(SLUG, 'read');
+      await legacyWork(b, 'first-read', 2);
+      await pipeline.confirmPhaseAdvancement(SLUG, 'first-read');
+
+      const second = (await runLog.runContext(SLUG, assessment.id))!;
+      expect(second).toContain('(Read 1)');
+      expect(second).toContain('(Read 2)');
+      expect(second.match(/reader-report/g)).toHaveLength(2);
+    });
+
+    it('a cold read gets no inputs to open', async () => {
+      const { runLog, pipeline, events } = await setup(3, 'active');
+      pipeline.openBook(SLUG);
+      await pipeline.detectPhases(SLUG);
+      const read = currentRun(await events())!;
+      expect(await runLog.runContext(SLUG, read.id)).toContain('Read the manuscript cold');
+      expect(await runLog.runContext(SLUG, 'r999')).toBeNull();
+    });
+
     it('has no plan for a book that was never opened', async () => {
       const { pipeline } = await setup(4, 'active');
       expect(await pipeline.getPlan(SLUG)).toEqual([]);

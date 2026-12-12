@@ -663,6 +663,13 @@ export interface IRunLogService {
   skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
 
   /**
+   * The "This run" block for an agent's system prompt: which step of the plan
+   * it is, and where its inputs are (e.g. every reader report since the last
+   * assessment). Null when the book has no log or the run is unknown.
+   */
+  runContext(bookSlug: string, runId: string): Promise<string | null>;
+
+  /**
    * Events that insert a pass of `kind` before the current run, in plan order,
    * with the current run's work kept (a started run goes back to planned).
    * The first inserted run starts when the run it displaces had started.

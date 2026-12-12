@@ -356,6 +356,15 @@ export class ChatService implements IChatService {
       const authorProfileContent = ContextBuilder.wantsAuthorProfile(agentName)
         ? await readAuthorProfile(authorProfileAbsPath)
         : undefined;
+      // Step 7e': a pipeline run says which step it is and where its inputs are (#87).
+      let runContextSection: string | undefined;
+      if (conversation?.purpose === 'pipeline' && conversation.runId && this.runLog) {
+        try {
+          runContextSection = (await this.runLog.runContext(bookSlug, conversation.runId)) ?? undefined;
+        } catch (err) {
+          console.warn('[ChatService] Could not build the run context:', err);
+        }
+      }
       const assembled = this.contextBuilder.build({
         agentName,
         agentSystemPrompt: effectiveSystemPrompt,
@@ -368,6 +377,7 @@ export class ChatService implements IChatService {
         thinkingBudget,
         maxContextTokens: modelContextWindow,
         authorEditsSection,
+        runContextSection,
       });
 
       // Step 7f: For non-Claude-CLI providers, add explicit file-path guidance

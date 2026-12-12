@@ -23,7 +23,7 @@ import {
   phaseTypeOutputs,
 } from '@domain/constants';
 import { archivePath, archiveVersions } from './archives';
-import { addPassEvents } from './runPlan';
+import { addPassEvents, planView, runContextText } from './runPlan';
 import {
   countWords,
   currentRun,
@@ -288,6 +288,12 @@ export class RunLogService implements IRunLogService {
       bodies.push({ e: 'started', run: next.id, baseline: await this.baselineOf(bookSlug, next.type) });
     }
     return bodies;
+  }
+
+  async runContext(bookSlug: string, runId: string): Promise<string | null> {
+    const log = await this.load(bookSlug);
+    if (!log.migrated || !log.runs.some((r) => r.id === runId)) return null;
+    return runContextText(log, runId, planView(log), await this.listRuns(bookSlug));
   }
 
   addPassEvents(bookSlug: string, log: RunLog, kind: PassKind): Promise<RunEventBody[]> {

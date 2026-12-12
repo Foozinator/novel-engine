@@ -1,4 +1,4 @@
-import type { PassKind, PhaseType, PlanRun, Run, RunEventBody, RunLog } from '@domain/types';
+import type { PassKind, PhaseType, PlanRun, Run, RunEventBody, RunLog, RunSummary } from '@domain/types';
 import { PASS_TEMPLATES, PHASE_TYPES, PHASE_TYPE_ALIAS } from '@domain/constants';
 import { currentRun, passId, runId } from './runLog';
 
@@ -93,4 +93,72 @@ export async function addPassEvents(
     });
   }
   return bodies;
+}
+
+/**
+ * The "This run" block (#87, PR 4): the step's place in the plan and where
+ * its inputs are. Only finished runs count as inputs. A report is named by
+ * where it lives now: the live file or its archive.
+ */
+export function runContextText(log: RunLog, id: string, plan: PlanRun[], summaries: RunSummary[]): string | null {
+  const run = plan.find((r) => r.id === id);
+  if (!run) return null;
+  const index = log.runs.findIndex((r) => r.id === id);
+  const earlier = log.runs.slice(0, index).filter((r) => r.state === 'done');
+  const counted = plan.filter((r) => r.state !== 'proposed');
+
+  const lastOf = (types: PhaseType[]): number => {
+    for (let i = earlier.length - 1; i >= 0; i--) if (types.includes(earlier[i].type)) return i;
+    return -1;
+  };
+  const reports = (types: PhaseType[], from: number): string[] =>
+    earlier
+      .slice(from + 1)
+      .filter((r) => types.includes(r.type))
+      .flatMap((r) => {
+        const label = plan.find((p) => p.id === r.id)?.label ?? r.type;
+        return (summaries.find((s) => s.id === r.id)?.outputs ?? [])
+          .filter((o) => o.where !== null)
+          .map((o) => `\`${o.where}\` (${label})`);
+      });
+
+  const lines: string[] = [];
+  const list = (title: string, items: string[], none: string) =>
+    lines.push(items.length > 0 ? `- ${title}:\n${items.map((i) => `  - ${i}`).join('\n')}` : `- ${title}: ${none}`);
+
+  switch (run.type) {
+    case 'read':
+      lines.push('- Read the manuscript cold. Do not open earlier reader reports or assessments.');
+      break;
+    case 'assessment':
+      list(
+        'Reader reports since the last assessment (read them all)',
+        reports(['read'], lastOf(['assessment'])),
+        'none. Assess from the manuscript.',
+      );
+      list('Your previous assessment', reports(['assessment'], lastOf(['assessment']) - 1), 'none yet.');
+      break;
+    case 'revision-plan':
+    case 'fix-plan':
+      list('Latest assessment', reports(['assessment'], lastOf(['assessment']) - 1), 'none yet.');
+      list(
+        'Reader reports since the last plan',
+        reports(['read'], lastOf(['revision-plan', 'fix-plan'])),
+        'none.',
+      );
+      break;
+    case 'revision':
+    case 'mechanical-fixes':
+      list('The plan to carry out', reports(['revision-plan', 'fix-plan'], lastOf(['revision-plan', 'fix-plan']) - 1), 'none yet.');
+      break;
+    default:
+      break;
+  }
+
+  const place = `step ${counted.findIndex((r) => r.id === id) + 1} of ${counted.length}`;
+  return [
+    '### This run',
+    `You are working on **${run.label}** (${run.passLabel}, ${place} in this book's plan).`,
+    ...(lines.length > 0 ? ['Inputs for this run:', ...lines] : []),
+  ].join('\n');
 }
