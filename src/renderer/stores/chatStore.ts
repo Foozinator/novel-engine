@@ -493,7 +493,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const toolReport = addToolToReport(s.toolReport, tool);
         return toolReport === s.toolReport ? s : { toolReport };
       });
-      if (tool.status === 'complete' && tool.filePath) {
+      if (tool.status === 'complete' && tool.filePath && (tool.toolName === 'Write' || tool.toolName === 'Edit')) {
         useChatStore.setState((s) => ({ toolActivity: [...s.toolActivity, tool.filePath!] }));
       }
     },

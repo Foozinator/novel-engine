@@ -28,6 +28,7 @@ Every Claude CLI tool result was emitted as `complete`, so a failed Edit looked 
 ### Fixed
 - `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — `is_error` results emit `status: 'error'`; `permission_denials` and `permission_denied` are read; `parent_tool_use_id` ties calls to their subagent, whose thinking and text stay out of the reply.
 - `src/application/StreamManager.ts` — A failed Write or Edit no longer counts as a touched file while the stream is active.
+- `src/renderer/stores/chatStore.ts` — The "files written" list under a reply counted any successful call with a path, Reads included. Only Write and Edit count now.
 - `agents/prompt-history.json` — Added the current `HELPER.md` hash, which was missing on `main`.
 
 ### Architecture Impact
