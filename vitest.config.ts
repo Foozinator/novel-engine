@@ -17,7 +17,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['src/{domain,infrastructure,application,main,preload}/**/*.test.ts'],
+          include: ['src/{domain,infrastructure,application,main,preload,server,bridge}/**/*.test.ts'],
         },
       },
       {
@@ -45,6 +45,8 @@ export default defineConfig({
         'src/main/index.ts',
         'src/main/electron/main.ts',
         'src/renderer/main.tsx',
+        // Headless server entry (#73): process wiring, covered by the smoke run.
+        'src/server/main.ts',
       ],
       // Enforced floors (SESSION-29). Achieved at gate time:
       // domain 100 · application 90.9 · infrastructure 89.5 · renderer 83.9 ·

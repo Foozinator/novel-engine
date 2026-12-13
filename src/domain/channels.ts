@@ -20,6 +20,7 @@ export const PUSH_CHANNELS = [
   'window:unmaximized',
   'query:onStream',
   'quota:changed',
+  'chapterJob:event',
 ] as const;
 
 export type PushChannel = (typeof PUSH_CHANNELS)[number];

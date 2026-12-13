@@ -3,7 +3,7 @@
  * (value imports, not type-only). Permitted for pure data constants
  * with zero Node.js dependencies. See docs/architecture/ARCHITECTURE.md.
  */
-import type { AgentName, AgentMeta, AuditSeverity, BookTitleConflict, CreativeAgentName, PipelinePhaseId, AppSettings, ProseFontId, ProviderId, ProviderConfig, ModelInfo } from './types';
+import type { AgentName, AgentMeta, AuditSeverity, BookTitleConflict, CreativeAgentName, PipelinePhaseId, AppSettings, ProseFontId, ProviderId, ProviderConfig, ModelInfo, PassKind, PhaseType, PhaseTypeDef } from './types';
 
 // === Product Identity ===
 
@@ -162,6 +162,72 @@ export const PIPELINE_PHASES: { id: PipelinePhaseId; label: string; agent: Agent
   { id: 'query-agents',       label: 'Query Agents',           agent: 'Quill',      description: 'Research agents and publishers, generate query letters, track submissions' },
 ];
 
+// === Run log (#87) ===
+
+/** The per-book run log: JSON Lines, one event per line, only ever appended to. */
+export const RUN_LOG_FILE = 'pipeline-log.jsonl';
+
+/** The legacy confirmation state (`{ confirmedPhases }`). The run log migrates from it. */
+export const PIPELINE_STATE_FILE = 'pipeline-state.json';
+
+const PLAN_OUTPUTS = ['source/project-tasks.md', 'source/revision-prompts.md'];
+
+/**
+ * Every phase type. Types that had a one-to-one phase ID keep it; first and
+ * second read become `read`, first and second assessment `assessment`.
+ */
+export const PHASE_TYPES: Record<PhaseType, PhaseTypeDef> = {
+  'pitch':            { type: 'pitch',            label: 'Story Pitch',           agent: 'Spark',      outputs: ['source/pitch.md'],            gate: 'files',  minWords: 50,  rewrites: false },
+  'scaffold':         { type: 'scaffold',         label: 'Story Scaffold',        agent: 'Verity',     outputs: ['source/scene-outline.md'],    gate: 'files',  minWords: 200, rewrites: false },
+  'draft':            { type: 'draft',            label: 'Draft',                 agent: 'Verity',     outputs: [],                             gate: 'action', minWords: 0,   rewrites: true },
+  'read':             { type: 'read',             label: 'Read',                  agent: 'Ghostlight', outputs: ['source/reader-report.md'],    gate: 'files',  minWords: 50,  rewrites: false },
+  'assessment':       { type: 'assessment',       label: 'Structural Assessment', agent: 'Lumen',      outputs: ['source/dev-report.md'],       gate: 'files',  minWords: 50,  rewrites: false },
+  'revision-plan':    { type: 'revision-plan',    label: 'Revision Plan',         agent: 'Forge',      outputs: PLAN_OUTPUTS,                   gate: 'files',  minWords: 50,  rewrites: false },
+  'revision':         { type: 'revision',         label: 'Revision',              agent: 'Verity',     outputs: [],                             gate: 'action', minWords: 0,   rewrites: true },
+  'copy-edit':        { type: 'copy-edit',        label: 'Copy Edit',             agent: 'Sable',      outputs: ['source/audit-report.md'],     gate: 'files',  minWords: 50,  rewrites: false },
+  'fix-plan':         { type: 'fix-plan',         label: 'Fix Planning',          agent: 'Forge',      outputs: PLAN_OUTPUTS,                   gate: 'files',  minWords: 50,  rewrites: false },
+  'mechanical-fixes': { type: 'mechanical-fixes', label: 'Mechanical Fixes',      agent: 'Verity',     outputs: [],                             gate: 'action', minWords: 0,   rewrites: true },
+  'build':            { type: 'build',            label: 'Build',                 agent: null,         outputs: ['dist/{slug}.md'],             gate: 'files',  minWords: 0,   rewrites: false },
+  'publish':          { type: 'publish',          label: 'Publish & Audit',       agent: 'Quill',      outputs: ['source/metadata.md'],         gate: 'files',  minWords: 50,  rewrites: false },
+  'query-agents':     { type: 'query-agents',     label: 'Query Agents',          agent: 'Quill',      outputs: ['source/query-tracker.md'],    gate: 'files',  minWords: 50,  rewrites: false },
+  'readiness':        { type: 'readiness',        label: 'Readiness Check',       agent: 'Lumen',      outputs: ['source/readiness-report.md'], gate: 'files',  minWords: 50,  rewrites: false },
+};
+
+/** A type's live output paths for one book. */
+export function phaseTypeOutputs(type: PhaseType, bookSlug: string): string[] {
+  return PHASE_TYPES[type].outputs.map((p) => p.replace('{slug}', bookSlug));
+}
+
+/** The runs each kind of pass adds, in order. */
+export const PASS_TEMPLATES: Record<PassKind, { label: string; types: PhaseType[] }> = {
+  'conceive':  { label: 'Conceive',        types: ['pitch', 'scaffold'] },
+  'draft':     { label: 'Draft',           types: ['draft'] },
+  'assess':    { label: 'Assess',          types: ['read', 'assessment'] },
+  'revision':  { label: 'Revision pass',   types: ['revision-plan', 'revision', 'read', 'assessment'] },
+  'copy-edit': { label: 'Copy edit pass',  types: ['copy-edit', 'fix-plan', 'mechanical-fixes'] },
+  'ship':      { label: 'Ship',            types: ['build', 'publish', 'query-agents'] },
+  'read':      { label: 'Read',            types: ['read'] },
+  'readiness': { label: 'Readiness check', types: ['readiness'] },
+};
+
+/** A new book's plan. Its 15 runs line up one-to-one with PIPELINE_PHASES. */
+export const DEFAULT_PLAN: PassKind[] = ['conceive', 'draft', 'assess', 'revision', 'copy-edit', 'ship'];
+
+/**
+ * Legacy phase `i` (PIPELINE_PHASES[i]) is run `i` of the default plan.
+ * Used by the migration, and to keep conversations tagged with a legacy
+ * phase ID attached to the run that replaced it.
+ */
+export const LEGACY_PHASE_SLOTS: {
+  legacyPhase: PipelinePhaseId;
+  type: PhaseType;
+  passKind: PassKind;
+  /** Index of the pass in DEFAULT_PLAN. */
+  passIndex: number;
+}[] = DEFAULT_PLAN.flatMap((passKind, passIndex) =>
+  PASS_TEMPLATES[passKind].types.map((type) => ({ type, passKind, passIndex })),
+).map((slot, i) => ({ ...slot, legacyPhase: PIPELINE_PHASES[i].id }));
+
 /**
  * Maps pipeline phases to the output file(s) each agent is expected to write.
  *
@@ -219,14 +285,20 @@ export const AVAILABLE_MODELS = [
 export const CLAUDE_CLI_PROVIDER_ID: ProviderId = 'claude-cli';
 
 /**
- * Shell commands the Claude CLI may run through Bash without approval.
- * Print mode can't grant approval, so anything else (python, awk, sed, jq,
- * shell variables) fails as a tool error. ContextBuilder lists these in the
- * system prompt so agents don't waste turns on denied commands.
+ * Built-in tools an agent run has, passed to `--tools`. A list of what exists,
+ * not of what is denied: no shell of any kind (Bash, PowerShell, Monitor), no
+ * skills, and whatever a later CLI adds stays off until it is listed here.
+ * WebFetch is added when settings allow it. Subagents get the same list.
  */
-export const CLAUDE_CLI_ALLOWED_BASH_COMMANDS = [
-  'mkdir', 'cat', 'mv', 'cp', 'ls', 'find', 'grep', 'wc', 'head', 'tail', 'rm', 'rmdir',
+export const CLAUDE_CLI_AGENT_TOOLS = [
+  'Read', 'Write', 'Edit', 'Grep', 'Glob', 'Agent', 'ToolSearch', 'WebSearch', 'TodoWrite',
 ] as const;
+
+/** MCP server name of the app's own book file tools. */
+export const CLAUDE_CLI_BOOK_TOOLS_SERVER = 'book';
+
+/** Tools that server offers, for what Read/Write/Edit can't do. */
+export const CLAUDE_CLI_BOOK_TOOLS = ['move', 'trash', 'word_count'] as const;
 
 /**
  * Convert an absolute filesystem path to the form Claude CLI permission rules
@@ -244,41 +316,62 @@ export function toClaudeCliRulePath(absPath: string): string {
 /**
  * Value of the CLI's `--allowedTools` flag.
  *
- * Read/Write/Edit are limited to `scopes`: absolute paths, where a trailing
- * `/**` covers a directory tree. WebFetch is included only when enabled in
- * settings (`allowWebFetch`).
+ * Read, Write, Edit, Grep and Glob are limited to `scopes`: absolute paths,
+ * where a trailing `/**` covers a directory tree. WebFetch is included only
+ * when enabled in settings (`allowWebFetch`), and the book file tools only
+ * when `bookTools` says the run has them.
  */
-export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean }): string {
+export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch: boolean; bookTools?: boolean }): string {
   const fileRules = options.scopes.flatMap((scope) => {
     const rulePath = toClaudeCliRulePath(scope);
-    return [`Read(${rulePath})`, `Write(${rulePath})`, `Edit(${rulePath})`];
+    return ['Read', 'Write', 'Edit', 'Grep', 'Glob'].map((tool) => `${tool}(${rulePath})`);
   });
   return [
     ...fileRules,
-    'LS', 'Glob', 'Grep', 'WebSearch',
+    'WebSearch',
     ...(options.webFetch ? ['WebFetch'] : []),
     'Task', 'TodoWrite',
-    ...CLAUDE_CLI_ALLOWED_BASH_COMMANDS.map((cmd) => `Bash(${cmd}:*)`),
+    ...(options.bookTools
+      ? CLAUDE_CLI_BOOK_TOOLS.map((tool) => `mcp__${CLAUDE_CLI_BOOK_TOOLS_SERVER}__${tool}`)
+      : []),
   ].join(',');
 }
 
 /**
+ * Environment overrides for agent runs of the Claude CLI. They are also put
+ * in the run's `--settings`, which outranks other settings.
+ * - `@path` in a prompt stays plain text, and agents open files with Read (see
+ *   FILE_REFERENCE_NOTE in ClaudeCodeClient).
+ * - Auto memory and account connectors are off: a book agent's context is
+ *   what the app gives it.
+ * - No git status snapshot.
+ * - Windows programs the CLI starts don't look in the working directory first.
+ */
+export const CLAUDE_CLI_AGENT_ENV = {
+  CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  NoDefaultCurrentDirectoryInExePath: '1',
+} as const;
+
+/**
  * Folder name the Claude CLI reads project settings and hooks from. NE runs
- * the CLI with `--setting-sources user`, and strips this folder from books
+ * the CLI with no setting sources, and strips this folder from books
  * that are unarchived or imported from another data folder.
  */
 export const CLAUDE_PROJECT_CONFIG_DIR = '.claude';
 
 /**
- * True when `slug` is a single folder name: non-empty, not `.` or `..`, and
+ * True when `slug` is a single folder name: non-empty, not only dots and
+ * spaces (Windows drops those, so the name would mean the parent folder), and
  * free of path separators, drive colons and NUL. Book folders copied in by
  * hand may hold spaces or capitals, so this checks structure, not style.
  */
 export function isSafePathSegment(slug: unknown): slug is string {
   return typeof slug === 'string'
     && slug.length > 0
-    && slug !== '.'
-    && slug !== '..'
+    && !/^[. ]+$/.test(slug)
     && !/[/\\:\0]/.test(slug);
 }
 
@@ -356,6 +449,13 @@ export const LLAMA_SERVER_PROVIDER_ID: ProviderId = 'llama-server';
 
 /** Built-in Codex CLI provider ID. Always present if CLI is detected. */
 export const CODEX_CLI_PROVIDER_ID: ProviderId = 'codex-cli';
+
+/**
+ * Codex CLI provider switch. Off until its sandbox and the user-level Codex
+ * configuration it loads have been reviewed the way the Claude CLI's were.
+ * While off, the provider isn't registered and detection reports "not found".
+ */
+export const CODEX_CLI_ENABLED = false;
 
 /**
  * Claude CLI alias for the current Fable model.
@@ -976,6 +1076,26 @@ export const VERITY_AUDIT_FIX_THRESHOLD: AuditSeverity = 'moderate';
  * formal Lumen assessment phase.
  */
 export const MOTIF_AUDIT_CADENCE = 3;
+
+/**
+ * The message sent to Verity to write the next chapter. Used by the desktop
+ * auto-draft loop (renderer) and the server-side chapter job (#73).
+ *
+ * Verity reads the scene outline, finds the next unwritten chapter, writes the
+ * full prose, updates the story bible, and answers DRAFT_COMPLETE when every
+ * outlined chapter already has a draft.
+ */
+export const AUTO_DRAFT_PROMPT = `Write the next chapter of this novel according to the scene outline.
+
+Instructions:
+1. Read source/scene-outline.md to identify all planned chapters in order.
+2. Check the chapters/ directory to see which chapters already have a draft.md.
+3. Find the next chapter that is missing a draft.md and write the complete prose for it as chapters/[NN-slug]/draft.md. Use the correct zero-padded chapter number and a descriptive slug.
+4. After writing the chapter, update source/story-bible.md to record any new characters, locations, or significant plot developments introduced.
+5. If all chapters in the scene outline already have draft files, respond with only the text: DRAFT_COMPLETE`;
+
+/** Retries for the audit/fix pass of a drafted chapter after a transient failure (timeout, abort, network). */
+export const MAX_AUDIT_FIX_RETRIES = 3;
 
 // === Multi-Call Orchestration Step Schemas ===
 //

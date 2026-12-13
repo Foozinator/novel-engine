@@ -6,6 +6,7 @@ import { useBookStore } from './bookStore';
 import { useFileChangeStore } from './fileChangeStore';
 import { usePipelineStore } from './pipelineStore';
 import { useAutoDraftStore } from './autoDraftStore';
+import { newId } from '../utils/uuid';
 
 /** Maximum chars retained in renderer state for thinking/stream buffers.
  *  The main process (StreamManager) saves full content to the database —
@@ -239,7 +240,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // Generate a unique callId so we only process events from THIS call,
     // preventing cross-book stream bleed when multiple chats run concurrently.
-    const callId = crypto.randomUUID();
+    const callId = newId();
 
     // Optimistic update: add user message immediately
     const tempMessage: Message = {

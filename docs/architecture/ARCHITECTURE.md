@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-01 (#42, #43, #51)
+> Last updated: 2026-12-12 (#73)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -23,6 +23,8 @@ DOMAIN ← INFRASTRUCTURE ← APPLICATION ← IPC/MAIN ← RENDERER
 - **Infrastructure** (`src/infrastructure/`) — Implements domain interfaces. Isolated modules.
 - **Application** (`src/application/`) — Orchestrates infrastructure through injected interfaces.
 - **Main/IPC** (`src/main/`, `src/preload/`) — Composition root + thin IPC adapters.
+- **Server** (`src/server/`) — Headless entry point (#73). Calls the same composition root and handlers, serves the renderer over HTTP and carries IPC over a WebSocket.
+- **Bridge** (`src/bridge/`) — `window.novelEngine` built once over a transport. Shared by the preload, the browser and the server's frame types.
 - **Renderer** (`src/renderer/`) — React + Zustand. Talks to backend only through preload bridge.
 
 ---
@@ -64,6 +66,9 @@ src/
 │   │   └── index.ts
 │   ├── claude-cli/
 │   │   ├── ClaudeCodeClient.ts              # Spawns `claude` process, streams NDJSON, lifecycle
+│   │   ├── agentRun.ts                      # Settings, environment and executable for an agent run
+│   │   ├── bookFileTools.ts                 # move / trash / word count, bound to one book
+│   │   ├── bookToolsServer.ts               # Per-run loopback MCP server for the book tools
 │   │   ├── StreamSessionTracker.ts          # Tracks active stream sessions for orphan recovery
 │   │   ├── ClaudeCliUpdater.ts              # `claude --version` / `claude update` (refused while busy)
 │   │   ├── FableProbe.ts                    # On-demand minimal request to the `fable` alias
@@ -98,8 +103,15 @@ src/
 │   ├── ChatService.ts                       # Full send→stream→save orchestration (via CLI)
 │   ├── ChapterValidator.ts                  # Validates/corrects chapter file placement
 │   ├── PipelineService.ts                   # Phase detection from file existence + book status
+│   ├── LogPipelineService.ts                # The pipeline on the run log: projects the 15 rows, records actions; wraps PipelineService (#87)
+│   ├── RunLogService.ts                     # Run log I/O: per-book appends, migration, readiness, legacy projection (#87)
+│   ├── runArchive.ts                        # Keep earlier outputs before a run overwrites them; note archives in the run log (#87)
+│   ├── runLog.ts                            # Run log format: validate and fold pipeline-log.jsonl (#87)
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
 │   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
+│   ├── build/
+│   │   ├── pandocRun.ts                     # Pandoc sandbox flag, environment, export identifier and date
+│   │   └── zipEntries.ts                    # Edit one text entry in a DOCX/EPUB
 │   ├── UsageService.ts                      # Token tracking, cost estimation
 │   ├── RevisionQueueService.ts              # Parses Forge output, executes revision sessions
 │   ├── revisionGate.ts                      # Revision-queue completion marker check + gate classification
@@ -117,6 +129,7 @@ src/
 │   ├── FableAccessService.ts               # On-demand Fable access check; adds Fable to Claude models
 │   ├── QuotaService.ts                    # Latest quota snapshot per provider; idle refresh via probe
 │   ├── QueryService.ts                    # Query tracker I/O, target CRUD, AI query letter generation via Quill
+│   ├── ChapterDraftJobService.ts          # "Draft next chapter": draft, audit, fix, motif audit as one server-side job (#73)
 │   ├── import/
 │   │   └── ChapterDetector.ts               # Pure chapter break detection utility
 │   ├── context/
@@ -128,6 +141,8 @@ src/
 ├── main/                                    # LAYER 4: Electron main process
 │   ├── index.ts                             # Electron entry point: imports electron/main
 │   ├── composition.ts                       # COMPOSITION ROOT (Electron-free) — composeApp() builds every service
+│   ├── chapterSteps.ts                      # createChapterSteps(): chat/audit/fix/motif-audit calls with events, notifications, snapshots; shared by handlers and the chapter job (#73)
+│   ├── coverAsset.ts                        # resolveCoverPath(): cover containment check, shared by the desktop protocol and the server (#73)
 │   ├── host.ts                              # HostAdapter, EventSink, CallContext: what the platform must provide
 │   ├── modelDiscovery.ts                    # Startup model discovery for Codex, Ollama and llama-server
 │   ├── electron/                            # The only place in src/main that imports `electron`
@@ -140,18 +155,42 @@ src/
 │   ├── dataFolderDialogs.ts                 # Data-folder dialogs through HostAdapter: startup checks, change/reset from Settings
 │   ├── dataFolderLock.ts                    # acquireFolderLockOrAsk(): takes the folder lock; Quit / Use another folder dialog
 │   ├── notifications.ts                     # Notification manager (HostAdapter.notify)
+│   ├── runLogReport.ts                      # Run log reports → console + {userData}/logs/run-log.jsonl (#87)
 │   ├── appUrl.ts                            # createAppUrlMatcher(): the app's own page, for the window lock and IPC sender check
 │   └── ipc/
-│       ├── router.ts                        # ChannelRouter: transport-neutral channel → handler table
+│       ├── router.ts                        # ChannelRouter: transport-neutral channel → handler table (table, has, kind, dispatch)
 │       └── handlers.ts                      # Thin adapter: channel → service call, registered into a router
 │
+├── bridge/                                  # window.novelEngine, built once (#73)
+│   ├── api.ts                               # createNovelEngineApi(transport), BridgeTransport, NovelEngineAPI type
+│   └── protocol.ts                          # WebSocket frame types (ClientFrame, ServerFrame), CHANNEL_PATTERN
+│
 ├── preload/
-│   └── index.ts                             # contextBridge: typed API for renderer
+│   └── index.ts                             # contextBridge: ipcRenderer transport over createNovelEngineApi()
+│
+├── server/                                  # Headless server (#73): `npm run serve`
+│   ├── main.ts                              # Entry: config, folder lock, composeApp, handlers, listen, shutdown
+│   ├── app.ts                               # createServerApp(): auth + guard + RPC + HTTP around a router
+│   ├── config.ts                            # Environment → ServerConfig; refuses unsafe combinations
+│   ├── auth.ts                              # AuthStore (token hash, persisted sessions), LoginThrottle, cookies
+│   ├── origin.ts                            # checkOrigin(): Host and Origin against the allowed list
+│   ├── http.ts                              # Login, session gate, static files, cover, upload, download, /rpc upgrade
+│   ├── rpc.ts                               # RpcServer: socket frames → router, result cache for resume
+│   ├── channelGuard.ts                      # Per-channel rules before the router sees a call
+│   ├── WebHost.ts                           # HostAdapter for a browser: uploads for pickers, downloads for save dialogs
+│   ├── ClientRegistry.ts                    # Open sockets; the EventSink for composeApp
+│   └── FileStore.ts                         # Uploads and downloads in the state folder, by ID
+│
 │
 └── renderer/                                # LAYER 5: React UI
     ├── App.tsx                              # Root component, onboarding gate
-    ├── main.tsx                             # React 18 createRoot entry
+    ├── main.tsx                             # Entry: installs the web bridge when there is no preload, then renders App
+    ├── runtime.ts                           # getRuntime(): desktop or browser, and what each may show (#73)
+    ├── bridge/
+    │   └── web.ts                           # Browser transport (WebSocket, reconnect, resume) and dialog replacements
     ├── utils/
+    │   ├── assetUrl.ts                      # coverUrl(): novel-asset:// or /asset/cover/
+    │   ├── uuid.ts                          # newId(): randomUUID without needing a secure context
     │   ├── bookTitle.ts                     # findTitleConflictMessage(), ipcErrorMessage(), PitchToBookResult (#79)
     │   ├── handleReplyLinkClick.ts          # onClick for rendered replies (#117)
     │   ├── markdown.ts                      # renderMarkdown()/sanitizeHtml(): marked + DOMPurify for every HTML sink
@@ -215,15 +254,28 @@ src/
 
 ## Service Dependencies
 
-Composition root: `composeApp()` in `src/main/composition.ts` (Electron-free). `src/main/electron/main.ts` calls it with an `ElectronHost` and an `ElectronEventSink`.
+Composition root: `composeApp()` in `src/main/composition.ts` (Electron-free). `src/main/electron/main.ts` calls it with an `ElectronHost` and an `ElectronEventSink`. `src/server/main.ts` (#73) calls it with a `WebHost` and a `ClientRegistry`, then registers the same handlers into a `ChannelRouter`:
+
+```
+src/server/main.ts
+├── acquireDataFolderLock(dataDir)          # one process per data folder (#75)
+├── composeApp({ host: WebHost, events: ClientRegistry })
+├── registerIpcHandlers(router, host, events, services, paths)
+└── createServerApp(config, router, booksDir)
+    ├── AuthStore(stateDir) + LoginThrottle
+    ├── FileStore(stateDir)
+    ├── createGuard({ uploadsDir, importDir, allowWebFetch })
+    ├── RpcServer(router, guard, files, clients)
+    └── createHttpServer(config, auth, throttle, files, rpc, booksDir)
+```
 
 ```
 SettingsService(userDataPath)
 DatabaseService(dbPath)
 AgentService(agentsDir)
 FileSystemService(booksDir, userDataPath)
-ClaudeCodeClient(booksDir, db)
-CodexCliClient(booksDir, db)
+ClaudeCodeClient(booksDir, db, { extraToolScopes, trashDir, loadSettings })
+CodexCliClient(booksDir, db)               # only when CODEX_CLI_ENABLED (off)
 OllamaCliRunner()
 OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner)
 LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl)
@@ -244,8 +296,14 @@ ChatService
 ├── UsageService
 └── ChapterValidator
 
-PipelineService
-└── IFileSystemService (FileSystemService)
+IPipelineService (LogPipelineService, #87)
+├── IPipelineService (PipelineService)
+│   └── IFileSystemService (FileSystemService)
+├── IRunLogService (RunLogService)
+│   └── IFileSystemService (FileSystemService)
+└── report: makeRunLogReporter(userDataPath).report   # src/main/runLogReport.ts
+
+Active-book changes (startup and `onActiveBookChanged`) call `bookWatcher.watch(slug)` and `pipeline.openBook(slug)`.
 
 BuildService
 ├── IFileSystemService (FileSystemService)
@@ -257,7 +315,9 @@ RevisionQueueService
 ├── IProviderRegistry (AutoTurnResumer → ProviderRegistry)
 ├── IAgentService (AgentService)
 ├── IDatabaseService (DatabaseService)
-└── ISettingsService (SettingsService)
+├── ISettingsService (SettingsService)
+├── IVersionService (VersionService)
+└── IRunLogService (RunLogService)
 
 MotifLedgerService
 └── IFileSystemService (FileSystemService)
@@ -281,6 +341,11 @@ DataFolderImportService
 ├── OpenSourceDataFolder (makeSourceDataFolderOpener → DatabaseService on a temp copy)
 ├── paths: { userDataPath, booksDir, tmpRoot: os.tmpdir() }
 └── defaultAuthorProfile: AUTHOR_PROFILE_TEMPLATE (bootstrap.ts)
+
+ChapterDraftJobService
+├── IChatService (ChatService)
+├── IFileSystemService (FileSystemService)
+└── IChapterJobSteps (createChapterSteps → ChatService, AuditService, FileSystemService, SettingsService, NotificationManager, StatisticsService, VersionService, EventSink)
 
 SourceGenerationService
 ├── ISettingsService (SettingsService)
@@ -376,10 +441,19 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - CSP (`index.html`): `script-src 'self'`, plus `form-action 'none'`, `base-uri 'none'`, `object-src 'none'`
 - Book paths: `resolveBookPath()` checks the slug is one folder name and the path stays in the book; pitch slugs and draft IDs are checked the same way
 - `shell:openExternal` opens `https:`/`mailto:` only; `shell:openPath` opens the books folder and exports saved this session only
-- Claude CLI: `Read`/`Write`/`Edit` limited to `books/`, `series/` and `author-profile.md`; `--setting-sources user`; WebFetch is a setting (`allowWebFetch`, on by default)
+- Claude CLI: file tools limited to `books/`, `series/` and `author-profile.md`; no shell, skills or slash commands; no user, project or local settings and only the app's own MCP server; rename and delete go through book tools (delete = move to `{userData}/trash`); WebFetch is a setting (`allowWebFetch`, on by default)
 - No API keys stored — Claude Code CLI handles its own authentication
 - All renderer↔main communication through the preload bridge
 - Custom `novel-asset://` protocol for serving local files (cover images) to renderer
+
+**Headless server (#73):**
+- No session, no access: an anonymous visitor gets the login page only. Login trades the access token for a random session ID in an `HttpOnly`, `SameSite=Strict` cookie, `__Host-` prefixed and `Secure` unless the server is bound to loopback with loopback origins only (browsers refuse `__Host-` over `http:`, even on localhost). Only a scrypt hash of the token and SHA-256 hashes of session IDs are stored, in `SPUR_STATE_DIR`, which must not contain or be inside the data folder
+- Host and Origin are checked on every request and on the socket upgrade, against exact origins (scheme, host, port). A POST or upgrade without an `Origin` is refused. Plain-HTTP origins that are not loopback are a startup error
+- `channelGuard.ts` refuses `claudeCli:runUpdate`, `dataFolder:change|reset` and `shell:openPath`; drops `window:*` sends; limits `import:preview`/`seriesPreview` to files the server received as uploads and `import:dataFolderPreview|Commit` to the import folder; pins `allowWebFetch` to `SPUR_ALLOW_WEB_FETCH`
+- Sign-out closes the session's open sockets, and each frame and heartbeat re-checks the session, so a revoked or expired login cannot keep a live socket
+- Uploads and downloads are named by random ID, sanitised, size-capped and swept after 24 hours; an upload cut off mid-body is deleted
+- An uncaught exception shuts the server down cleanly (lock and services released) and exits non-zero, for a supervisor to restart
+- One author: the active book is per data folder, so browser tabs share it. A book runs one chapter job at a time, and a job will not start while an agent is working on the book
 
 ### Data Folder
 
@@ -405,6 +479,8 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 ├── books/
 │   └── {slug}/
 │       ├── about.json              # BookMeta
+│       ├── pipeline-state.json     # Confirmed phases (PipelineService); kept current for older builds
+│       ├── pipeline-log.jsonl      # Run log, append-only: decides the pipeline (#87; older builds ignore it)
 │       ├── source/                 # Agent output files
 │       │   ├── pitch.md
 │       │   ├── voice-profile.md
@@ -430,6 +506,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 ├── data-location.json             # Pointer to the data folder (default folder only)
 ├── author-profile.md              # Global author profile
 ├── active-book.json               # { "book": "slug-name" }
+├── logs/run-log.jsonl             # Run log reports (#87)
 ├── settings.json                  # AppSettings
 └── novel-engine.db                # SQLite database
 ```
@@ -441,7 +518,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Layer | Technology | Version |
 |-------|-----------|---------|
 | Shell | Electron | 45.5.0 |
-| Bundler | Vite (via Electron Forge) | ^5.4.21 |
+| Bundler | Vite (via Electron Forge) | ^8.4.2 |
 | Framework | React | ^18.3.0 |
 | Language | TypeScript | ~5.5.0 |
 | Styling | Tailwind CSS | ^4.0.0 |
@@ -453,7 +530,8 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Markdown | marked | ^15.0.0 |
 | HTML sanitizer | dompurify | 3.4.18 |
 | Archive | archiver | ^7.0.1 |
-| Build Tool | Electron Forge | ^7.11.1 |
+| WebSocket server | ws | ^8 |
+| Build Tool | Electron Forge | ^8.0.1 |
 | Unit tests | Vitest | ^4.1.10 |
 | E2E tests | Playwright (`@playwright/test`, `_electron`) | ~1.64.0 |
 
@@ -463,7 +541,8 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 
 | Command | What runs | Where |
 |---------|-----------|-------|
-| `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
+| `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload,server,bridge}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
+| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`) and the server (`.vite/server/main.cjs`); runs the server (`node .vite/server/main.cjs`; better-sqlite3 13 is N-API, so no rebuild step) | `vite.web.config.ts`, `vite.server.config.ts` |
 | `npm run test:coverage` | Same, with coverage thresholds | `vitest.config.ts` |
 | `npm run test:e2e` | `pretest:e2e` packages the app (`electron-forge package`), then Playwright launches the packaged binary under `out/` | `e2e/*.spec.ts`, `playwright.config.ts` |
 

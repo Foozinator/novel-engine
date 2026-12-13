@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-06
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -47,7 +47,7 @@ Clean router (403 lines). Delegates special-purpose flows to sub-services. Only 
 **Pipeline file fallback:** `ChatService.extractResponseToFiles()` writes the reply text into the phase's `PHASE_OUTPUT_FILES`. It runs on `done` or on a non-empty `error` buffer only when all of these hold:
 - The conversation is a pipeline conversation and the phase has output files.
 - The provider is not Claude CLI. Its agent loop is reliable, so a text-only reply is conversation (questions, Phase 0 decisions), not a document.
-- The turn emitted no `toolUse` event of any kind. `sendMessage()` wraps `onEvent` to track this. It replaces the old `done.filesTouched` check, which counted only Write/Edit and missed Bash-made changes.
+- The turn emitted no `toolUse` event of any kind. `sendMessage()` wraps `onEvent` to track this. It replaces the old `done.filesTouched` check, which counted only Write/Edit and missed changes made by other tools.
 - None of the phase's output files has content yet. A partly populated set (e.g. Forge with `project-tasks.md` written and `revision-prompts.md` held back) is skipped entirely.
 - The phase's `PHASE_OUTPUT_CONTENT_MARKERS` regex matches, if it has one (`query-agents`).
 
@@ -225,6 +225,7 @@ Dependencies: `IFileSystemService`
   - `second-read` / `second-assessment`: live report's word count differs from its newest archive
   - `revision-plan-2`: live plan, audit report and a plan archive exist; the live task list and prompts differ from the newest archived plan (a missing prompts archive at that version is not required)
 - `pending-completion`: detection files exist but not yet confirmed in `pipeline-state.json`
+- An unreadable `pipeline-state.json` confirms nothing and is not rewritten (#87)
 - `ACTION_GATED` (`revision`): never `pending-completion`. Until Complete Revision confirms it, it stays `active`, because earlier archives stay on disk.
 - Confirmed phases stored in `{bookDir}/pipeline-state.json`
 - Done stubs for `second-read`, `second-assessment` and `revision-plan-2` write a `-v1` archive stub only when no archive exists.
@@ -250,6 +251,84 @@ An archive sits next to its live file with a version suffix: `source/reader-repo
 | `archiveGroup(fs, slug, paths, 'copy' \| 'move')` | Archives the existing live files under one shared version. If each already matches its newest archive, writes nothing (`move` then only removes the live files). Returns `{ version, created }` or null. |
 | `archivePlan(fs, slug, mode)` | `archiveGroup(PLAN_FILES)`; a `move` also renames a non-empty `session-handoffs/` to `session-handoffs-vN/` |
 
+### runLog (run log format, #87)
+
+File: `src/application/runLog.ts` — pure functions over the text of `pipeline-log.jsonl`.
+
+One JSON event per line (`RunEvent`), appended only. Reading never fails. A line is dropped and listed in `RunLog.issues` (1-based line, reason) when it:
+- doesn't parse (a torn write);
+- doesn't match its event's shape: format version, sequence, run and pass IDs, known phase types, pass kinds, origins, agents and legacy phase IDs, sha256 hashes, in-book paths without `.`/`..` segments, `archived.to` that is a `-vN` version of `path`, safe draft chapter names, bounded text;
+- has a sequence number that doesn't increase;
+- refers to a run the current epoch doesn't know, reuses a run ID from any epoch, or makes an illegal transition;
+- names outputs or baseline paths its run's type doesn't write, or a draft number that doesn't follow the last.
+
+| Export | What It Does |
+|--------|-------------|
+| `parseRunLog(raw, bookSlug)` | Validates and folds into `RunLog`. A `migrated` event starts a new epoch: earlier runs leave the plan but keep their IDs reserved |
+| `currentRun(log)` | First planned or active run in plan order (proposed and declined runs don't count) |
+| `projectStatuses(log, currentIsReady)` | Legacy view: complete before the current run, pending-completion or active at it, locked after |
+| `stampEvents(bodies, lastSeq, at)` | Adds `v`, `seq` and `at` |
+| `reopenEvents(log, runIds)` | `reopened` for each listed run that is done or skipped |
+| `sha256Text`, `countWords`, `runId(n)`, `passId(n)`, `emptyRunLog()` | Helpers |
+
+Transitions: planned → active (`started`) → done; planned or active → done (a migrated phase, Mark done) or skipped; proposed → planned (`approved`) or declined; active → planned (`deferred`); done or skipped → active (`reopened`). Reopening clears a null baseline, so a reopened action-gated run waits for its action again.
+
+### RunLogService (#87)
+
+File: `src/application/RunLogService.ts`
+
+Dependencies: `IFileSystemService`. Implements `IRunLogService`.
+
+| Method | What It Does |
+|--------|-------------|
+| `load(bookSlug)` | Reads and folds the log |
+| `update(bookSlug, plan)` | Per-book queue: read, fold, `plan(log)`, stamp, fold again to check, then `fs.appendFile`. New events that would be dropped throw and nothing is written. After a torn last line the append starts on a new line |
+| `migrate(bookSlug, legacy)` | Up to date when the log has an epoch and its `legacySha` matches pipeline-state.json. Otherwise appends `migrated` (legacy file hash, parsed confirmed phases or `readable: false`, the legacy view, batch size), one `planned` per `LEGACY_PHASE_SLOTS` entry, then complete → `done` (attributed outputs), pending-completion → `started` with a null baseline, active → `started` with today's hashes. Run and pass numbers continue after earlier epochs |
+| `legacyStateHash(bookSlug)` | sha256 of pipeline-state.json or null |
+| `isReady(bookSlug, run)` | No word-count comparisons: outputs exist with `minWords` and differ from the baseline (no baseline: they count as new). Action gate: a null baseline, or for Draft and Mechanical Fixes the book status has moved on |
+| `projectLegacy(bookSlug, log)` | `projectStatuses` with `isReady` of the current run |
+| `doneEvents(bookSlug, log, runId)` | `done` with today's outputs, then `started` for the next planned run with today's hashes |
+| `skipEvents(bookSlug, log, runId, reason)` | `skipped`, then `started` for the next planned run. Writes no file |
+
+**Output attribution at migration:** per output path, the versions are its `-vN` archives (oldest first) then the live file, with repeats collapsed. Walking that path's legacy phases from the last back, each complete or pending phase takes the newest version left; complete ones record it. An active phase keeps a live file that differs from the newest archive. Leftovers (abandoned attempts) stay on disk, unattributed.
+
+**Migration writes only the log.** pipeline-state.json, about.json, reports and archives stay byte for byte, so an older build opens the book where it was. Deleting the log undoes the migration.
+
+### Run ids and archives (#87, PR 3)
+
+- `ChatService.setRunLog(runLog)` (composition root) gives a new pipeline conversation the `runId` of the run for its phase (a failed lookup is logged and ignored), and the orchestrator a recorder for its archives.
+- A pipeline send with a `runId` runs `archiveBeforeRun` (`src/application/runArchive.ts`) before the agent works: if a live output of the run's type (at least the type's `minWords`) matches an output some run recorded, or is unchanged since this run started, `archiveGroup(…, 'copy')` keeps it as the next `-vN` and `recordArchives` appends an `archived` event (path, `to`, sha256). Copies only, so a question to Forge never removes the live plan. So an author's edit made before the run started is kept; the agent's own writing is left alone. Build and agentless runs are skipped. The multi-call branch archives as before (Forge's plan moves) and records the same events.
+- `MultiCallRunRecord.runId`: a record of another run is not resumed.
+- `RunLogService.listRuns` feeds the Reports tab through `pipeline:runs`.
+
+### LogPipelineService (#87, PR 2: the pipeline on the log)
+
+File: `src/application/LogPipelineService.ts`
+
+Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService`, a report callback. Implements `IPipelineService`.
+
+| Method | What It Does |
+|--------|-------------|
+| `openBook(bookSlug)` | Marks the book opened; its next call migrates it. Called by the composition root for the active book at startup and on every active-book change |
+| `detectPhases(bookSlug)` | A book with no log that wasn't opened goes straight to `PipelineService`. Otherwise: migrate when the log is missing or its `legacySha` doesn't match pipeline-state.json (a new epoch: an older build was used); report dropped lines; return the 15 `PIPELINE_PHASES` rows with status from `projectLegacy` (`locked` for a phase with no run). A log error is reported and the call falls back to `PipelineService` |
+| `confirmPhaseAdvancement` | The run must be current and `isReady`, else it throws. Then `PipelineService` confirms (pipeline-state.json) and the log gets `doneEvents` |
+| `markPhaseComplete` | The run must be the current one (throws otherwise). `revision` → `completeRevision`. `first-draft` and `mechanical-fixes` → `PipelineService` moves book status, then `done`. Others: if ready, `done`; if not, `skipped` with a reason. The state file is confirmed through `PipelineService`; no placeholder file is written |
+| `completeRevision` | `PipelineService` archives and confirms, then `done` for the `revision` run |
+| `revertPhase` | `PipelineService` reverts, then `reopened` for the phase's run and every later done or skipped run |
+| `getActivePhase` | First active or pending row of `detectPhases` |
+| `getAgentForPhase` | `PipelineService` |
+
+Every action first brings the log up to date, then appends its events plus a `legacy-synced` with the new state-file hash in one write. Reports (`PipelineLogReport`: migrated, remigrated, issues, error) repeat only when they change; a cleared error is reported again if it returns. The composition root writes them to the console and `{userData}/logs/run-log.jsonl`.
+
+**Skips survive a new migration.** A skip leaves no file, so the old rules would call the phase unfinished. When an older build changes pipeline-state.json, the new epoch is built with `detectPhases(bookSlug, skipped)` (the phases skipped in the current epoch count as having their files; the state file must still confirm them) and `migrate(…, skipped)` records them as `skipped` with their reason and no outputs.
+
+**Unreadable pipeline-state.json:** `PipelineService` no longer treats it as missing. It confirms nothing and leaves the file alone; the migration records `readable: false` and a notice. A confirm writes a fresh file.
+
+**Known differences from the old pipeline:**
+- A new report with the same word count as the one it replaces counts as new work (#87).
+- After a revert past several phases, leftover work counts differently: a book reverted before migration has later runs start fresh; a reopened read keeps its report even after Complete Revision archived it.
+- Done on a phase with no new output records a skip. The old pipeline wrote a stub file that later agents read as the report.
+
 ### BuildService
 
 File: `src/application/BuildService.ts`
@@ -271,6 +350,12 @@ Dependencies: `IFileSystemService`, `pandocPath: string`, `booksDir: string`
 ### syncBooks (function)
 
 File: `src/application/syncBooks.ts`. `syncBooks(fs, db)` runs `fs.ensureBookIds`, lists live and archived books, then `db.syncBooks`. Called at startup (`composition.ts`) and after `books:create` (#148). Returns orphan folders.
+
+**Pandoc runs** (`src/application/build/pandocRun.ts`):
+- `--sandbox` and a minimal environment (`pandocEnv()`). Local paths and URLs in the manuscript aren't fetched.
+- The EPUB cover is also passed as `--reference-doc`, which lets the sandbox read it; the EPUB writer ignores that option.
+- The sandbox has no clock, so `stampExportDate()` rewrites the 1970 timestamps through `editZipTextEntry()` (`build/zipEntries.ts`). The EPUB identifier is the book's own `urn:uuid:<about.json id>` (#125), passed by BuildService.
+- `--sandbox` needs a Pandoc with embedded data files, as the bundled builds are.
 
 ### ClaudeCliUpdateService
 
@@ -348,7 +433,7 @@ File: `src/application/streamUsage.ts`
 
 File: `src/application/RevisionQueueService.ts`
 
-Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IDatabaseService`, `ISettingsService`
+Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IDatabaseService`, `ISettingsService`, `IVersionService`, optional `IRunLogService`
 
 | Method | What It Does |
 |--------|-------------|
@@ -371,6 +456,8 @@ Dependencies: `IFileSystemService`, `IProviderRegistry`, `IAgentService`, `IData
 Uses Wrangler model (Sonnet) with `WRANGLER-PARSE.md` (loaded via `AgentService.loadRaw()`) to parse Forge's markdown output into structured JSON. Caches the parsed result on disk.
 
 **Cycle detection:** `audit-report.md` plus any plan archive (`latestPlanArchive`) means cycle 2 (mechanical fixes). With an audit report and a live plan, `loadPlan` refuses when there is no plan archive, or when the live plan matches the newest archived plan (`isArchivedPlan`, checkbox ticks ignored). Either way, the live plan is still the one the first revision ran.
+
+**Plan runs (#87):** For a book with a run log, the queue belongs to a plan run: the latest `revision-plan` or `fix-plan` run that has started (`queuePlanRun`). `loadPlan` refuses, with "No revision/mechanical fixes plan yet … Run Forge", when that run was skipped, when it is active and the live plan still has the hashes recorded at its start, or when a copy edit after it is done or ready. The state file records `planRunId` (and `revisionCycle` for older builds). A different run id clears the cache and state only when the plan content also differs, so a book migrated again keeps its progress. A book with no log is judged from its files as above.
 
 **Gates** (`src/application/revisionGate.ts`, #17):
 - After each Verity reply, `isSessionComplete()` checks for `REVISION_SESSION_COMPLETE_MARKER` on the last non-empty line with no `?` in the paragraph before it. Only then is the session approved. Any other ending (including a turn-limit cutoff) is a gate.
@@ -440,7 +527,7 @@ Dependencies: `IFileSystemService`, `pandocPath: string`
 
 **Key behaviors:**
 - Accepts `.md`, `.markdown`, `.txt` (as markdown) and `.docx` files
-- DOCX conversion uses bundled Pandoc binary (`pandoc -f docx -t markdown --wrap=none`)
+- DOCX conversion uses bundled Pandoc binary (`pandoc -f docx -t markdown --wrap=none --sandbox`, minimal environment)
 - Imports `child_process` and `fs` directly (same exception as BuildService)
 - Chapter slugs: `{NN}-{slugified-title}` (e.g., `01-the-beginning`)
 
@@ -549,7 +636,7 @@ Dependencies: `ISettingsService`, `IAgentService`, `IDatabaseService`, `IFileSys
 Key behaviors:
 - Single persistent conversation per app (not per book) using `HELPER_SLUG = '__helper__'`
 - System prompt = HELPER.md agent prompt + USER_GUIDE.md content (read from userData)
-- Working directory = active book dir if one exists, else userData root
+- Working directory = active book dir if one exists, else the books folder
 - Uses `StreamManager` for accumulation/saving/usage recording (same pattern as PitchRoomService)
 - No context wrangling, no pipeline awareness, no file watching
 
@@ -599,6 +686,31 @@ Key behaviors:
 - `slugify` converts target names to filesystem-safe slugs; `unslugify` reverses for display
 - Letter generation reuses `ChatService.sendMessage` — Quill writes via tool-use OR content is extracted from assistant message
 - All streaming methods (`generateQueryLetter`, `researchTargets`, `fillTargetField`) forward `onEvent` callbacks that the IPC layer broadcasts on both `query:onStream` (for Query Manager UI) and `chat:streamEvent` (for CLI Activity panel with `source: 'query'`)
+
+### ChapterDraftJobService
+
+File: `src/application/ChapterDraftJobService.ts`
+
+Dependencies: `IChatService`, `IFileSystemService`, `IChapterJobSteps` (`createChapterSteps()` in `src/main/chapterSteps.ts`)
+
+Implements: `IChapterJobService`. "Draft next chapter" for the headless server (#73): one pass of the desktop auto-draft loop, run here so it finishes when a browser closes.
+
+| Method | What It Does |
+|--------|-------------|
+| `start(bookSlug)` | Refuses when the book's job is running or `chat.isCliIdle(bookSlug)` is false (both checks and the state change happen with no `await` between, so two starts cannot both pass). Returns the running status; the job continues in the background |
+| `stop(bookSlug)` | Sets the stop flag and calls `chat.abortStream(conversationId)` |
+| `getStatus(bookSlug)` | The current or last status for the book (kept in memory), or `idle` |
+| `onChange(listener)` | Status copies, on every step. `composeApp` forwards them as `chapterJob:event` |
+
+Flow: find or create Verity's first-draft conversation → list chapters → `sendChat(AUTO_DRAFT_PROMPT)` → compare chapter slugs and the assistant messages:
+- a new chapter folder → drafted;
+- no new assistant message → `failed` ("did not respond");
+- a reply containing `DRAFT_COMPLETE` → `done`, outcome `book-complete`;
+- any other reply → `failed`, quoting the first 300 characters of the reply.
+
+After a drafted chapter: audit (up to `MAX_AUDIT_FIX_RETRIES` tries; only failures containing `timed out`, `aborted`, `network` or `fetch` are retried), fix when the severity is at or above `VERITY_AUDIT_FIX_THRESHOLD`, then the motif audit when `bodyChapterCount()` is a multiple of `MOTIF_AUDIT_CADENCE`. `bodyChapterCount()` leaves out front matter (`00-<n>-…`) and back matter (`z<n>…`). A failed audit, fix or motif audit is a warning and the job still ends `done`. A stop ends the job as `stopped`. The stop flag is checked after the conversation is resolved, after the chapter list is read, before the draft call, after it, and before each later step. `stop()` aborts only the draft conversation, so a stop during the periodic motif audit (its own conversation ID) takes effect when the audit ends; the desktop auto-draft loop has the same limit.
+
+Before each audit, fix and motif audit it waits (up to 30 s) for the CLI to be idle.
 
 ---
 

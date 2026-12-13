@@ -9,7 +9,7 @@ import type {
   IProviderRegistry,
 } from '@domain/interfaces';
 import type { Conversation, Message, StreamEvent } from '@domain/types';
-import { AGENT_REGISTRY, HELPER_SLUG } from '@domain/constants';
+import { AGENT_REGISTRY, HELPER_SLUG, isSafePathSegment } from '@domain/constants';
 import { randomPreparingStatus, randomWaitingStatus } from '@domain/statusMessages';
 import { nanoid } from 'nanoid';
 import { StreamManager } from './StreamManager';
@@ -104,16 +104,17 @@ export class HelperService implements IHelperService {
     // 6. Get settings for model config
     const appSettings = await this.settings.load();
 
-    // 7. Determine working directory — use active book if one exists, else userData
-    let workingDir = this.userDataPath;
+    // 7. Determine working directory — the active book if there is one, else the
+    // books folder.
+    const booksPath = this.fs.getBooksPath();
+    let workingDir = booksPath;
     try {
       const activeSlug = await this.fs.getActiveBookSlug();
-      if (activeSlug && activeSlug !== HELPER_SLUG) {
-        const booksPath = this.fs.getBooksPath();
+      if (activeSlug !== HELPER_SLUG && isSafePathSegment(activeSlug)) {
         workingDir = path.join(booksPath, activeSlug);
       }
     } catch {
-      // No active book — use userData
+      // No active book — use the books folder
     }
 
     const thinkingBudget = resolveThinkingBudget(

@@ -1,6 +1,7 @@
 import type { IFileSystemService, IManuscriptImportService } from '@domain/interfaces';
 import type { ImportPreview, ImportCommitConfig, ImportResult, ImportSourceFormat } from '@domain/types';
 import { detectChapters, detectTitle, detectAuthor } from './import/ChapterDetector';
+import { PANDOC_SANDBOX_FLAG, pandocEnv } from './build/pandocRun';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as fs from 'node:fs/promises';
@@ -100,8 +101,9 @@ export class ManuscriptImportService implements IManuscriptImportService {
         '-f', 'docx',
         '-t', 'markdown',
         '--wrap=none',
+        PANDOC_SANDBOX_FLAG,
         filePath,
-      ]);
+      ], { env: pandocEnv() });
       return stdout;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

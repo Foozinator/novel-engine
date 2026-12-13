@@ -1,6 +1,6 @@
 # Domain — Types, Interfaces, Constants
 
-> Last updated: 2026-12-01 (#51)
+> Last updated: 2026-12-06
 
 Everything in `src/domain/`. Pure TypeScript declarations — zero imports from other layers.
 
@@ -57,6 +57,31 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | `PhaseStatus` | `'complete' \| 'pending-completion' \| 'active' \| 'locked'` | PipelineTracker UI |
 | `PipelinePhase` | `{ id, label, agent, status, description }` | PipelineService.detectPhases() |
 
+### Run log (#87)
+
+A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The log decides the pipeline from PR 2; see `LogPipelineService` in APPLICATION.md.
+
+| Type | Shape | Used By |
+|------|-------|---------|
+| `PhaseType` | `'pitch' \| 'scaffold' \| 'draft' \| 'read' \| 'assessment' \| 'revision-plan' \| 'revision' \| 'copy-edit' \| 'fix-plan' \| 'mechanical-fixes' \| 'build' \| 'publish' \| 'query-agents' \| 'readiness'` | `PHASE_TYPES`, runs |
+| `RunGate` | `'files' \| 'action'` | `PhaseTypeDef` |
+| `PhaseTypeDef` | `{ type, label, agent, outputs, gate, minWords, rewrites }`; `{slug}` in outputs | `PHASE_TYPES` |
+| `PassKind` | `'conceive' \| 'draft' \| 'assess' \| 'revision' \| 'copy-edit' \| 'ship' \| 'read' \| 'readiness'` | `PASS_TEMPLATES`, runs |
+| `RunState` | `'planned' \| 'proposed' \| 'active' \| 'done' \| 'skipped' \| 'declined'` | `Run` |
+| `RunOrigin` | `'template' \| 'author' \| 'agent' \| 'import' \| 'migration'` | `planned` event |
+| `RunOutput` | `{ path, sha256, words }`: an output addressed by content | `done` event, `Run.outputs` |
+| `RunBaseline` | `Record<path, sha256 \| null>`: output hashes when a run started | `started` event |
+| `DraftChapterRef` | `{ slug, sha256, words }` | `snapshot` event |
+| `RunEventBody` | Union on `e`: `migrated` (legacy file hash, confirmed phases, readable, legacy view, batch size; starts an epoch), `planned` (run, type, pass, passKind, after, origin, label?, legacyPhase?, proposedBy?, reason?), `approved`, `declined`, `started` (baseline or null = unknown, draft?), `deferred`, `done` (outputs), `skipped` (reason), `reopened`, `archived` (path, to, sha256), `snapshot` (draft, reason, chapters; folder derived from the number), `legacy-synced` (new hash of pipeline-state.json) | `IRunLogService.update` |
+| `RunEvent` | `RunEventBody & { v: 1, seq, at }` | One log line |
+| `RunEventType` | `RunEventBody['e']` | — |
+| `Run` | `{ id, type, pass, passKind, origin, label?, legacyPhase?, proposedBy?, reason?, state, baseline?, outputs, startedAt?, doneAt?, skipReason? }` | Folded log |
+| `RunLogIssue` | `{ line, reason }`: a dropped line | `RunLog.issues` |
+| `RunLog` | `{ runs, migrated, legacySha, eventsSinceMigration, archived, drafts, lastSeq, maxRun, maxPass, issues }` | `IRunLogService.load` |
+| `RunLogMigration` | `{ outcome: 'migrated' \| 'remigrated' \| 'up-to-date', log, notice }` | `IRunLogService.migrate` |
+| `RunReport` | `{ path, words, where: string \| null, edited? }` | RunLogService.listRuns, ReportsTab |
+| `RunSummary` | `{ id, type, label, agent, state, outputs: RunReport[] }` | RunLogService.listRuns, ReportsTab |
+
 ### Chat / Conversation
 
 | Type | Shape | Used By |
@@ -65,7 +90,7 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | `Message` | `{ id, conversationId, role, content, thinking, timestamp }` | DatabaseService, ChatView |
 | `ConversationPurpose` | `'pipeline' \| 'voice-setup' \| 'author-profile' \| 'pitch-room' \| 'hot-take' \| 'adhoc-revision' \| 'helper'` | Conversation creation |
 | `PitchDraft` | `{ conversationId, title, hasPitch, createdAt, updatedAt }` | PitchRoom UI |
-| `Conversation` | `{ id, bookSlug, agentName, pipelinePhase, purpose, title, createdAt, updatedAt }` | DatabaseService, ChatView |
+| `Conversation` | `{ id, bookSlug, agentName, pipelinePhase, purpose, title, runId?, createdAt, updatedAt }` (`runId`: the run log's run a pipeline conversation belongs to, #87) | DatabaseService, ChatView |
 
 ### Streaming
 
@@ -271,6 +296,15 @@ Everything in `src/domain/`. Pure TypeScript declarations — zero imports from 
 | `QueryResearchResult` | `{ addedTargets, targetNames, conversationId }` | QueryService, queryStore |
 | `QueryFieldFillResult` | `{ targetId, field, oldValue, newValue, conversationId }` | QueryService, queryStore |
 
+### Chapter Job (#73)
+
+| Type | Shape | Used By |
+|------|-------|---------|
+| `ChapterJobState` | `'idle' \| 'running' \| 'done' \| 'failed' \| 'stopped'` | ChapterDraftJobService, chapterJobStore |
+| `ChapterJobStep` | `'drafting' \| 'auditing' \| 'fixing' \| 'motif-audit'` | ChapterDraftJobService |
+| `ChapterJobOutcome` | `'drafted' \| 'book-complete'` | ChapterDraftJobService, usePhaseAction |
+| `ChapterJobStatus` | `{ bookSlug, state, step, stageLabel, conversationId, chapterSlug, outcome, auditSeverity, fixed, motifAuditRan, warnings, error, startedAt, finishedAt }` | `chapterJob:*` channels, chapterJobStore, usePhaseAction |
+
 ---
 
 ## Interfaces
@@ -406,6 +440,7 @@ Implemented by: `FileSystemService` (`src/infrastructure/filesystem/`)
 | `getProjectManifest` | `(slug) => Promise<ProjectManifest>` | File listing with word counts |
 | `readFile` | `(bookSlug, relativePath) => Promise<string>` | File contents |
 | `writeFile` | `(bookSlug, relativePath, content) => Promise<void>` | Throws when an existing file that isn't a known text type looks binary; the file is left unchanged |
+| `appendFile` | `(bookSlug, relativePath, content) => Promise<void>` | Appends; creates the file and its folders. Same path and binary checks as `writeFile` (#87) |
 | `deleteFile` | `(bookSlug, relativePath) => Promise<void>` | — |
 | `deletePath` | `(bookSlug, relativePath) => Promise<void>` | Recursive delete |
 | `renameFile` | `(bookSlug, oldPath, newPath) => Promise<void>` | — |
@@ -414,7 +449,7 @@ Implemented by: `FileSystemService` (`src/infrastructure/filesystem/`)
 | `countWords` | `(bookSlug) => Promise<number>` | Total manuscript words |
 | `countWordsPerChapter` | `(bookSlug) => Promise<{slug, wordCount}[]>` | Per-chapter counts |
 | `saveCoverImage` | `(bookSlug, sourcePath) => Promise<string>` | Relative path to saved image |
-| `getCoverImageAbsolutePath` | `(bookSlug) => Promise<string \| null>` | Absolute path or null (also null when `coverImage` points outside the book) |
+| `getCoverImageAbsolutePath` | `(bookSlug) => Promise<string \| null>` | Absolute path or null (also null when `coverImage` resolves, links included, outside the book) |
 | `getAbsolutePath` | `(bookSlug, relativePath) => string` | Absolute in-book path; throws on a bad slug or a path outside the book. No I/O |
 | `archiveBook` | `(slug) => Promise<void>` | Moves to _archived/ |
 | `unarchiveBook` | `(slug) => Promise<BookMeta>` | Restores from _archived/ |
@@ -489,17 +524,33 @@ Router/manager for all configured providers. Services call with a model ID; regi
 
 ### IPipelineService
 
-Implemented by: `PipelineService` (`src/application/`)
+Implemented by: `PipelineService` (`src/application/`), wrapped by `LogPipelineService` in the composition root (#87, PR 2), which projects the 15 rows from the run log. `PipelineService` still writes pipeline-state.json and book status, and builds the first migration.
 
 | Method | Signature | Returns |
 |--------|-----------|---------|
-| `detectPhases` | `(bookSlug) => Promise<PipelinePhase[]>` | All 14 phases with statuses |
+| `detectPhases` | `(bookSlug, skipped?: PipelinePhaseId[]) => Promise<PipelinePhase[]>` | All 15 phases with statuses; `skipped` phases count as having their files |
 | `getActivePhase` | `(bookSlug) => Promise<PipelinePhase \| null>` | First non-complete phase |
 | `getAgentForPhase` | `(phaseId) => AgentName \| null` | Agent assignment |
 | `markPhaseComplete` | `(bookSlug, phaseId) => Promise<void>` | Advances book status |
 | `confirmPhaseAdvancement` | `(bookSlug, phaseId) => Promise<void>` | Confirms pending-completion |
 | `completeRevision` | `(bookSlug) => Promise<void>` | Archives the reports and plan under their next version; confirms `revision` |
 | `revertPhase` | `(bookSlug, phaseId) => Promise<void>` | Rolls back phase + subsequent |
+
+### IRunLogService
+
+Implemented by: `RunLogService` (`src/application/`) (#87)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `load` | `(bookSlug) => Promise<RunLog>` | The log folded into its current plan; a missing log is empty. Bad lines are dropped and listed in `issues` |
+| `update` | `(bookSlug, plan: (log) => Promise<RunEventBody[]>) => Promise<RunLog>` | Appends what `plan` returns, one book at a time. Throws, writing nothing, if a new event would be dropped on read |
+| `migrate` | `(bookSlug, legacy: PipelinePhase[], skipped?) => Promise<RunLogMigration>` | Builds an epoch from the legacy view when the log is missing or behind pipeline-state.json. Writes only the log |
+| `legacyStateHash` | `(bookSlug) => Promise<string \| null>` | sha256 of pipeline-state.json, or null |
+| `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = a migrated run that was already waiting, or (Draft, Mechanical Fixes) the book status has moved on |
+| `projectLegacy` | `(bookSlug, log) => Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>` | The legacy view recomputed from the log and the files |
+| `listRuns` | `(bookSlug) => Promise<RunSummary[]>` | The runs that have output files, in plan order, numbered by type ("Read 2"), with where each recorded output lives now (live file, archive, or null). An active run lists its live files. [] without a log |
+| `skipEvents` | `(bookSlug, log, runId, reason) => Promise<RunEventBody[]>` | `skipped` with the reason, then `started` for the next planned run. Writes no file |
+| `doneEvents` | `(bookSlug, log, runId) => Promise<RunEventBody[]>` | `done` with today's outputs, then `started` for the next planned run with today's hashes as baseline |
 
 ### IBuildService
 
@@ -696,6 +747,28 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `researchTargets` | `(bookSlug, onEvent) => Promise<QueryResearchResult>` | Quill researches targets via web search, writes to tracker, streams response |
 | `fillTargetField` | `(bookSlug, targetId, field, onEvent) => Promise<QueryFieldFillResult>` | Quill researches and fills a single field on an existing target |
 
+### IChapterJobService
+
+Implemented by: `ChapterDraftJobService` (`src/application/ChapterDraftJobService.ts`)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `start` | `(bookSlug) => Promise<ChapterJobStatus>` | The running status. Throws when the book already has a running job, or an agent is already working on it |
+| `stop` | `(bookSlug) => void` | Stops the running job and aborts its agent call |
+| `getStatus` | `(bookSlug) => ChapterJobStatus` | The current or last job, or an `idle` status |
+| `onChange` | `(listener) => () => void` | Subscribes to status changes (copies) |
+
+### IChapterJobSteps
+
+Implemented by: `createChapterSteps()` (`src/main/chapterSteps.ts`)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `sendChat` | `(params: SendMessageParams) => Promise<void>` | Streams, notifies, announces and snapshots changed files, like `chat:send` |
+| `auditChapter` | `({ bookSlug, chapterSlug, conversationId, callId }) => Promise<AuditResult \| null>` | Like `verity:auditChapter` |
+| `fixChapter` | `({ bookSlug, chapterSlug, conversationId, auditResult, callId }) => Promise<void>` | Like `verity:fixChapterWithAudit` |
+| `runMotifAudit` | `({ bookSlug, callId }) => Promise<void>` | Like `verity:runMotifAudit` |
+
 ---
 
 ## Constants
@@ -734,6 +807,27 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 ### PIPELINE_PHASES
 
 15-phase pipeline in order. See [Application](./APPLICATION.md) for detection logic.
+
+### Run log constants (#87)
+
+| Export | Shape | Purpose |
+|--------|-------|---------|
+| `RUN_LOG_FILE` | `'pipeline-log.jsonl'` | The run log, in the book folder |
+| `PIPELINE_STATE_FILE` | `'pipeline-state.json'` | The legacy confirmation state the log migrates from |
+| `PHASE_TYPES` | `Record<PhaseType, PhaseTypeDef>` | Label, agent, live outputs, gate, minimum words, rewrites chapters. `draft`, `revision` and `mechanical-fixes` are action-gated with no outputs; `build` outputs `dist/{slug}.md` with `minWords` 0; `readiness` (#89) outputs `source/readiness-report.md` |
+| `phaseTypeOutputs(type, bookSlug)` | `string[]` | A type's outputs with `{slug}` filled in |
+| `PASS_TEMPLATES` | `Record<PassKind, { label, types }>` | Runs each pass adds: revision = plan, revision, read, assessment; copy-edit = copy edit, fix plan, mechanical fixes; and so on |
+| `DEFAULT_PLAN` | `PassKind[]` | conceive, draft, assess, revision, copy-edit, ship: 15 runs |
+| `LEGACY_PHASE_SLOTS` | `{ legacyPhase, type, passKind, passIndex }[]` | `PIPELINE_PHASES[i]` ↔ run `i` of the default plan |
+
+| Legacy phase | Type | Pass |
+|---|---|---|
+| pitch, scaffold | pitch, scaffold | conceive |
+| first-draft | draft | draft |
+| first-read, first-assessment | read, assessment | assess |
+| revision-plan-1, revision, second-read, second-assessment | revision-plan, revision, read, assessment | revision |
+| copy-edit, revision-plan-2, mechanical-fixes | copy-edit, fix-plan, mechanical-fixes | copy-edit |
+| build, publish, query-agents | build, publish, query-agents | ship |
 
 ### AGENT_READ_GUIDANCE
 
@@ -781,20 +875,24 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `DEFAULT_SETTINGS` | `AppSettings` | Default values for all settings (includes `providers` and `activeProviderId`) |
 | `AVAILABLE_MODELS` | 3-element array | **(deprecated)** `opus`, `sonnet`, `haiku` aliases. Use `BUILT_IN_PROVIDER_CONFIGS[0].models` or `IProviderRegistry.listAllModels()` |
 | `CLAUDE_CLI_PROVIDER_ID` | `'claude-cli'` | Built-in Claude CLI provider ID |
-| `CLAUDE_CLI_ALLOWED_BASH_COMMANDS` | `readonly string[]` (`mkdir`, `cat`, `mv`, `cp`, `ls`, `find`, `grep`, `wc`, `head`, `tail`, `rm`, `rmdir`) | Bash commands the CLI may run without approval; also listed in the CLI's Bash Limits prompt note |
-| `buildClaudeCliAllowedTools(options)` | `({ scopes: string[]; webFetch: boolean }) => string` | `--allowedTools` value. `Read`/`Write`/`Edit` once per scope (absolute path, `/**` for a tree), never bare; `LS Glob Grep WebSearch Task TodoWrite`; `WebFetch` only when `webFetch`; `Bash(<cmd>:*)` per allowed command. Replaces `CLAUDE_CLI_ALLOWED_TOOLS`. |
+| `CLAUDE_CLI_AGENT_TOOLS` | `readonly string[]` (`Read`, `Write`, `Edit`, `Grep`, `Glob`, `Agent`, `ToolSearch`, `WebSearch`, `TodoWrite`) | `--tools` value: every built-in tool an agent has, before the optional `WebFetch` |
+| `CLAUDE_CLI_BOOK_TOOLS_SERVER` | `'book'` | MCP server name of the book file tools |
+| `CLAUDE_CLI_BOOK_TOOLS` | `['move', 'trash', 'word_count']` | Tools that server offers |
+| `buildClaudeCliAllowedTools(options)` | `({ scopes: string[]; webFetch: boolean; bookTools?: boolean }) => string` | `--allowedTools` value. `Read`/`Write`/`Edit`/`Grep`/`Glob` once per scope (absolute path, `/**` for a tree), never bare; `WebSearch Task TodoWrite`; `WebFetch` only when `webFetch`; `mcp__book__*` only when `bookTools`. Replaces `CLAUDE_CLI_ALLOWED_TOOLS`. |
 | `toClaudeCliRulePath(absPath)` | `(string) => string` | Absolute path in CLI permission-rule form: `//home/u/…`, Windows `C:\…` → `//c/…` (a single leading slash is project-relative) |
-| `isSafePathSegment(value)` | `(unknown) => value is string` | True for one folder/file name: non-empty, not `.`/`..`, no `/` `\` `:` or NUL. Used for book slugs, pitch slugs and draft IDs |
+| `isSafePathSegment(value)` | `(unknown) => value is string` | True for one folder/file name: non-empty, not only dots and spaces, no `/` `\` `:` or NUL. Used for book, series and pitch slugs and draft IDs |
 | `slugifyBookTitle(title)` | `(string) => string` | Book folder name: lowercase ASCII letters and digits, other runs → `-`, trimmed. Titles that differ only in case or punctuation share a folder (#79). Used by `FileSystemService.slugify()`, `SeriesImportService.checkTitles()` |
 | `describeBookTitleConflict(newTitle, conflict)` | `(string, BookTitleConflict) => string` | User-facing refusal, e.g. `A book titled "X" already exists. Choose another title.` Adds the case/punctuation note when the titles differ. Shared by `createBook`, rename, series import and the renderer |
 | `bookTitleFromPitch(content)` | `(string) => string` | First `# ` heading of a Pitch Room draft, else `'Untitled Book'`. Used by `promotePitchToBook` and `pitchRoomStore` |
 | `TEXT_FILE_EXTENSIONS` | `ReadonlySet<string>` (`.md .markdown .txt .json .yaml .yml .csv .tsv .html .htm .xml .css`) | Extensions opened as text by the Files preview, the editor and find-and-replace |
 | `isTextFilePath(filePath)` | `(string) => boolean` | True when the extension (any case) is in `TEXT_FILE_EXTENSIONS`. No extension or a bare dotfile is not text. Used by ExplorerTab, ManuscriptView, FindReplaceService and `FileSystemService.writeFile` |
+| `CLAUDE_CLI_AGENT_ENV` | `Record` of five env overrides | For agent runs: `@path` stays plain text; no auto memory, account connectors or git instructions; Windows child lookups skip the working directory |
 | `CLAUDE_PROJECT_CONFIG_DIR` | `'.claude'` | Claude CLI project-config folder; removed from books on unarchive and data-folder import |
 | `OPENCODE_CLI_PROVIDER_ID` | `'opencode-cli'` | Reserved for future OpenCode CLI provider |
 | `OLLAMA_CLI_PROVIDER_ID` | `'ollama-cli'` | Built-in Ollama provider ID |
 | `LLAMA_SERVER_PROVIDER_ID` | `'llama-server'` | Built-in llama-server provider ID |
 | `CODEX_CLI_PROVIDER_ID` | `'codex-cli'` | Built-in Codex CLI provider ID |
+| `CODEX_CLI_ENABLED` | `false` | Codex provider switch. While off, the composition root doesn't register it and `settings:detectCodexCli` returns `false` |
 | `CLAUDE_CLI_ALIAS_MODELS` | `ModelInfo[]` (3 elements) | Claude CLI aliases `opus`, `sonnet`, `haiku`. The CLI resolves each to the current recommended model. `best` is deliberately excluded (it resolves to Fable). |
 | `BUILT_IN_PROVIDER_CONFIGS` | `ProviderConfig[]` (4 elements) | Built-in Claude, Ollama, llama-server, and Codex configs. Claude ships `CLAUDE_CLI_ALIAS_MODELS` with `defaultModel: 'opus'`. Codex includes fallback `gpt-5.3-codex`. |
 | `FABLE_MODEL_ID` | `'fable'` | CLI alias. Added to the Claude model list only after the on-demand Settings check succeeds. Never a default; never probed at launch. |
@@ -822,6 +920,8 @@ Implemented by: `QueryService` (`src/application/QueryService.ts`)
 | `VERITY_AUDIT_MODEL` | `CLAUDE_CLI_SECONDARY_MODEL` (`'sonnet'`) | Model for audit pass |
 | `VERITY_AUDIT_FIX_THRESHOLD` | `'moderate'` | Severity threshold for auto-fix |
 | `MOTIF_AUDIT_CADENCE` | 3 | Run motif/phrase audit every N chapters |
+| `AUTO_DRAFT_PROMPT` | string | The message that asks Verity for the next chapter, or `DRAFT_COMPLETE`. Used by the desktop auto-draft loop and the chapter job (#73) |
+| `MAX_AUDIT_FIX_RETRIES` | 3 | Retries for a drafted chapter's audit/fix pass after a transient failure |
 
 ### Prompt Templates (Extracted to Agent Files)
 

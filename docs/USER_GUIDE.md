@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-05
+> Last updated: 2026-12-12
 
 ---
 
@@ -96,7 +96,7 @@ The pipeline is 15 phases that take a book from idea to querying. Each phase has
 | 14 | **Publish & Audit** | Quill | `source/metadata.md` is written |
 | 15 | **Query Agents** | Quill | `source/query-tracker.md` has your targets |
 
-The spine on the left of the Workspace groups the phases into five stages: **Conceive**, **Draft**, **Assess**, **Revise** and **Ship**.
+The spine on the left of the Workspace groups the phases into five stages: **Conceive**, **Draft**, **Assess**, **Revise** and **Ship**. Drag its right edge to resize it. The arrow button at its top right collapses it to a narrow strip of phase dots: hover a dot for its name, click it to select the phase. The app remembers the choice.
 
 ### Phase States
 
@@ -111,13 +111,13 @@ These appear in the phase header and on the spine's current-phase card:
 
 - **Primary action**: each phase has one, such as **Start First Read**, **Build Revision Plan** or **Run Audit**. It opens the phase's conversation. On Build it opens the Exports view. On Publish & Audit it builds the book first if there's no build yet.
 - **Confirm & advance**: shown when the agent has finished.
-- **Mark done**: marks the current phase complete without its agent, for work done elsewhere or a phase you want to skip. Click twice to confirm. First Draft, and usually Mechanical Fixes, are finished this way, because they have no single output file.
+- **Mark done**: marks the current phase complete without its agent, for work done elsewhere or a phase you want to skip. Click twice to confirm. First Draft, and usually Mechanical Fixes, are finished this way, because they have no single output file. If the phase has no new report, the app notes that you skipped it and writes no placeholder file, so the next agent reads only real reports.
 - **← Revert here**: on a completed phase. Moves the pipeline back to that phase; it and every later phase need confirming again. Click twice to confirm. Files aren't deleted, so a reverted phase whose files exist shows as finished and needs **Confirm & advance** again.
 - **Complete Revision** (Revision phase only): saves copies of the reader report, the dev report and the revision plan, then moves on to Second Read. Click twice to confirm.
 
 ### Auto Draft (First Draft)
 
-**Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**.
+**Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**. Auto Draft isn't available when you use Spur in a browser; use **Draft next chapter** (section 20).
 
 ### Earlier Reports Are Kept
 
@@ -153,7 +153,7 @@ Tabs beside the chat:
 
 - **Chapter**: read a chapter as it's being written. Pick it from the chapter list.
 - **Sources**: Pitch, Scene Outline, Story Bible and Voice Profile.
-- **Reports**: the reports and plans from Ghostlight, Lumen, Sable and Forge. For the newest version of a report, use the file without a `-vN` number. Earlier versions are also in the Explorer.
+- **Reports**: the reports and plans from Ghostlight, Lumen, Sable and Forge, listed by run, newest first, such as **Read 2** or **Read 1**. A run's entry shows **Current**, **Earlier version**, **Edited since** (you changed the file after that run) or **In progress**, and a skipped run shows **Skipped**. Earlier versions are also in the Explorer as files with a `-vN` number.
 - **Motifs**: the motif ledger (section 13).
 - **Explorer**: browse every file in the book folder. Text files (Markdown, JSON, YAML, plain text) open as a preview, with **History**, and **Edit**, which opens the file in the Manuscript editor. Images and other non-text files show only their name, type and size; they can't be opened or edited in the app, which keeps them from being damaged. Chapter drafts are edited from the Manuscript view.
 
@@ -422,6 +422,7 @@ author-profile.md       # Your author profile
 novel-engine.db         # Chats, token usage, version history
 settings.json           # App settings
 backups/                # Database copies taken before upgrades
+logs/                   # Notes from the app's pipeline-history check
 USER_GUIDE.md           # This guide (replaced on every launch)
 instance.lock           # Held while the app is running
 ```
@@ -432,6 +433,9 @@ There are also a few small files the app manages itself, such as `active-book.js
 
 ```
 books/my-novel/
+  about.json              # Title, author, status, cover, plus Spark's genre and comp details
+  pipeline-state.json     # Confirmed phases (the app's)
+  pipeline-log.jsonl      # Pipeline history (the app's; don't edit)
   about.json              # Book id, title, author, status, cover, plus Spark's genre and comp details
   source/
     pitch.md              # Spark
@@ -460,6 +464,8 @@ books/my-novel/
 ```
 
 Agents keep working notes in `source/.scratch/` while a long read is running.
+
+The app starts `pipeline-log.jsonl` the first time you open a book and adds to it each time a phase moves. It decides where the book is: a phase is ready when its report is new, even if it's the same length as the old one. The app also keeps `pipeline-state.json` up to date, so older versions still open the book where it was. Don't edit either file. If `pipeline-state.json` can't be read, no phase counts as confirmed until you confirm it again. If you delete `pipeline-log.jsonl`, the app starts it again from the book's current position.
 
 ### Customizing Agent Prompts
 
@@ -544,3 +550,16 @@ The views refresh when agents write files. If one doesn't, switch tabs or views 
 ### Reporting Bugs
 
 Report bugs at **https://github.com/Foozinator/novel-engine/issues**. Include what you were doing, what you expected, what happened instead, and your operating system and app version (**Settings → Appearance → About**).
+
+## 20. Using Spur in a Browser
+
+Spur can also run on a server and open in a web browser. Whoever runs the server sets it up (see `docs/SERVER.md` in the app's folder). You get the same books and agents, with these differences:
+
+- **Signing in.** Paste the access token the server printed the first time it started. If you lose it, the person running the server can make a new one, which signs everyone out.
+- **Files.** Pickers for importing a manuscript or choosing a cover become uploads. Exports and **Export All Books to ZIP** download to your browser instead of saving to a folder, so there are no **Open Folder** buttons.
+- **Settings.** The data folder is fixed by the server, **Web Access** is read-only, and the Claude CLI is updated on the server, so the update controls are replaced by a note.
+- **Auto Draft** isn't available. It runs in the page and would stop when the page does. Use **Draft next chapter** in the First Draft phase instead. One click has Verity write the next chapter, then the chapter is audited and fixed as in Auto Draft, and Lumen updates the motif ledger every third chapter. It runs on the server, so it finishes if you close the page. Click **Stop drafting** twice to stop it; the motif ledger update, if it has started, finishes first. If Verity answers with a question instead of writing (for example, she needs a voice profile), the progress row says what she replied, and the chat holds her full answer.
+- **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
+- **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
+- **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.
+- **Signing in again.** If you open Spur from a link in another site, such as an email, you may see the sign-in page once. Reload the address and you're in.

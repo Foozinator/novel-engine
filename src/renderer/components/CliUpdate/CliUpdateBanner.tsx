@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useCliUpdateStore } from '../../stores/cliUpdateStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { getRuntime } from '../../runtime';
 import type { ClaudeCliUpdateResult } from '@domain/types';
 import { isVersionAtLeast } from '@domain/constants';
 import type { CliUpdatePrompt } from '../../stores/cliUpdateStore';
@@ -55,13 +56,17 @@ export function CliUpdateBanner(): React.ReactElement | null {
     useCliUpdateStore();
   const updateSettings = useSettingsStore((s) => s.update);
 
+  // The server image owns the CLI version in a browser, so there is nothing to offer (#73).
+  const canUpdate = getRuntime().updateCli;
+
   useEffect(() => {
+    if (!canUpdate) return;
     initListener();
     void checkReminder();
     return () => destroyListener();
-  }, [initListener, destroyListener, checkReminder]);
+  }, [canUpdate, initListener, destroyListener, checkReminder]);
 
-  if (!prompt) return null;
+  if (!canUpdate || !prompt) return null;
 
   const canRetry =
     prompt.kind === 'version-required' &&

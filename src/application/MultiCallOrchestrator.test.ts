@@ -181,6 +181,40 @@ describe('static step schemas (Forge)', () => {
     expect([...fs.files.keys()].filter((k) => k.includes('.scratch'))).toEqual([]);
   });
 
+  it('tells the run log which files it archived (#87)', async () => {
+    const recorded: string[][] = [];
+    orchestrator.setArchiveRecorder(async (_slug, paths) => {
+      recorded.push([...paths]);
+    });
+    provider.setImpl(async (params) => {
+      const file = params.messages[0].content.includes('Build the Session Map table')
+        ? 'source/revision-prompts.md'
+        : 'source/project-tasks.md';
+      await fs.writeFile('book', file, `${file} ${provider.calls.length}`);
+      params.onEvent({ type: 'done', inputTokens: 1, outputTokens: 1, thinkingTokens: 0, filesTouched: { [file]: 1 } });
+    });
+
+    await run('Forge');
+    expect(recorded).toEqual([]); // nothing earlier to keep
+    await run('Forge');
+
+    expect(recorded).toEqual([['source/project-tasks.md', 'source/revision-prompts.md']]);
+  });
+
+  it('does not resume a run record that belongs to another run (#87)', async () => {
+    wireProviderWrites(['source/project-tasks.md', null, null, null]);
+    await orchestrator.runMultiCall({ agentName: 'Forge', conversationId, bookSlug: 'book', runId: 'r5', onEvent: (e) => events.push(e) });
+    expect(JSON.parse(fs.files.get('book/source/.scratch/forge-run.json') ?? '{}').runId).toBe('r5');
+
+    events = [];
+    const before = provider.calls.length;
+    wireProviderWrites(['source/project-tasks.md', 'source/revision-prompts.md']);
+    await orchestrator.runMultiCall({ agentName: 'Forge', conversationId, bookSlug: 'book', runId: 'r9', onEvent: (e) => events.push(e) });
+
+    expect(provider.calls.length - before).toBe(2); // starts over: both steps run
+    expect(events.some((e) => e.type === 'status' && e.message.startsWith('Resuming'))).toBe(false);
+  });
+
   it('resumes an interrupted run only from steps that run finished (#81)', async () => {
     // Pass 1: the task list is written, then session prompts fail every attempt
     wireProviderWrites(['source/project-tasks.md', null, null, null]);
