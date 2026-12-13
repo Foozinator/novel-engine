@@ -13,7 +13,7 @@ A revision session that was running, or waiting on the author, when the app clos
 ### Added
 - `src/application/RevisionQueueService.ts` — `resumeSession(planId, sessionId)`. Reuses the saved conversation. Author spoke last: calls Verity again. Verity spoke last: replays the stop (completion marker approves, otherwise the gate reopens). `startRun()` is the context-building and loop-starting step shared with `runSession`.
 - `src/application/RevisionQueueService.resume.test.ts` — Restart simulation: restore as `interrupted`, resume after either side spoke last, saved final reply, non-resumable statuses, no-conversation fallback.
-- `src/domain/interfaces.ts`, `src/main/ipc/handlers.ts`, `src/preload/index.ts` — `resumeSession` / `revision:resumeSession`.
+- `src/domain/interfaces.ts`, `src/main/ipc/handlers.ts`, `src/bridge/api.ts` — `resumeSession` / `revision:resumeSession`.
 - `src/renderer/stores/revisionQueueStore.ts` — `resumeSession(sessionId)`; keeps the visible history instead of clearing it.
 - `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — **Resume Session** and **Start Over** (confirms, then rejects and re-runs) for `interrupted` sessions.
 - `src/renderer/components/RevisionQueue/SessionCard.tsx` — Interrupted icon, border and badge.
@@ -32,6 +32,413 @@ A revision session that was running, or waiting on the author, when the app clos
 
 ### Migration Notes
 None. Existing `revision-queue-state.json` files load unchanged; a stale `running` or `awaiting-approval` entry with a conversation now restores as `interrupted`.
+
+---
+
+## [2026-12-05] — Revision queue session prompt card and reply boxes (#193, #194)
+
+### Summary
+
+Two layout fixes in the revision queue session panel. The **View session prompt** card was capped at 192px (about 11 lines), under a quarter of the panel; the cap is now 60% of the viewport height. The reply boxes were one or two lines tall with no growth; they now start five lines tall, grow to fourteen and scroll past that.
+
+### Added
+- `src/renderer/components/common/AutoGrowTextarea.tsx` — Controlled textarea sized from its content between `minLines` (5) and `maxLines` (14). Takes line height, padding and border from the computed style.
+- `src/renderer/components/common/AutoGrowTextarea.test.tsx` — Minimum height, growth, cap and custom bounds, with layout stubbed (jsdom has none).
+
+### Changed
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — `PromptCollapsible`: `max-h-48` → `max-h-[60vh]`. The gate reply box, `PanelChatView` and `VerificationPanel` use `AutoGrowTextarea`; the rows around them align the Send button to the bottom (`items-end`). The main chat input (`Chat/ChatInput.tsx`) is unchanged.
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.test.tsx` — Asserts the prompt card cap.
+- `docs/architecture/RENDERER.md` — `AutoGrowTextarea` in common/.
+- `docs/USER_GUIDE.md` — Prompt card and reply box sizes in The Panel.
+
+---
+
+## [2026-12-13] — Vite 8
+
+### Summary
+
+Upgrades Vite 5.4.21 to 8.4.2 (supersedes Dependabot #232, which failed at install because `@vitejs/plugin-react` 4 does not support vite 8). `@vitejs/plugin-react` moves to 6.3.1. The tree now has one vite: Forge 8's Vite plugin and vitest 4 both use it, where before vitest carried its own nested vite 8. No config changes were needed. Vite 8 builds with Rolldown, and the existing `rollupOptions` entries still apply. Checked on Node 22: lint, tests, `build:server` (server bundle and web renderer), `npm run package` (asar holds `index.cjs`, `preload.cjs` and the renderer), and a live start with a throwaway data folder, where the renderer mounted and the onboarding screen rendered with Tailwind styling and fonts intact.
+
+### Changed
+- `package.json` — `vite` ^5.4.21 → ^8.4.2; `@vitejs/plugin-react` ^4.3.0 → ^6.3.1.
+- `package-lock.json` — Regenerated; a single vite 8.4.2, esbuild 0.28.2 only.
+- `TECHNICAL.md`, `docs/architecture/ARCHITECTURE.md` — Vite version.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+- Vite prints a notice that the `vite.*.config.ts` files use ESM syntax in a CommonJS file. It affects a future default config loader, not this build. Fix later with `.mts` names or `"type": "module"`.
+- Not checked: Windows packaging, `npm run make`, and the headless server running (only its build).
+
+---
+
+## [2026-12-13] — Electron Forge 8
+
+### Summary
+
+Upgrades Electron Forge from 7.11.1 to 8.0.1 (supersedes Dependabot #177 and #228; #228 carries the `tmp` 0.2.7 security fix). Forge 8's Vite plugin emits the main bundle as `.cjs`, and `electron-forge package` refuses to run until `main` points at it, so the main and preload outputs are renamed. CI cannot catch this: lint and tests pass without it. It was found by running `npm run package`, and the packaged build was then started with a throwaway data folder to confirm the preload bridge loads. `archiver` stays on 7: version 8 is ESM-only, ships no types and drops the default export (`new ZipArchive()`), which would pass `tsc` against the old `@types/archiver` and fail at runtime in the two zip exports.
+
+### Changed
+- `package.json` — All `@electron-forge/*` packages ^7.11.1 → ^8.0.1; `@electron/fuses` ^1.8.0 → ^2.1.3 (peer of `plugin-fuses` 8); `main` `.vite/build/index.js` → `.vite/build/index.cjs`; `engines.node` >=22.12 → >=22.13 (Forge 8 requirement).
+- `package-lock.json` — Regenerated; `tmp` 0.2.7.
+- `src/main/electron/main.ts` — `BrowserWindow` preload path `preload.js` → `preload.cjs`.
+- `vite.preload.config.ts` — Preload `entryFileNames` `preload.js` → `preload.cjs`.
+- `README.md` — Node requirement 22.12+ → 22.13+.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+- Node 22.13 or later is required to run the Forge scripts (`npm start`, `package`, `make`).
+- Dev checkouts: delete `.vite/` once so stale `index.js` and `preload.js` don't linger.
+
+---
+
+## [2026-12-13] — Group Dependabot security updates
+
+### Summary
+
+Dependabot opened one PR per package, each needing its own lockfile regeneration and CI run. A new config groups minor and patch security updates into one PR. Major bumps stay separate. `open-pull-requests-limit: 0` keeps routine version updates off, so the config adds no new PRs.
+
+### Added
+- `.github/dependabot.yml` — npm, weekly, group `security-minor-patch` (`applies-to: security-updates`).
+
+---
+
+## [2026-12-13] — Refresh five more Dependabot bumps on current main
+
+### Summary
+
+Dependabot PRs #208, #209, #210, #212 and #213 fail CI because their lockfiles were built against an older `main`. The same transitive bumps are applied here to a lockfile built from current `main`. #177 (Forge 8, archiver 8) and #211 (vite) are major upgrades and are not included.
+
+### Changed
+- `package-lock.json` — `@xmldom/xmldom` 0.8.15, `source-map-js` 1.3.0, `ip-address` 10.7.7, `js-yaml` 4.3.3, nested `brace-expansion` 2.0.2 → 2.1.8 (npm also moved the top-level 1.x copy from 1.1.12 to 1.1.22).
+
+---
+
+## [2026-12-12] — Fix `npm run serve` and restore the channel guard tests (#73)
+
+### Summary
+
+`npm run serve` crashed on a missing module. The #73 branch was written before #155 deleted `scripts/ensure-native-abi.js`, and the merge kept the `serve` script's call to it without a conflict. The live checks for #73 started the server with `node .vite/server/main.cjs` directly, so none of them ran the documented command. This entry fixes the script and restores the full `channelGuard` test file, which was left uncommitted on an old branch snapshot and never reached `main`.
+
+### Fixed
+- `package.json` — `serve` runs `node .vite/server/main.cjs` and no longer calls the deleted `scripts/ensure-native-abi.js`. better-sqlite3 13 is N-API, so Node needs no rebuild. Checked by running `npm run serve` on empty data and state folders: it listens and redirects to the login page.
+
+### Added
+- `src/server/channelGuard.test.ts` — Replaces the 17-line file with the full guard suite: `isInside` (including symlinks, Unix only), the channels refused on the host, the channels refused for returning server paths, the silent window controls, upload-only manuscript and series previews, the import-folder limit for data-folder import, `allowWebFetch` pinned to the deployment setting, and pass-through for other channels.
+
+### Changed
+- `docs/architecture/ARCHITECTURE.md` — The `npm run serve` row no longer says it rebuilds better-sqlite3.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
+## [2026-12-12] — Headless server: fixes from the live browser check (#73)
+
+### Summary
+
+A live check of the headless server in Chromium on a throwaway book (PR #215) found two small problems, both fixed here. Browsers could read absolute server paths through two channels that only fed the desktop-only `shell:openPath`, and two Settings messages told operators to use a compose file that does not exist yet (#74). The check also saw an empty live-text buffer on a reconnected page. That is not a bug: the Claude CLI sends the reply as one `textDelta` when it finishes (measured: buffer 0 until the end, then the whole reply in one event), so there is no partial text to replay. No code change.
+
+### Changed
+- `src/server/channelGuard.ts` — Refuses `books:getAbsolutePath` and `books:getCoverImagePath` from browsers. Their only consumer, `shell:openPath`, was already refused, and covers load from `/asset/cover/:slug`.
+- `src/renderer/components/Settings/SettingsView.tsx` — The Web Access and Data Folder messages say "the server's environment" instead of "the compose file".
+- `docs/SERVER.md`, `docs/architecture/IPC.md` — Document the refused channels.
+
+### Fixed
+- `src/server/auth.test.ts`, `src/server/config.test.ts` — Three tests assumed POSIX: a `0o600` file mode (Windows reports `0o666`) and `/`-style paths (Windows resolves them to `D:\...`). The mode check is now Unix-only and the path expectations go through `path.resolve`. The server code was already correct.
+
+### Added
+- `src/server/channelGuard.test.ts` — Tests the refused path channels.
+
+### Architecture Impact
+None — no wiring changes. Two more channels are refused for browser callers.
+
+### Migration Notes
+None.
+
+---
+
+## [2026-11-27] — Headless server: "Draft next chapter" as a server-side job (#73, part 2)
+
+### Summary
+
+The desktop's Auto Draft loop lives in the page, so it stops when a browser tab closes or a tablet suspends it. For the browser, #73 replaces it with one server-side job per click: draft one chapter with Verity, audit it, fix it when the audit is moderate or heavy, and run the motif audit when the story's chapter count reaches a multiple of three. The job runs in the application layer, so it finishes if the page closes. A page that opens later reads the job's status (progress, or the result with warnings). A second job for a book is refused, as is a start while an agent is already working on the book. The agent calls the job makes share one implementation with the matching IPC channels (`src/main/chapterSteps.ts`), so connected pages see the job's calls like calls made by hand. The desktop Auto Draft loop and its UI are unchanged; it now takes its prompt from `@domain/constants`, which the job also uses. A real run in Chromium (Haiku, throwaway book) found a bug the unit tests could not: the chapter list includes the front-matter folders, which made the first chapter count as the third. The cadence now counts story chapters only. Restarting the server loses a running job (its CLI process dies with it), and the last status per book is kept in memory only.
+
+### Added
+- `src/application/ChapterDraftJobService.ts` — `ChapterDraftJobService`: one job per book, state `idle | running | done | failed | stopped`, status pushed on every step, retries a transient audit/fix failure up to `MAX_AUDIT_FIX_RETRIES`, records skipped audits and failed motif audits as warnings, quotes the start of Verity's reply when she writes no chapter. Exports `bodyChapterCount()` and `shouldFixSeverity()`.
+- `src/main/chapterSteps.ts` — `createChapterSteps()`: the draft, audit, fix and motif-audit calls with their stream-event broadcasting, notifications, file snapshots and word-count records. Used by `handlers.ts` and `composeApp`.
+- `src/renderer/stores/chapterJobStore.ts` — `useChapterJobStore`: mirrors the server job (`load`, `start`, `stop`, `listen`); refreshes the pipeline, files, word count and the open chat when a job ends.
+- Tests: `ChapterDraftJobService.test.ts`, `chapterSteps.test.ts`, `chapterJobStore.test.ts`, `usePhaseAction.test.tsx`; more cases in `handlers.test.ts`.
+
+### Changed
+- `src/domain/types.ts` — Added `ChapterJobState`, `ChapterJobStep`, `ChapterJobOutcome`, `ChapterJobStatus`.
+- `src/domain/interfaces.ts` — Added `IChapterJobService` and `IChapterJobSteps`.
+- `src/domain/channels.ts` — Added push channel `chapterJob:event`.
+- `src/domain/constants.ts` — Added `AUTO_DRAFT_PROMPT` (moved from the renderer store) and `MAX_AUDIT_FIX_RETRIES`.
+- `src/bridge/api.ts` — New `chapterJob` namespace: `start`, `status`, `stop`, `onEvent`.
+- `src/main/ipc/handlers.ts` — `chat:send` and the `verity:*` channels delegate to `createChapterSteps()` with the same behaviour; added `chapterJob:start|status|stop`; `IpcServices` gains `chapterJob`.
+- `src/main/composition.ts` — Builds `ChapterDraftJobService` and broadcasts its changes on `chapterJob:event`.
+- `src/server/http.ts` — The browser runtime sets `chapterJob: true`.
+- `src/server/rpc.ts` — A failed call logs one line (the message) instead of a stack; `SPUR_DEBUG` adds the stack.
+- `src/renderer/stores/autoDraftStore.ts` — Takes `AUTO_DRAFT_PROMPT`, `MOTIF_AUDIT_CADENCE` and `MAX_AUDIT_FIX_RETRIES` from `@domain/constants`. No behaviour change.
+- `src/renderer/components/PipelineSpine/usePhaseAction.ts` — In the browser the first-draft phase shows "Draft next chapter" / "Stop drafting" (two clicks to stop) and a progress row; `autoDraftRunning` includes a running job; the micro row can carry a `detail` line.
+- `src/renderer/components/PipelineSpine/PipelineSpine.tsx` — Shows the micro row's `detail` (failure reason, or a skipped audit).
+- `src/test/novelEngineMock.ts` — `chapterJob` namespace and `chapterJob:event` channel.
+- `docs/SERVER.md` — Describes the job; notes that opening Spur from a link on another site shows the login page once.
+
+### Fixed
+- `src/application/ChapterDraftJobService.ts` — A Stop clicked in the first seconds was ignored until the whole draft call finished, because the job can only abort a stream once the conversation is known. The job now checks the stop flag after resolving the conversation and again before the draft call.
+- `src/renderer/stores/chapterJobStore.ts`, `src/renderer/bridge/web.ts` — A page whose connection dropped while a job ended (a locked tablet) kept showing "Stop drafting" and the old word count, because the end event was missed. The web bridge now fires `spur:reconnected` when the socket is back; the store re-reads the status of every book it knows, and refreshes the pipeline, files, word count and open chat when a job ended meanwhile.
+
+### Known limitation
+- Stop cannot cancel the periodic motif audit: it runs under its own conversation ID, which the job does not hold. The desktop Auto Draft loop has the same limit. Stop takes effect when the audit ends.
+
+### Architecture Impact
+- New service: `ChapterDraftJobService` → `IChatService`, `IFileSystemService`, `IChapterJobSteps` (`createChapterSteps()`).
+- New IPC channels: `chapterJob:start`, `chapterJob:status`, `chapterJob:stop`.
+- New push channel: `chapterJob:event`.
+- New Zustand store: `chapterJobStore`.
+- No schema change.
+
+### Migration Notes
+- None. The desktop app has the new channels but its UI still offers Auto Draft only.
+
+---
+
+## [2026-11-27] — Headless server: serve the UI to browsers (#73, part 1)
+
+### Summary
+
+A second entry point next to the Electron app. `npm run serve` starts a Node server that reuses `composeApp()` and `registerIpcHandlers()` from #72 and serves the renderer to browsers: HTTP for the page, covers, uploads and downloads, and one WebSocket for every channel. The browser gets the same `window.novelEngine` object as the desktop, built by one shared factory over a different transport. Access is a token (only its scrypt hash is stored, outside the data folder) traded for a session cookie, with Host and Origin checks on HTTP and on the socket upgrade. A call keeps running when the browser closes; a reconnecting page asks for its result. Native dialogs become uploads and downloads, and desktop-only controls are hidden or disabled in the browser. The desktop app is unchanged in behaviour. Auto-draft stays a desktop feature and is hidden in the browser; the server-side "Draft next chapter" job is the next PR. Testing was on `http://localhost` only: LAN access needs HTTPS, which is #94. The server refuses plain-HTTP origins that are not loopback. Real-browser checks (Chromium) found two bugs in the first draft, both fixed here: `Referrer-Policy: no-referrer` makes browsers send `Origin: null` on the login form, and Chromium rejects a `__Host-` cookie over `http://localhost`, so the plain cookie name is used only when both the bind address and every allowed origin are loopback.
+
+### Added
+- `src/bridge/api.ts` — `createNovelEngineApi(transport)`: the whole `window.novelEngine` object, moved out of the preload. `BridgeTransport` is `{ invoke, send, on }`.
+- `src/bridge/protocol.ts` — WebSocket frame types shared by server and browser.
+- `src/server/main.ts` — Server entry: config, data-folder lock, `composeApp`, handlers, HTTP and socket, shutdown.
+- `src/server/app.ts` — `createServerApp()`: wires auth, guard, RPC and HTTP around a router (tests use it with fake handlers).
+- `src/server/config.ts` — Environment settings and their validation (state folder outside the data folder, plain HTTP only on loopback).
+- `src/server/auth.ts` — Token hash, persisted sessions (30 days), login throttle, cookie helpers.
+- `src/server/origin.ts` — Host and Origin check.
+- `src/server/http.ts` — Login page, session gate, static files, `/api/runtime`, `/api/import-dirs`, `/asset/cover/:slug`, `/upload`, `/download/:id/:name`, `/rpc` upgrade.
+- `src/server/rpc.ts` — Socket RPC on the router; results kept 10 minutes per session for `resume`.
+- `src/server/channelGuard.ts` — Refuses desktop-only channels, limits path arguments to uploads or the import folder, pins `allowWebFetch`.
+- `src/server/WebHost.ts` — `HostAdapter` for a browser.
+- `src/server/ClientRegistry.ts` — Open sockets; `EventSink` for `composeApp`.
+- `src/server/FileStore.ts` — Upload and download folders in the state folder, swept after 24 hours.
+- `src/renderer/bridge/web.ts` — Browser transport (reconnect, resume), dialog replacements, notification fallback.
+- `src/renderer/runtime.ts` — `getRuntime()`: what the page may show (`desktop` or `browser`).
+- `src/renderer/utils/assetUrl.ts` — `coverUrl()`: `novel-asset://` on desktop, `/asset/cover/` in the browser.
+- `src/renderer/utils/uuid.ts` — `newId()`: works without a secure context.
+- `src/main/coverAsset.ts` — `resolveCoverPath()`: the cover containment check, shared by the desktop protocol handler and the server.
+- `vite.web.config.ts`, `vite.server.config.ts` — Web renderer to `.vite/web/`, server to `.vite/server/main.cjs`.
+- `docs/SERVER.md` — Running the server.
+- Tests for each server module, the browser transport, `newId`, `coverUrl` and `resolveCoverPath`.
+
+### Changed
+- `src/preload/index.ts` — Now a thin Electron transport over `createNovelEngineApi()`.
+- `src/main/ipc/router.ts` — Added `ChannelRouter.kind(channel)`.
+- `src/main/ipc/handlers.test.ts` — The channel-table checks read `src/bridge/api.ts` instead of the preload.
+- `src/main/electron/main.ts` — The `novel-asset://cover` handler uses `resolveCoverPath()`. Same behaviour.
+- `src/renderer/main.tsx` — Installs the web bridge first when there is no preload, then imports `App`.
+- `src/renderer/components/Library/BookCard.tsx`, `PipelineSpine/PipelineSpine.tsx`, `Files/AboutJsonViewer.tsx` — Cover links through `coverUrl()`.
+- 14 renderer files (stores, MotifLedger tabs, `ProviderSection.tsx`, `useChapterDeepDive.ts`) — `crypto.randomUUID()` replaced with `newId()`.
+- `src/renderer/components/Layout/TitleBar.tsx` — No window buttons or traffic-light spacer in the browser.
+- `src/renderer/components/Settings/SettingsView.tsx` — In the browser: CLI update controls replaced by a note, Web Access read-only, data folder change/reset and open-folder buttons hidden.
+- `src/renderer/components/Exports/buildShared.tsx`, `Files/FileBrowser.tsx` — Open-file and open-folder buttons hidden in the browser; zip export says "Downloaded".
+- `src/renderer/components/CliUpdate/CliUpdateBanner.tsx` — No update check or banner in the browser.
+- `src/renderer/components/PipelineSpine/usePhaseAction.ts` — The first-draft phase shows Auto Draft only where `runtime.autoDraft` is true.
+- `package.json` — `ws` and `@types/ws`; scripts `build:web`, `build:server`, `serve`.
+- `vitest.config.ts` — The node project includes `src/server` and `src/bridge`; `src/server/main.ts` is excluded from coverage.
+- `docs/USER_GUIDE.md` — New section 20, "Using Spur in a Browser", and a pointer from the Auto Draft section. `agents/HELPER.md` is unchanged: it indexes desktop phases, views and buttons, none of which changed.
+
+### Fixed
+- `src/server/http.ts`, `src/server/rpc.ts`, `src/server/ClientRegistry.ts`, `src/server/auth.ts` — Sign-out revoked the cookie but left an already-open socket serving every channel. Sign-out now closes the session's sockets, and every frame and heartbeat re-checks the session (`AuthStore.isKeyActive()`), so an expired session also ends its socket.
+- `src/server/http.ts` — An upload cut off mid-body (a tablet losing Wi-Fi) left a half-written file and an open stream until the 24-hour sweep. It is now removed when the request closes early.
+- `src/server/main.ts` — The data-folder lock was released only on some failed starts. It, and the services, are now released on any failure after they are taken. An uncaught exception now shuts down cleanly and exits non-zero so a supervisor restarts the server, instead of logging and carrying on.
+
+### Architecture Impact
+- New entry point: `src/server/main.ts`, a second composition root caller of `composeApp()`.
+- New dependency: `ws` (runtime).
+- New layer folder: `src/bridge/` (shared by `src/preload/`, `src/renderer/` and `src/server/`).
+- No new IPC channels and no new push channels.
+- No schema change.
+
+### Migration Notes
+- None for the desktop app. The server needs `NOVEL_ENGINE_DATA_DIR` and `SPUR_STATE_DIR` (see `docs/SERVER.md`). The access token is printed once at first start; `--reset-token` replaces it and ends every session.
+
+---
+
+## [2026-12-06] — Queue, archives and reports by run (#87, PR 3)
+
+### Summary
+
+Runs now carry through the rest of the app. A pipeline conversation records the run it belongs to (`conversations.run_id`), and so does a multi-call run record. The revision queue belongs to a plan run instead of "cycle 1 or 2", and checks for a stale plan against the run log. Every run type, not just the multi-call agents, keeps its earlier output as a `-vN` file before an agent can overwrite it, and the log notes each archive. The Reports tab lists each agent's runs by label ("Read 2") with where each output lives now. Books with no run log behave as before.
+
+### Added
+- `src/application/runArchive.ts` — `archiveBeforeRun` (copy an earlier output that a run recorded, or that is unchanged since this run started, so an author's edit is kept) and `recordArchives` (`archived` events for the newest archive of each path).
+- `src/application/runArchive.test.ts`, `src/application/RevisionQueueService.runLog.test.ts`, `src/application/RunLogService.listRuns.test.ts` — Tests.
+- `src/infrastructure/database/migrations.ts` — v7: `ALTER TABLE conversations ADD COLUMN run_id TEXT`.
+- `src/domain/types.ts` — `Conversation.runId`, `RunReport`, `RunSummary`.
+- `src/domain/interfaces.ts` — `IRunLogService.listRuns`.
+- `src/main/ipc/handlers.ts`, `src/preload/index.ts` — `pipeline:runs` / `pipeline.runs(bookSlug)`; `IpcServices.runLog`.
+
+### Changed
+- `src/infrastructure/database/DatabaseService.ts` — reads and writes `run_id`; `runId` appears on a conversation only when set.
+- `src/application/ChatService.ts` — `setRunLog`; new pipeline conversations get the run for their phase; a pipeline send runs `archiveBeforeRun` before the agent works and shows a status line.
+- `src/application/MultiCallOrchestrator.ts` — `runId` on the run record (a record of another run is not resumed); `setArchiveRecorder`; archives made at the start of a run are noted in the log.
+- `src/application/RevisionQueueService.ts` — optional `IRunLogService`. With a log, the queue belongs to the latest started plan run (`planRunId` in `source/revision-queue-state.json`); a stale or missing plan is judged from the run's recorded hashes and later copy edits. A different run id clears the state only when the plan content differs, so a new migration keeps progress. Without a log the old file-based cycle check runs.
+- `src/application/runLog.ts` — `queuePlanRun`, `PLAN_RUN_TYPES`.
+- `src/application/RunLogService.ts` — `listRuns`.
+- `src/main/composition.ts` — `chat.setRunLog(runLog)`; the revision queue gets `runLog`; `runLog` in the IPC services.
+- `src/renderer/components/Workbench/companion/ReportsTab.tsx` — lists runs by label, newest first, with Current / Earlier version / Edited since / In progress / Skipped; files no run lists still show, except the fixed `-v1` rows once runs exist.
+- `src/test/novelEngineMock.ts`, `src/application/ChatService.test.ts`, `src/application/MultiCallOrchestrator.test.ts`, `src/infrastructure/database/DatabaseService.conversations.test.ts`, `src/renderer/components/Workbench/companion/ReportsTab.test.tsx` — Cover the above.
+- `docs/USER_GUIDE.md`, `docs/architecture/*.md` — Match.
+
+### Architecture Impact
+- New dependency: `RevisionQueueService` → `IRunLogService`; `ChatService` → `IRunLogService` (setter).
+- New IPC channel: `pipeline:runs`.
+- Schema change: added column `run_id` to `conversations` (migration v7).
+
+### Migration Notes
+- Schema v7 is additive. A build older than this one may refuse a database at v7; open books with this build or later once you have.
+- `source/revision-queue-state.json` gains `planRunId`. Older builds ignore it and still read `revisionCycle`.
+
+---
+
+## [2026-12-06] — Refresh six Dependabot bumps on current main
+
+### Summary
+
+The Dependabot PRs (#173–#176, #178, #203) failed at `npm ci`. Their lockfiles were generated before better-sqlite3 13 and Electron 45 landed, so the merge with `main` left `package-lock.json` out of sync. The same bumps are now applied to a lockfile built from current `main`. #177 (Forge 8, archiver 8, minimatch 11) is a major upgrade and is not included.
+
+### Changed
+- `package.json` — `dompurify` 3.4.18 → 3.5.0 (exact pin kept); `undici` ^7.25.0 → ^7.30.3.
+- `package-lock.json` — `cross-spawn` 7.1.2, `terser` 5.51.4, `fast-uri` 3.1.9, `lodash` 4.18.1 (transitive), plus the two direct bumps above.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
+## [2026-12-06] — Pipeline on the run log (#87, PR 2)
+
+### Summary
+
+The run log now decides where a book is. `pipeline:detect` still returns the 15 rows, projected from the log, so the renderer is unchanged. A run is ready when an output differs from the hash recorded when the run started, so a new report of the same length counts. Done on a phase with no new output records a skip and writes no placeholder file. An unreadable `pipeline-state.json` no longer confirms every phase that has files. `PipelineService` still writes `pipeline-state.json` and book status, so an older build opens the book where it was. The `run_id` column on conversations is left for PR 3, which is where the run ID gets used.
+
+### Added
+- `src/application/LogPipelineService.ts` — Implements `IPipelineService` over `IRunLogService`. Migrates opened books, projects rows, records Advance, Done, Complete Revision and Revert, and re-migrates when the state file changed under the log.
+- `src/application/LogPipelineService.test.ts` — Replaces the shadow tests: migration, Advance, refused confirm, Revert, same-length report, skip without a placeholder, unreadable state file, log failure fallback, reported issues.
+
+### Changed
+- `src/application/PipelineService.ts` — `loadPipelineState` tells a missing file from an unreadable one. Unreadable: nothing is auto-confirmed and the file isn't rewritten. A confirm writes a fresh file.
+- `src/application/RunLogService.ts` — `migrate` takes the phases skipped in the earlier epoch and records them as `skipped` (they take no output versions), so a new migration keeps them. `skipEvents`. `isReady` for Draft and Mechanical Fixes also accepts the book status moving on, as the old pipeline did.
+- `src/application/PipelineService.ts` — `detectPhases(bookSlug, skipped?)`: skipped phases count as having their files, because a skip leaves none.
+- `src/domain/interfaces.ts` — `IRunLogService.skipEvents`; `IRunLogService.migrate` and `IPipelineService.detectPhases` take the skipped phases.
+- `src/main/composition.ts` — `pipeline` is `LogPipelineService` (was `ShadowPipelineService`).
+- `src/main/runLogReport.ts` (was `shadowLog.ts`) — `makeRunLogReporter`; reports go to `{userData}/logs/run-log.jsonl`.
+- `src/application/RunLogService.test.ts` — Drives whole books through `LogPipelineService`; the old "known mismatch" expectations are gone.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md`, `docs/architecture/ARCHITECTURE.md`, `DOMAIN.md`, `APPLICATION.md` — Match.
+
+### Removed
+- `src/application/ShadowPipelineService.ts` and its comparison/mismatch reports — The log is no longer compared with the old pipeline; it decides.
+
+### Architecture Impact
+- `IPipelineService` is `LogPipelineService` → (`PipelineService`, `RunLogService`). No new IPC channels.
+
+### Migration Notes
+- `logs/run-log-shadow.jsonl` in the data folder is no longer written; reports go to `logs/run-log.jsonl`. The old file can be deleted.
+- Books migrate on open as in PR 1. Nothing else is written until the author acts.
+
+---
+
+## [2026-12-06] — Agents leave the run log and drafts/ alone (#87)
+
+### Summary
+
+The app owns `pipeline-log.jsonl` and, later in #87, the `drafts/` snapshots. Agents never need to write either, so the book tools and the CLI permission rules now keep them out of reach before the log becomes authoritative in PR 2.
+
+### Changed
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move` and `trash` refuse `pipeline-log.jsonl` and anything in or under `drafts/`, as source or destination.
+- `src/infrastructure/claude-cli/agentRun.ts` — `buildAgentSettings` denies `Edit` on every book's `pipeline-log.jsonl` and `drafts/**` (case-insensitive patterns).
+- `src/infrastructure/claude-cli/bookFileTools.test.ts`, `src/infrastructure/claude-cli/agentRun.test.ts` — Cover both.
+- `docs/architecture/INFRASTRUCTURE.md` — `bookFileTools.ts` row lists the new protected entries.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
+## [2026-12-06] — Run log in shadow mode (#87, PR 1)
+
+### Summary
+
+First step of #87 (any number of passes): each book gets an append-only run log, `pipeline-log.jsonl`, in the model chosen in #56. Phase types replace phase IDs, and the 15 phases are the default plan of six passes. The pipeline still runs on `PipelineService` and `pipeline-state.json`. A wrapper, `ShadowPipelineService`, migrates a book's log the first time the book is opened. It then records every Advance, Done, Complete Revision and Revert in the log, and on each detection recomputes the legacy view from the log and compares the two. Differences, dropped log lines and errors go to the console and to `{dataFolder}/logs/run-log-shadow.jsonl`, and repeat only when they change. Completion in the log compares output hashes with those recorded when a run started, not word counts. The migration writes only the log, so an older build opens the book where it was. No UI change and no new IPC channels.
+
+### Added
+- `src/application/runLog.ts` — The log format: `parseRunLog` validates every line and folds it into a plan. A line is dropped and listed in `issues` when it is unreadable, malformed, out of sequence, names an unknown run, reuses a run ID, makes an illegal transition, or names paths its run's type doesn't write. Also `currentRun`, `projectStatuses`, `stampEvents`, `reopenEvents` and hash and word-count helpers.
+- `src/application/RunLogService.ts` — Implements `IRunLogService`. Appends one book at a time and checks new events before writing them. A torn last line is left in place and the next append starts on a new line. Also: migration with output attribution across `-vN` archives, `isReady` (baseline hashes), `projectLegacy` and `doneEvents`.
+- `src/application/ShadowPipelineService.ts` — Wraps `IPipelineService`: migration on open, mirroring, the check and reports. Legacy results and errors pass through unchanged.
+- `src/main/shadowLog.ts` — `makeShadowReporter(userDataPath)`: writes reports to the console and to `logs/run-log-shadow.jsonl`, appending in order.
+- `src/test/pipelineFixtures.ts` — Legacy fixture books built with the real `FileSystemService`, `PipelineService` and archives: `legacyBookAt(k, variant)`, `legacyWork`, `legacyConfirm`, `tree`, `diffTrees`.
+- `src/application/runLog.test.ts`, `src/application/RunLogService.test.ts`, `src/application/ShadowPipelineService.test.ts`, `src/main/shadowLog.test.ts` — Format and validation; migration of fixture books at each of the 15 phases, with and without the phase's work, plus a finished book. For each one: only the log is added, an older build sees the same pipeline, the log shows the same position, a second migration does nothing, and outputs are attributed to the phase that wrote them. Each is then driven to the end in shadow mode with no differences. Edge cases: no or unreadable state file, several archives per report, reverted books, re-migration, deleting the log, a torn line, the same-word-count report.
+
+### Changed
+- `src/domain/types.ts` — Run log types: `PhaseType`, `RunGate`, `PhaseTypeDef`, `PassKind`, `RunState`, `RunOrigin`, `RunOutput`, `RunBaseline`, `DraftChapterRef`, `RunEventBody`, `RunEvent`, `RunEventType`, `Run`, `RunLogIssue`, `RunLog` and `RunLogMigration`.
+- `src/domain/constants.ts` — `RUN_LOG_FILE`, `PIPELINE_STATE_FILE`, `PHASE_TYPES`, `phaseTypeOutputs()`, `PASS_TEMPLATES`, `DEFAULT_PLAN`, `LEGACY_PHASE_SLOTS`.
+- `src/domain/interfaces.ts` — `IFileSystemService.appendFile`; new `IRunLogService`.
+- `src/infrastructure/filesystem/FileSystemService.ts` — `appendFile`: same path containment and binary check as `writeFile`; creates the file and its folders.
+- `src/main/composition.ts` — `pipeline` is `ShadowPipelineService(PipelineService, RunLogService, shadow reporter)`. Opening a book (at startup and on every active-book change) calls `pipeline.openBook(slug)` as well as starting the watcher.
+- `src/test/fakes.ts` — `appendFile` on the fake filesystem.
+- `src/domain/constants.test.ts`, `src/infrastructure/filesystem/FileSystemService.binary.test.ts`, `src/infrastructure/filesystem/FileSystemService.paths.test.ts` — The default plan lines up with `PIPELINE_PHASES`; `appendFile` checks.
+- `docs/architecture/DOMAIN.md`, `docs/architecture/APPLICATION.md`, `docs/architecture/INFRASTRUCTURE.md`, `docs/architecture/ARCHITECTURE.md` — Run log types, constants and interfaces; the three new application modules and the known differences the check reports; `appendFile`; source tree, dependency graph and folder layout.
+- `docs/USER_GUIDE.md` — §17: `pipeline-state.json`, `pipeline-log.jsonl` and `logs/` in the folder listings, and what the log does for now.
+
+### Architecture Impact
+- New interface: `IRunLogService` (implemented by `RunLogService`).
+- New dependency: `ShadowPipelineService` → `IPipelineService` (`PipelineService`) + `IRunLogService` (`RunLogService`) + the report sink from `src/main/shadowLog.ts`. `IpcServices.pipeline` and `DashboardService` now receive the wrapper.
+- New `IFileSystemService` method: `appendFile`.
+- New book file: `pipeline-log.jsonl`. New data-folder file: `logs/run-log-shadow.jsonl`.
+- No new IPC channels; no renderer change.
+
+### Migration Notes
+- On first open in this build, each book gets `pipeline-log.jsonl`. Nothing else in the book changes. Older builds ignore the file. Deleting it is safe: the next open rebuilds it.
+- When `pipeline-state.json` changes outside this build (an older build was used), the next detection adds a new epoch to the log. Earlier lines stay.
+- No database change.
+
+---
+
+## [2026-12-06] — Pipeline spine collapses to a rail (#87, PR 0)
+
+### Summary
+
+The Workspace's pipeline spine can now collapse to a 44px rail of phase nodes, giving the workbench more room. The rail keeps the stage gaps, each node's done/current/locked state, selection, and the guided tour's targets; it drops phase names, the book header and the current-phase card (the phase header keeps the primary action). The choice persists in localStorage. First, independent pull request of #87.
+
+### Changed
+- `src/renderer/components/PipelineSpine/PipelineSpine.tsx` — `CollapseToggle` in the book header (expanded) and at the top of the rail (collapsed). Collapsed state persisted under `novel-engine:pipeline-spine-collapsed`. Phase selection moved into one `onSelectPhase` used by both layouts (Query Agents still opens the Query Manager).
+- `src/renderer/components/PipelineSpine/PhaseNode.tsx` — Added `PhaseDot` (rail node with `aria-label` and hover text naming the phase, agent and state). The node markup and hover text are shared through `NodeMark` and `phaseTitle()`.
+- `src/renderer/components/PipelineSpine/PipelineSpine.test.tsx` — Collapse/expand with persistence, restore from localStorage, rail selection and tour targets.
+- `docs/architecture/RENDERER.md` — New `PipelineSpine/` section.
+- `docs/USER_GUIDE.md` — The spine's resize and collapse controls.
+
+### Architecture Impact
+- None — no wiring changes. New localStorage key `novel-engine:pipeline-spine-collapsed`.
+
+### Migration Notes
+- None
 
 ---
 
@@ -587,6 +994,94 @@ A second Forge pass skipped "Build Task List": `MultiCallOrchestrator` treated a
 - None required. Existing `-v1` archives are read as version 1; the next archive becomes v2.
 - Scratch files from a run interrupted before this change have no run record, so the next run of that agent discards them and starts over.
 - The Reports tab still lists only the `-v1` files; later versions show in the file tree.
+
+
+
+## [2026-11-22] — Codex CLI provider turned off
+
+### Summary
+
+The Codex CLI provider is switched off until its sandbox and the user-level Codex configuration it loads get the same review as the Claude CLI. The code stays in place and is turned back on with one constant.
+
+### Changed
+- `src/domain/constants.ts` — New `CODEX_CLI_ENABLED` (false).
+- `src/main/composition.ts` — Registers the Codex provider only when `CODEX_CLI_ENABLED` is true; otherwise sets `hasCodexCli` to false.
+- `src/main/ipc/handlers.ts` — `settings:detectCodexCli` returns false without running `codex` while the provider is off.
+- `src/main/ipc/handlers.test.ts` — Test for that.
+
+### Architecture Impact
+- `CodexCliClient` is no longer constructed at startup.
+
+### Migration Notes
+- Saved settings or agents that use a Codex model fall back to the default provider, with the existing "Selected model is unavailable" warning. The Codex entry leaves the saved provider list the next time provider settings are saved.
+
+---
+
+## [2026-11-22] — Self-contained agent runs, book file tools
+
+### Summary
+
+Agent runs no longer depend on how Claude Code is set up on the machine, as the headless build needs. The app supplies the settings, the tool list and three book file tools, so agents have the same tools on every platform and no shell.
+
+### Added
+- `src/infrastructure/claude-cli/agentRun.ts` — Per-run settings, environment and executable lookup.
+- `src/infrastructure/claude-cli/bookFileTools.ts` — `move`, `trash` and word count, bound to one book.
+- `src/infrastructure/claude-cli/bookToolsServer.ts` — Loopback MCP server for those tools, one per run.
+- `src/infrastructure/claude-cli/agentRun.test.ts`, `bookFileTools.test.ts`, `bookToolsServer.test.ts` — Tests.
+
+### Changed
+- `src/domain/constants.ts` — `CLAUDE_CLI_AGENT_TOOLS`, `CLAUDE_CLI_BOOK_TOOLS`, more `CLAUDE_CLI_AGENT_ENV` entries. `buildClaudeCliAllowedTools()` takes `bookTools`.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Passes `--tools`, `--settings`, empty setting sources, strict MCP config and `--disable-slash-commands`. A lone message starting with `/` is sent as text.
+- `src/infrastructure/claude-cli/FableProbe.ts` — Same executable lookup; slash commands off.
+- `src/main/index.ts` — Passes `trashDir` to the Claude client.
+- `agents/PITCH-ROOM.md`, `agents/prompt-history.json` — No longer mentions Bash `mkdir`.
+- `src/application/ChatService.ts`, `src/application/ContextBuilder.ts`, `src/application/context/readAuthorProfile.ts` — Comments follow the tool change.
+
+### Removed
+- `src/domain/constants.ts` — `CLAUDE_CLI_ALLOWED_BASH_COMMANDS`. Claude agents have no Bash.
+
+### Architecture Impact
+- ClaudeCodeClient starts a short-lived loopback HTTP server for each run on a book.
+- New folder `{userData}/trash`. No IPC or schema changes.
+
+### Migration Notes
+- Claude agents ignore `~/.claude` settings, CLAUDE.md, skills, plugins, MCP servers and account connectors. Managed settings still apply.
+- Logins that depend on `apiKeyHelper`, or on provider or proxy variables in the settings `env` block, must set them in the app's environment instead. A normal subscription login is unaffected.
+- Agents rename with `mcp__book__move` and delete with `mcp__book__trash`. The Helper and Pitch Room can't rename or delete. Trash is never emptied by the app.
+- Verified on Claude CLI 2.1.318 and 2.1.330 on Linux.
+
+---
+
+## [2026-11-22] — Groundwork for v1.0: tool scopes, working directories, sandboxed export
+
+### Summary
+
+Consistency work ahead of the headless build. Agents always run in the books folder with the same scopes for every file tool, series and cover paths are validated like book paths, and Pandoc runs sandboxed. Revision-queue sessions now run in their book's folder, so relative chapter paths resolve.
+
+### Added
+- `src/application/build/pandocRun.ts` — Sandbox flag, minimal environment and export date. The EPUB identifier is the book id from #125, not a new one.
+- `src/application/build/zipEntries.ts` — Edits one text entry in a DOCX or EPUB.
+- `src/application/build/zipEntries.test.ts` — Tests for both helpers.
+- `src/application/BuildService.pandoc.test.ts` — Export tests against the bundled Pandoc; skipped where it isn't downloaded.
+
+### Changed
+- `src/domain/constants.ts` — `buildClaudeCliAllowedTools()` scopes `Grep` and `Glob` like `Read`. New `CLAUDE_CLI_AGENT_ENV`. `isSafePathSegment()` also rejects names made only of dots and spaces.
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — Working directory defaults to the books folder and must be inside it. `@path` in prompts stays plain text; a system-prompt note tells agents to Read those files.
+- `src/application/HelperService.ts` — With no active book, works in the books folder.
+- `src/infrastructure/series/SeriesService.ts` — Validates slugs. The folder name is the series slug.
+- `src/infrastructure/filesystem/FileSystemService.ts` — Cover replace and lookup stay inside the book, links resolved.
+- `src/application/BuildService.ts`, `src/application/ManuscriptImportService.ts` — Pandoc runs with `--sandbox` and a minimal environment.
+
+### Fixed
+- `src/application/RevisionQueueService.ts` — Session calls pass `bookSlug`, so the CLI starts in the book instead of the app's working directory.
+
+### Architecture Impact
+- New application helpers under `src/application/build/`. No wiring, IPC or schema changes.
+
+### Migration Notes
+- Exports no longer fetch images from URLs or absolute paths in the manuscript; Pandoc logs a warning and leaves them out. A manuscript `css:` path now fails that format with Pandoc's error.
+- A pasted `@chapters/…` reference is no longer inlined by the Claude CLI; the agent reads the file.
+- The Claude CLI setting was verified on 2.1.318 and 2.1.330.
 
 ---
 

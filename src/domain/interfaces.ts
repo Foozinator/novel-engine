@@ -8,6 +8,8 @@ import type {
   ApprovalAction,
   AuditResult,
   BookDashboardData,
+  ChapterJobStatus,
+  SendMessageParams,
   BookHistoryCounts,
   BookHistoryImportReceipt,
   BookMeta,
@@ -40,8 +42,14 @@ import type {
   ModelInfo,
   MotifLedger,
   PersistedStreamEvent,
+  PhaseStatus,
   PipelinePhase,
   PipelinePhaseId,
+  Run,
+  RunEventBody,
+  RunLog,
+  RunLogMigration,
+  RunSummary,
   PitchDraft,
   ProgressStage,
   ProjectManifest,
@@ -295,6 +303,8 @@ export interface IFileSystemService {
   // File operations
   readFile(bookSlug: string, relativePath: string): Promise<string>;
   writeFile(bookSlug: string, relativePath: string, content: string): Promise<void>;
+  /** Append to a text file, creating it and its folders when missing. Same path and binary checks as writeFile. */
+  appendFile(bookSlug: string, relativePath: string, content: string): Promise<void>;
   deleteFile(bookSlug: string, relativePath: string): Promise<void>;
   deletePath(bookSlug: string, relativePath: string): Promise<void>;
   renameFile(bookSlug: string, oldPath: string, newPath: string): Promise<void>;
@@ -521,7 +531,11 @@ export interface IProviderRegistry {
 }
 
 export interface IPipelineService {
-  detectPhases(bookSlug: string): Promise<PipelinePhase[]>;
+  /**
+   * `skipped`: phases the author skipped. They count as having their files, so
+   * a book migrated again after an older build touched it keeps its place.
+   */
+  detectPhases(bookSlug: string, skipped?: PipelinePhaseId[]): Promise<PipelinePhase[]>;
   getActivePhase(bookSlug: string): Promise<PipelinePhase | null>;
   getAgentForPhase(phaseId: PipelinePhaseId): AgentName | null;
 
@@ -581,6 +595,63 @@ export interface IPipelineService {
    * with "Advance →" or delete them manually to redo the phase.
    */
   revertPhase(bookSlug: string, phaseId: PipelinePhaseId): Promise<void>;
+}
+
+/**
+ * The per-book run log (`pipeline-log.jsonl`, #87). Reads validate every
+ * event and drop the ones that don't fit; writes only ever append, one
+ * book at a time.
+ */
+export interface IRunLogService {
+  /** Fold the book's log into its current plan. A missing log is empty. */
+  load(bookSlug: string): Promise<RunLog>;
+
+  /**
+   * Append events under the book's lock. `plan` sees the log as it is and
+   * returns the events to add (none: nothing is written). Events that
+   * would be dropped on read throw, and nothing is written.
+   */
+  update(bookSlug: string, plan: (log: RunLog) => Promise<RunEventBody[]>): Promise<RunLog>;
+
+  /**
+   * Build an epoch from the legacy pipeline: one planned run per legacy
+   * phase, then the state each phase is in, with finished runs given the
+   * content they produced. Runs when the log is missing or no longer
+   * matches pipeline-state.json; otherwise 'up-to-date'. Writes the log
+   * and nothing else.
+   */
+  migrate(
+    bookSlug: string,
+    legacy: PipelinePhase[],
+    /** Legacy phases the author skipped in the earlier epoch, with the recorded reason. Complete in `legacy`; recorded as skipped. */
+    skipped?: Partial<Record<PipelinePhaseId, string>>,
+  ): Promise<RunLogMigration>;
+
+  /** sha256 of pipeline-state.json, or null when it doesn't exist. */
+  legacyStateHash(bookSlug: string): Promise<string | null>;
+
+  /**
+   * An active run is ready to confirm. Files gate: every output exists with
+   * enough words and one differs from the hash recorded when the run
+   * started. Action gate: only a migrated run that was already waiting.
+   */
+  isReady(bookSlug: string, run: Run): Promise<boolean>;
+
+  /** The legacy view (status per legacy phase), recomputed from the log and the files. */
+  projectLegacy(bookSlug: string, log: RunLog): Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>;
+
+  /** Events that record `runId` as done with its outputs as they are now, then start the next run. */
+  doneEvents(bookSlug: string, log: RunLog, runId: string): Promise<RunEventBody[]>;
+
+  /**
+   * The current epoch's runs that have output files, in plan order, with
+   * where each recorded output lives now (the live file, an archive or nowhere).
+   * An active run lists its live files. A book with no log returns [].
+   */
+  listRuns(bookSlug: string): Promise<RunSummary[]>;
+
+  /** Events that record `runId` as skipped, then start the next run. No files are written. */
+  skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
 }
 
 export interface IBuildService {
@@ -1139,4 +1210,32 @@ export interface IQueryService {
 
   /** Quill researches and fills a single field on an existing target. Streams via onEvent. */
   fillTargetField(bookSlug: string, targetId: string, field: QueryFillableField, onEvent: (event: StreamEvent) => void): Promise<QueryFieldFillResult>;
+}
+
+/**
+ * The calls a chapter job makes into the agents (#73). The implementation
+ * (`src/main/chapterSteps.ts`) also does what the matching IPC channels do:
+ * broadcast stream events, notify, snapshot changed files. A job's calls look
+ * the same to every connected page as the same calls made by hand.
+ */
+export interface IChapterJobSteps {
+  /** Send one message to an agent and wait for the stream to end. Errors arrive as stream events, not exceptions. */
+  sendChat(params: SendMessageParams): Promise<void>;
+  auditChapter(params: { bookSlug: string; chapterSlug: string; conversationId: string; callId: string }): Promise<AuditResult | null>;
+  fixChapter(params: { bookSlug: string; chapterSlug: string; conversationId: string; auditResult: AuditResult; callId: string }): Promise<void>;
+  runMotifAudit(params: { bookSlug: string; callId: string }): Promise<void>;
+}
+
+export interface IChapterJobService {
+  /**
+   * Start a "Draft next chapter" job. Returns once the job is running, not when it ends.
+   * Throws when the book already has a running job, or an agent is already working on it.
+   */
+  start(bookSlug: string): Promise<ChapterJobStatus>;
+  /** Stop the book's running job and abort its agent call. No-op when none runs. */
+  stop(bookSlug: string): void;
+  /** The book's current or last job, or an `idle` status. */
+  getStatus(bookSlug: string): ChapterJobStatus;
+  /** Called with a copy of the status on every change. Returns an unsubscribe function. */
+  onChange(listener: (status: ChapterJobStatus) => void): () => void;
 }

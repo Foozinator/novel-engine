@@ -55,7 +55,7 @@ describe('preview', () => {
   it('converts DOCX via pandoc and surfaces conversion failures', async () => {
     holder.execFile = vi.fn(async (cmd: string, args: string[]) => {
       expect(cmd).toBe('/fake/pandoc');
-      expect(args).toEqual(['-f', 'docx', '-t', 'markdown', '--wrap=none', '/books/novel.docx']);
+      expect(args).toEqual(['-f', 'docx', '-t', 'markdown', '--wrap=none', '--sandbox', '/books/novel.docx']);
       return { stdout: NUMBERED_CHAPTERS, stderr: '' };
     });
 

@@ -3,6 +3,7 @@ import * as fsPromises from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import archiver from 'archiver';
+import { CODEX_CLI_ENABLED } from '@domain/constants';
 import type {
   IAuditService,
   IChatService,
@@ -11,6 +12,7 @@ import type {
   IDatabaseService,
   IFileSystemService,
   IPipelineService,
+  IRunLogService,
   IBuildService,
   IRevisionQueueService,
   IMotifLedgerService,
@@ -30,6 +32,7 @@ import type {
   IFableAccessService,
   IQuotaService,
   IQueryService,
+  IChapterJobService,
 } from '@domain/interfaces';
 import type {
   AgentMeta,
@@ -70,6 +73,7 @@ import { syncBooks } from '@app/syncBooks';
 import type { NotificationManager } from '../notifications';
 import { chooseDataFolder, resetDataFolder } from '../dataFolderDialogs';
 import type { EventSink, HostAdapter } from '../host';
+import { createChapterSteps } from '../chapterSteps';
 import type { IpcRouter } from './router';
 
 /** Every service the handlers delegate to. Built by `composeApp`. */
@@ -81,6 +85,7 @@ export interface IpcServices {
   chat: IChatService;
   audit: IAuditService;
   pipeline: IPipelineService;
+  runLog: IRunLogService;
   build: IBuildService;
   usage: IUsageService;
   revisionQueue: IRevisionQueueService;
@@ -101,6 +106,7 @@ export interface IpcServices {
   claudeCliUpdate: IClaudeCliUpdateService;
   fableAccess: IFableAccessService;
   quota: IQuotaService;
+  chapterJob: IChapterJobService;
 }
 
 export interface IpcPaths {
@@ -156,13 +162,17 @@ export function registerIpcHandlers(
     }
   };
 
+  /** Agent calls shared with the chapter job (#73): events, notifications, snapshots. */
+  const steps = createChapterSteps(services, events);
+
   // === Settings ===
 
   handle('settings:load', () => services.settings.load());
 
   handle('settings:detectClaudeCli', () => services.settings.detectClaudeCli());
 
-  handle('settings:detectCodexCli', () => services.settings.detectCodexCli());
+  // The Codex provider is off in this build (CODEX_CLI_ENABLED), so report it as not found.
+  handle('settings:detectCodexCli', async () => (CODEX_CLI_ENABLED ? services.settings.detectCodexCli() : false));
 
   // === Claude CLI updates ===
 
@@ -549,74 +559,16 @@ export function registerIpcHandlers(
 
   // === Chat (streaming) ===
 
-  handle('chat:send', async (ctx, params: SendMessageParams) => {
-
-    // Use the renderer-provided callId if available, otherwise generate one.
-    // Renderer-generated IDs let stores filter events to their own call,
-    // preventing cross-book stream bleed when multiple chats run concurrently.
-    const callId = params.callId ?? randomUUID();
-
-    // Track whether the call completed successfully or errored for notification
-    let hadError = false;
-    let errorText = '';
-
-    /**
-     * Broadcast a stream event to ALL open windows (not just the sender).
-     *
-     * After a renderer refresh (Cmd+R / F5), the original BrowserWindow
-     * and its webContents are still alive but the old page context is gone.
-     * By broadcasting to every window we guarantee the reloaded page's
-     * freshly-registered `ipcRenderer.on('chat:streamEvent')` listener
-     * receives events — enabling true live re-subscription.
-     */
-    const broadcastStreamEvent = (streamEvent: StreamEvent & { callId: string; conversationId: string; source?: StreamEventSource }) => {
-      events.broadcast('chat:streamEvent', streamEvent);
-    };
-
-    const result = await services.chat.sendMessage({
-      ...params,
-      callId,
-      onEvent: (streamEvent) => {
-        if (streamEvent.type === 'error') {
-          hadError = true;
-          errorText = streamEvent.message;
-        }
-        // Inject callId + conversationId + source so the renderer can scope events
-        // to the correct call and conversation, preventing cross-book bleed
-        broadcastStreamEvent({ ...streamEvent, callId, conversationId: params.conversationId, source: 'chat' });
-      },
-    });
-
-    // Fire OS notification (only shows if window is unfocused + setting enabled)
-    if (hadError) {
-      services.notifications.notifyChatError(params.agentName, errorText).catch(() => {});
-    } else {
-      // Resolve book title for a richer notification
-      const bookTitle = await services.fs.getBookMeta(params.bookSlug)
-        .then((meta) => meta.title)
-        .catch(() => undefined);
-      services.notifications.notifyChatComplete(params.agentName, bookTitle).catch(() => {});
-    }
-
-    // If files were changed during this interaction, notify the renderer.
-    // Include the bookSlug so the renderer scopes the pipeline refresh
-    // to the correct book — prevents cross-book pipeline bleed.
-    // Broadcast to all windows so refreshed renderers also receive the notification.
-    const changedFiles = result.changedFiles;
-    if (changedFiles.length > 0) {
-      events.broadcast('chat:filesChanged', changedFiles, params.bookSlug);
-      // Snapshot agent-written files (uses params.bookSlug — correct for any book, not just active)
-      snapshotChangedFiles(params.bookSlug, changedFiles);
-
-      // Record word count snapshot after files changed
-      services.statistics.recordWordCountSnapshot(params.bookSlug).catch(() => {});
-    }
-  });
+  handle('chat:send', (_, params: SendMessageParams) => steps.sendChatMessage(params));
 
   // === Pipeline ===
 
   handle('pipeline:detect', (_, bookSlug: string) =>
     services.pipeline.detectPhases(bookSlug),
+  );
+
+  handle('pipeline:runs', (_, bookSlug: string) =>
+    services.runLog.listRuns(bookSlug),
   );
 
   handle('pipeline:getActive', (_, bookSlug: string) =>
@@ -946,71 +898,36 @@ export function registerIpcHandlers(
 
   // === Verity Pipeline (audit/fix) ===
 
-  /** Broadcast stream events from audit/fix/motif-audit calls to all renderer windows. */
-  const broadcastVerityEvent = (callId: string, conversationId: string, source: StreamEventSource) =>
-    (streamEvent: StreamEvent) => {
-      const tagged = { ...streamEvent, callId, conversationId, source };
-      events.broadcast('chat:streamEvent', tagged);
-    };
+  handle('verity:auditChapter', (_, bookSlug: string, chapterSlug: string, rendererCallId?: string, rendererConversationId?: string) =>
+    steps.audit(bookSlug, chapterSlug, rendererCallId, rendererConversationId),
+  );
 
-  /** Emit a synthetic callStart so audit/fix calls appear in the CLI Activity Monitor. */
-  const emitVerityCallStart = (callId: string, conversationId: string, bookSlug: string) => {
-    const callStartEvent = { type: 'callStart' as const, callId, conversationId, agentName: 'Verity', model: 'unknown', bookSlug };
-    events.broadcast('chat:streamEvent', callStartEvent);
-  };
-
-  handle('verity:auditChapter', async (_, bookSlug: string, chapterSlug: string, rendererCallId?: string, rendererConversationId?: string) => {
-    const callId = rendererCallId ?? `audit:${randomUUID()}`;
-    const broadcastConversationId = rendererConversationId ?? `audit-${randomUUID()}`;
-    emitVerityCallStart(callId, broadcastConversationId, bookSlug);
-    return services.audit.auditChapter({
+  handle('verity:fixChapter', (_, bookSlug: string, chapterSlug: string, conversationId: string, rendererCallId?: string) =>
+    steps.fix(
       bookSlug,
       chapterSlug,
-      conversationId: rendererConversationId,
-      onEvent: broadcastVerityEvent(callId, broadcastConversationId, 'audit'),
-    });
-  });
-
-  handle('verity:fixChapter', async (_, bookSlug: string, chapterSlug: string, conversationId: string, rendererCallId?: string) => {
-    const sessionId = randomUUID();
-    const callId = rendererCallId ?? `fix:${sessionId}`;
-    emitVerityCallStart(callId, conversationId, bookSlug);
-    await services.audit.fixChapter({
-      bookSlug,
-      chapterSlug,
-      auditResult: { chapter: chapterSlug, violations: [], summary: { total: 0, by_type: {}, severity: 'clean' } },
       conversationId,
-      sessionId,
-      onEvent: broadcastVerityEvent(callId, conversationId, 'fix'),
-    });
-  });
+      { chapter: chapterSlug, violations: [], summary: { total: 0, by_type: {}, severity: 'clean' } },
+      rendererCallId,
+    ),
+  );
 
-  handle('verity:fixChapterWithAudit', async (_, bookSlug: string, chapterSlug: string, conversationId: string, auditResultJson: string, rendererCallId?: string) => {
-    const sessionId = randomUUID();
-    const callId = rendererCallId ?? `fix:${sessionId}`;
-    const auditResult = JSON.parse(auditResultJson);
-    emitVerityCallStart(callId, conversationId, bookSlug);
-    await services.audit.fixChapter({
-      bookSlug,
-      chapterSlug,
-      auditResult,
-      conversationId,
-      sessionId,
-      onEvent: broadcastVerityEvent(callId, conversationId, 'fix'),
-    });
-  });
+  handle('verity:fixChapterWithAudit', (_, bookSlug: string, chapterSlug: string, conversationId: string, auditResultJson: string, rendererCallId?: string) =>
+    steps.fix(bookSlug, chapterSlug, conversationId, JSON.parse(auditResultJson), rendererCallId),
+  );
 
-  handle('verity:runMotifAudit', async (_, bookSlug: string, rendererCallId?: string) => {
-    const appSettings = await services.settings.load();
-    const sessionId = randomUUID();
-    const callId = rendererCallId ?? `motif-audit:${sessionId}`;
-    emitVerityCallStart(callId, `motif-audit-${sessionId}`, bookSlug);
-    await services.audit.runMotifAudit({
-      bookSlug,
-      appSettings,
-      onEvent: broadcastVerityEvent(callId, `motif-audit-${sessionId}`, 'motif-audit'),
-      sessionId,
-    });
+  handle('verity:runMotifAudit', (_, bookSlug: string, rendererCallId?: string) =>
+    steps.motifAudit(bookSlug, rendererCallId),
+  );
+
+  // === Chapter job (#73): "Draft next chapter" on the server ===
+
+  handle('chapterJob:start', (_, bookSlug: string) => services.chapterJob.start(bookSlug));
+
+  handle('chapterJob:status', (_, bookSlug: string) => services.chapterJob.getStatus(bookSlug));
+
+  handle('chapterJob:stop', (_, bookSlug: string) => {
+    services.chapterJob.stop(bookSlug);
   });
 
   // === Revision Queue ===

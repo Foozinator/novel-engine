@@ -1,8 +1,8 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-05 (#192)
+> Last updated: 2026-12-12 (#73)
 
-Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`.
+Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`, which is the Electron preload on desktop and the web bridge (`bridge/web.ts`) in a browser served by the headless server (#73). `main.tsx` installs the web bridge when `window.novelEngine` is missing, then imports `App`, so no module reads the runtime before it is set.
 
 > **Value Import Exception:** Pure data constants and pure functions from `@domain/constants` and `@domain/statusMessages` may be imported as values (not just types). See [ARCHITECTURE.md](./ARCHITECTURE.md) for criteria.
 
@@ -248,6 +248,25 @@ Two safety valves (added 2026-07-23):
 
 `AutoDraftSession` type extended with `startedAt: number | null` and `noProgressCount: number` — all inline session literals must include both fields.
 
+### chapterJobStore (#73)
+
+File: `stores/chapterJobStore.ts`
+
+Mirrors the server-side "Draft next chapter" job. It runs no loop: the job lives on the server and finishes if the page closes.
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `statuses` | `Record<string, ChapterJobStatus>` | Last known status per book |
+
+| Action | What It Does |
+|--------|-------------|
+| `load(bookSlug)` | `chapterJob.status()`: a page that opens reads the job's progress or result. A failed read keeps the old value |
+| `start(bookSlug)` | `chapterJob.start()`; rejects with the server's reason when it refuses |
+| `stop(bookSlug)` | `chapterJob.stop()` |
+| `listen()` | Subscribes to `chapterJob:event` once, however often it is called, and to `window`'s `spur:reconnected` event (fired by `bridge/web.ts` each time the socket comes back): push events sent while offline are lost, so it re-reads the status of every known book. When a running job ends, whether by a push or found by a re-read, it refreshes the pipeline, the file list and word count (open book only), and reloads the open chat if it is the job's conversation (the job's stream events carry a call ID the page never made) |
+
+`usePhaseAction` uses it when `getRuntime().chapterJob` is true (browser only): the first-draft phase shows "Draft next chapter" / "Stop drafting" (two clicks, like Stop Auto Draft) and a progress row (stage, then "Chapter drafted", "Draft complete", "Draft failed" or "Draft stopped"). The row's `detail` line shows a failure reason or a skipped audit; `PipelineSpine` renders it. The desktop keeps Auto Draft.
+
 ### streamHandler (utility)
 
 File: `stores/streamHandler.ts`
@@ -450,6 +469,40 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 
 ## Utilities
 
+### runtime.ts
+
+`getRuntime()` returns what the page may show. The desktop gets `DESKTOP_RUNTIME`. In a browser, `installWebBridge()` sets `window.__spurRuntime` from the server's `GET /api/runtime` before the app renders.
+
+| Field | Browser value | Used by |
+|-------|---------------|---------|
+| `windowControls` | `false` | `TitleBar` (no window buttons, no traffic-light spacer) |
+| `openFolders` | `false` | Open Folder / Open buttons in Settings, build outputs and the Explorer |
+| `changeDataFolder` | `false` | Settings → Data Folder (shows `dataDirEnv` note) |
+| `updateCli` | `false` | Settings update controls, `CliUpdateBanner` |
+| `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
+| `chapterJob` | `true` | `usePhaseAction`, `chapterJobStore` ("Draft next chapter"). The desktop runtime has `false` and keeps Auto Draft |
+| `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
+
+### bridge/web.ts
+
+| Export | Purpose |
+|--------|---------|
+| `WsTransport` | `BridgeTransport` over `/rpc`. Queues calls until the socket is open; reconnects with backoff (0.5 s to 10 s) and sends `resume` for pending calls; shows a "Reconnecting…" banner; reloads to the login page when the upgrade is refused with 401. `call(ch, args, uploads?)` also returns the call's downloads |
+| `onReconnect(handler)` | Called each time the socket is back after a drop, not on the first connection. `installWebBridge()` turns it into a `spur:reconnected` event on `window` (`RECONNECTED_EVENT`) |
+| `installWebBridge()` | Fetches the runtime, connects, builds `createNovelEngineApi(transport)`, replaces the dialog methods with uploads, downloads and in-page choices, hooks notifications (Web Notification, in-page notice when the constructor throws or permission is not granted) and sets `window.novelEngine` |
+
+### utils/assetUrl.ts
+
+| Export | Purpose |
+|--------|---------|
+| `coverUrl(slug, cacheBust?)` | `novel-asset://cover/<slug>` on desktop, `/asset/cover/<slug>` in the browser. Every cover link uses it; #100 adds book images here |
+
+### utils/uuid.ts
+
+| Export | Purpose |
+|--------|---------|
+| `newId()` | `crypto.randomUUID()` when it exists, otherwise a v4 UUID from `crypto.getRandomValues()`. Plain-HTTP pages have no `randomUUID`. Replaces every renderer call |
+
 ### utils/markdown.ts
 
 | Export | Purpose |
@@ -488,6 +541,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | File | Purpose |
 |------|---------|
 | `BookTitleModal.tsx` | Title prompt that stays open with the reason when the title can't be used (#79). Props: `heading`, `submitLabel`, `initialTitle`, `initialError`, `onSubmit(title) → Promise<message \| null>`, `onClose`. Editing clears the message; submit is disabled while one shows. Used for New Book (`LibraryView`) and "Choose another title" (`PitchRoomView`, `PitchRail`) |
+| `AutoGrowTextarea.tsx` | Controlled textarea that starts `minLines` tall (default 5), grows with its content up to `maxLines` (default 14) and scrolls past that. Reads line height, padding and border from the computed style; forwards its ref. Used for the three reply boxes in `RevisionSessionPanel` (gate reply, panel chat, verification chat) (#194). |
 | `ProseViewer.tsx` | Shared typeset markdown renderer (companion tabs, Manuscript reader) plus `useBookFile()` live file read. Font size from `settings.proseFontSize`; font family from `resolveProseFontStack(settings.proseFont, settings.proseFontCustom)`. `lineNumbers` prop renders via `renderWithLineNumbers()`: each top-level block is tagged `data-line` with its source line (top-level list items too, nested ones not), and `.ne-prose-lines` in `globals.css` draws the gutter. `focusLine={{line, nonce}}` tags lines without the gutter, scrolls to the last block starting at or before `line` and flashes it (`.ne-line-flash`); a module-level nonce stops a remounted viewer replaying an old request. ChapterTab and the Manuscript chapter reader pass `settings.showChapterLineNumbers`. |
 | `Tooltip.tsx` | Reusable tooltip with portal rendering, configurable placement/delay, arrow, multi-line support. Suppressed during active tours via `useTourStore`. `aria-describedby` for accessibility. |
 | `GuidedTourOverlay.tsx` | Spotlight-based tour overlay with CSS clip-path cutout, keyboard navigation, step popovers. Handles window resize + `ResizeObserver`. Auto-focuses Next button. `aria-modal`, `aria-live="polite"`. |
@@ -574,9 +628,18 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | `ChatPane.tsx` | Phase chat: conversation dropdown chip, ad-hoc banner, message list and compact `ChatInput`. Shows `PhaseStarterCard` on a fresh phase |
 | `PhaseStarterCard.tsx` | Call-to-action card on a fresh phase (no conversation, or one with no messages): phase label, agent + role, description, and starter buttons from `getPhaseStarterActions()`. A pick fills the chat input like Quick actions and carries the action label (`ChatInput` sends `{ actionLabel, authorNote }` when the prompt is still intact at the start of the text; an edited prompt sends a plain message) (#111); with no conversation, it creates one first. Optional "Start a blank conversation". Hidden on read-only phases, ad-hoc conversations and while streaming |
 | `SplitPane.tsx` | Chat ‖ companion split with draggable divider, reset and collapse |
-| `CompanionPane.tsx` | Companion tab bar (`companion/` Sources, Chapter, Reports, Explorer tabs); `openCompanionDoc()`; `openCompanionLocation(path, line?)` picks the tab from the path (`companionTabForPath`), navigates to the workspace if needed, and queues the request until the pane mounts. `CompanionDocRequest` carries `line`; Chapter, Sources, Reports and Explorer tabs pass it to `ProseViewer.focusLine`. |
+| `CompanionPane.tsx` | Companion tab bar (`companion/` Sources, Chapter, Reports, Explorer tabs); `openCompanionDoc()`; `openCompanionLocation(path, line?)` picks the tab from the path (`companionTabForPath`), navigates to the workspace if needed, and queues the request until the pane mounts. `CompanionDocRequest` carries `line`; Chapter, Sources, Reports and Explorer tabs pass it to `ProseViewer.focusLine`. The Reports tab lists each agent's runs from `pipeline.runs` (newest first, labeled by run: "Read 2"; earlier versions open from their `-vN` file) and, below them, any report file no run lists. |
 | `companion/ExplorerTab.tsx` | Book folder browser (`FileBrowser`) with breadcrumb and read-only preview. History and Edit (hands off to the manuscript editor) show for text files only; Edit is also hidden for Verity drafts. Non-text files (`isTextFilePath()` false) are never read: the preview shows name, type and size |
 | `usePhaseConversations.ts` | Phase-scoped conversation list, auto-activation of the latest, create/select |
+
+### PipelineSpine/
+
+| File | Purpose |
+|------|---------|
+| `PipelineSpine.tsx` | Workspace's left panel: book header (cover, status, words, progress), phases grouped by `STAGES`, current-phase action card. Resizable (`novel-engine:pipeline-spine-width`). Collapses to a 44px rail of phase nodes (`novel-engine:pipeline-spine-collapsed`); the rail keeps selection, stage gaps and the tour targets, and drops names, the book header and the action card (#87) |
+| `PhaseNode.tsx` | `PhaseNode`: one spine row (line, node, label, agent chip). `PhaseDot`: the rail's node-only button, named by `aria-label` and hover text. Both share `NodeMark` and the hover text |
+| `stages.ts` | `STAGES`: the five stage groups with hardcoded phase IDs; `agentForPhase()` |
+| `usePhaseAction.ts` | Shared current-phase action state (primary action, confirm gates, revision queue, auto-draft) for the spine card and `PhaseHeader` |
 
 ### Files/
 

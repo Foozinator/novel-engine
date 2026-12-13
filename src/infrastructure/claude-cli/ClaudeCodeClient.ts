@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'child_process';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'node:path';
@@ -8,9 +8,11 @@ import { nanoid } from 'nanoid';
 
 import type { IClaudeClient, IModelProvider, IDatabaseService } from '@domain/interfaces';
 import type { AppSettings, MessageRole, QuotaSnapshot, StreamEvent, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
-import { CHARS_PER_TOKEN, CLAUDE_CLI_ALLOWED_BASH_COMMANDS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
+import { CHARS_PER_TOKEN, CLAUDE_CLI_AGENT_TOOLS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
 import { StreamSessionTracker } from './StreamSessionTracker';
 import { parseRateLimitEvent } from './quota';
+import { agentRunEnv, buildAgentSettings, resolveExecutable } from './agentRun';
+import { startBookToolsServer, type BookToolsServer } from './bookToolsServer';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,12 +24,29 @@ const ABORT_KILL_GRACE_MS = 2000;
 
 /**
  * Appended to every system prompt. --system-prompt-file replaces Claude
- * Code's own prompt, so without this the model doesn't learn which Bash
- * commands --allowedTools permits, and each denied command costs a turn.
+ * Code's own prompt, so without this the model doesn't learn that it has no
+ * shell, and each attempt costs a turn.
  */
-const BASH_LIMITS_NOTE = `## Bash Limits
+const NO_SHELL_NOTE = `## File Tools
 
-Bash runs only these commands: ${CLAUDE_CLI_ALLOWED_BASH_COMMANDS.join(', ')}. Anything else is denied, including python, awk, sed, jq, shell variables ($VAR, \${...}) and redirecting output into files. Use Read and Grep to inspect files, Edit and Write to change them, and \`wc -w\` to count words.`;
+There is no shell: no Bash, PowerShell or scripts. Use Read, Grep and Glob to inspect files, and Edit and Write to change them. Write creates parent folders, so never create a folder first, and there is no need to create empty ones.`;
+
+/** Appended when the run has the book file tools. */
+const BOOK_TOOLS_NOTE = `Three more tools work inside this book:
+- \`mcp__book__move\` renames or moves a file or folder. Use it wherever you are told to rename or archive. Never copy and leave the original.
+- \`mcp__book__trash\` removes a file or folder. The author can restore it.
+- \`mcp__book__word_count\` counts words in files.`;
+
+/** Appended when the run has no book, so no book file tools. */
+const NO_BOOK_TOOLS_NOTE = 'You cannot rename or delete files in this conversation. If that is needed, tell the author.';
+
+/**
+ * Appended to every system prompt. Forge writes `@chapters/…` references into
+ * revision prompts, and the CLI is told not to expand them (CLAUDE_CLI_AGENT_ENV).
+ */
+const FILE_REFERENCE_NOTE = `## File References
+
+A path written as \`@path\` in a message (for example \`@chapters/01-arrival/draft.md\`) names a file relative to the book folder. Its content is not attached: Read the file before you work on it.`;
 
 /** Appended when WebFetch is turned off in settings, so agents don't spend turns on it. */
 const WEB_FETCH_OFF_NOTE = 'WebFetch is turned off in Settings. Use WebSearch for research; you cannot open web pages.';
@@ -39,12 +58,23 @@ export type ClaudeCodeClientOptions = {
    * touch. A trailing `/**` covers a directory tree.
    */
   extraToolScopes?: string[];
+  /**
+   * Where the `trash` book tool puts things. Must be outside every agent file
+   * scope. Omitted → agents get no book file tools.
+   */
+  trashDir?: string;
   /** Reads the WebFetch setting at each spawn. Omitted → WebFetch allowed. */
   loadSettings?: () => Promise<Pick<AppSettings, 'allowWebFetch'>>;
 };
 
 /** Shape of a CLI session ID (a UUID). Checked before passing one to --resume. */
 const CLI_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when `target` is `root` or inside it. Compares paths; links aren't resolved. */
+function isWithinDir(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
 
 export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
   readonly providerId: ProviderId = CLAUDE_CLI_PROVIDER_ID;
@@ -74,7 +104,7 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
   async isAvailable(): Promise<boolean> {
     if (this._available !== null) return this._available;
     try {
-      await execFileAsync('claude', ['--version']);
+      await execFileAsync(resolveExecutable('claude'), ['--version']);
       this._available = true;
       return true;
     } catch {
@@ -239,6 +269,14 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       return;
     }
 
+    // Agents always run in the books folder or below. Relative paths, and the
+    // CLI's idea of the project, follow the working directory.
+    const cwd = workingDir || (bookSlug ? path.join(this.booksDir, bookSlug) : this.booksDir);
+    if (!isWithinDir(this.booksDir, cwd)) {
+      params.onEvent({ type: 'error', message: `Working directory is outside the books folder: ${cwd}` });
+      return;
+    }
+
     // WebFetch is a user setting (on by default). Read it per spawn so a
     // change in Settings applies to the next agent call.
     let webFetch = true;
@@ -250,6 +288,10 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       }
     }
 
+    // The book tools are for runs on a named book. The Helper and Pitch Room
+    // pass a working directory instead, and only read and write files.
+    const hasBookTools = Boolean(this.options.trashDir && bookSlug && !workingDir);
+
     // Pass the system prompt via a temp file instead of argv.
     // Windows caps the entire CreateProcess command line at ~32,767 chars, so
     // large agent prompts (e.g. FORGE.md at ~42KB) would fail spawn() with
@@ -259,19 +301,46 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
     // and the file itself is 0600.
     let systemPromptDir: string;
     let systemPromptFile: string;
+    let settingsFile: string;
+    let mcpConfigFile: string | undefined;
+    let bookTools: BookToolsServer | undefined;
+    let executable: string;
+    try {
+      executable = resolveExecutable('claude');
+    } catch {
+      params.onEvent({ type: 'error', message: CLI_NOT_FOUND_MESSAGE });
+      return;
+    }
     try {
       systemPromptDir = await mkdtemp(path.join(os.tmpdir(), 'novel-engine-sysprompt-'));
       systemPromptFile = path.join(systemPromptDir, 'system-prompt.md');
-      const notes = webFetch ? BASH_LIMITS_NOTE : `${BASH_LIMITS_NOTE}\n\n${WEB_FETCH_OFF_NOTE}`;
+      const toolNotes = `${NO_SHELL_NOTE}\n\n${hasBookTools ? BOOK_TOOLS_NOTE : NO_BOOK_TOOLS_NOTE}`;
+      const baseNotes = `${toolNotes}\n\n${FILE_REFERENCE_NOTE}`;
+      const notes = webFetch ? baseNotes : `${baseNotes}\n\n${WEB_FETCH_OFF_NOTE}`;
       await writeFile(systemPromptFile, `${systemPrompt}\n\n${notes}`, { encoding: 'utf-8', mode: 0o600 });
+
+      settingsFile = path.join(systemPromptDir, 'settings.json');
+      await writeFile(settingsFile, JSON.stringify(buildAgentSettings(this.booksDir)), { encoding: 'utf-8', mode: 0o600 });
+
+      if (hasBookTools) {
+        bookTools = await startBookToolsServer({
+          bookRoot: cwd,
+          trashRoot: this.options.trashDir!,
+          onMoved: (absPath) => tracker.touchFile(absPath),
+        });
+        mcpConfigFile = path.join(systemPromptDir, 'mcp.json');
+        await writeFile(mcpConfigFile, JSON.stringify(bookTools.mcpConfig), { encoding: 'utf-8', mode: 0o600 });
+      }
     } catch (err) {
-      const message = `Failed to write system prompt temp file: ${err instanceof Error ? err.message : String(err)}`;
+      bookTools?.close();
+      const message = `Failed to prepare the agent run (system prompt temp file, settings or book tools): ${err instanceof Error ? err.message : String(err)}`;
       params.onEvent({ type: 'error', message });
       return;
     }
 
-    /** Best-effort removal of the system prompt temp directory after the CLI exits. */
-    const cleanupSystemPromptFile = () => {
+    /** Closes the book tools and removes the run's temp directory (best effort) after the CLI exits. */
+    const cleanupRun = () => {
+      bookTools?.close();
       rm(systemPromptDir, { recursive: true, force: true }).catch(() => {
         // Best-effort: temp dir is cleaned by the OS eventually.
       });
@@ -280,6 +349,7 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
     const allowedTools = buildClaudeCliAllowedTools({
       scopes: [`${this.booksDir}/**`, ...(this.options.extraToolScopes ?? [])],
       webFetch,
+      bookTools: hasBookTools,
     });
 
     const args = [
@@ -290,9 +360,16 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       '--max-turns', String(params.maxTurns ?? 30),
       '--system-prompt-file', systemPromptFile,
       '--allowedTools', allowedTools,
-      // Load user settings only. Project settings come from the working
-      // directory (the book folder), and their hooks would run commands.
-      '--setting-sources', 'user',
+      '--tools', [...CLAUDE_CLI_AGENT_TOOLS, ...(webFetch ? ['WebFetch'] : [])].join(','),
+      // No user, project or local settings: their allow rules, env, hooks,
+      // plugins and modes would widen what the agent can do. Managed settings
+      // still apply, and so does --settings.
+      '--setting-sources', '',
+      '--settings', settingsFile,
+      // Skills and slash commands can run shell commands of their own.
+      '--disable-slash-commands',
+      ...(mcpConfigFile ? ['--mcp-config', mcpConfigFile] : []),
+      '--strict-mcp-config',
       '--add-dir', this.booksDir,
     ];
 
@@ -310,27 +387,29 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
     if (params.resumeCliSessionId) {
       if (!CLI_SESSION_ID_PATTERN.test(params.resumeCliSessionId)) {
         params.onEvent({ type: 'error', message: `Invalid CLI session ID for resume: ${params.resumeCliSessionId}` });
-        cleanupSystemPromptFile();
+        cleanupRun();
         return;
       }
       args.push('--resume', params.resumeCliSessionId);
     }
 
-    // Set working directory: explicit workingDir takes priority, then bookSlug-derived path
-    const cwd = workingDir
-      ? workingDir
-      : bookSlug
-        ? path.join(this.booksDir, bookSlug)
-        : undefined;
-
-    console.log(`[ClaudeCodeClient] Spawning CLI: model=${model}, cwd=${cwd ?? '(none)'}, conversationId=${conversationId}, args=${args.length} items, systemPromptBytes=${promptBytes}`);
+    console.log(`[ClaudeCodeClient] Spawning CLI: model=${model}, cwd=${cwd}, conversationId=${conversationId}, args=${args.length} items, systemPromptBytes=${promptBytes}`);
 
     return new Promise<void>((resolve, reject) => {
-      const child = spawn('claude', args, {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env },
-        cwd,
-      });
+      let child: ChildProcessWithoutNullStreams;
+      try {
+        child = spawn(executable, args, {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: agentRunEnv(systemPromptDir),
+          cwd,
+        });
+      } catch (err) {
+        cleanupRun();
+        const message = err instanceof Error ? err.message : String(err);
+        wrappedOnEvent({ type: 'error', message });
+        reject(new Error(message));
+        return;
+      }
 
       console.log(`[ClaudeCodeClient] CLI spawned: pid=${child.pid ?? 'unknown'}, conversationId=${conversationId}`);
 
@@ -356,7 +435,7 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       };
 
       child.on('error', (err: NodeJS.ErrnoException) => {
-        cleanupSystemPromptFile();
+        cleanupRun();
         const message = err.code === 'ENOENT' ? CLI_NOT_FOUND_MESSAGE : err.message;
         wrappedOnEvent({ type: 'error', message });
         settle(() => reject(new Error(message)));
@@ -406,7 +485,7 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       });
 
       child.on('close', (code) => {
-        cleanupSystemPromptFile();
+        cleanupRun();
 
         // Flush any buffered events before processing the close
         flushBatch();
@@ -496,7 +575,12 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
    */
   private buildConversationPrompt(messages: { role: MessageRole; content: string }[]): string {
     if (messages.length === 0) return '';
-    if (messages.length === 1) return messages[0].content;
+    if (messages.length === 1) {
+      // Revision prompts and other book text can be the only message, and a
+      // leading slash would make the CLI read it as a command.
+      const { content } = messages[0];
+      return content.trimStart().startsWith('/') ? `Human: ${content}` : content;
+    }
 
     const parts: string[] = [];
     for (const msg of messages) {

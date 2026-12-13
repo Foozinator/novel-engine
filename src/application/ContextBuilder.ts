@@ -77,8 +77,8 @@ export class ContextBuilder {
     const manifestSection = this.buildManifestSection(manifest);
 
     // 2. Build read guidance section (only for creative agents).
-    // The author profile lives outside the book directory, where Bash can't
-    // reach it. When the caller supplied its content, inline it and say so in
+    // The author profile lives outside the book directory, where not every
+    // provider's tools reach it. When the caller supplied its content, inline it and say so in
     // the guidance; when it's missing, leave it out of the guidance;
     // otherwise point at its absolute path.
     // Only agents whose guidance asks for the profile get it inlined.

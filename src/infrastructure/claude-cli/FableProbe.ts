@@ -4,6 +4,7 @@ import { promisify } from 'util';
 import type { IFableProbe } from '@domain/interfaces';
 import type { FableProbeStatus } from '@domain/types';
 import { FABLE_MODEL_ID } from '@domain/constants';
+import { resolveExecutable } from './agentRun';
 
 const execFileAsync = promisify(execFile);
 
@@ -28,6 +29,7 @@ export const FABLE_PROBE_ARGS: readonly string[] = [
   '--tools', '',
   '--strict-mcp-config',
   '--setting-sources', '',
+  '--disable-slash-commands',
   '--no-session-persistence',
 ];
 
@@ -75,7 +77,7 @@ export function classifyFableProbeOutput(stdout: string, stderr: string, failed:
 export class FableProbe implements IFableProbe {
   async probe(): Promise<FableProbeOutcome> {
     try {
-      const { stdout, stderr } = await execFileAsync('claude', [...FABLE_PROBE_ARGS], {
+      const { stdout, stderr } = await execFileAsync(resolveExecutable('claude'), [...FABLE_PROBE_ARGS], {
         timeout: PROBE_TIMEOUT_MS,
         // Run outside any project so no project CLAUDE.md is picked up.
         cwd: os.tmpdir(),

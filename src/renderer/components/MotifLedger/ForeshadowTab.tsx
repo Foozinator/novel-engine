@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMotifLedgerStore } from '../../stores/motifLedgerStore';
 import type { ForeshadowStatus } from '@domain/types';
+import { newId } from '../../utils/uuid';
 
 function generateId(): string {
-  return crypto.randomUUID();
+  return newId();
 }
 
 type ForeshadowDraft = {

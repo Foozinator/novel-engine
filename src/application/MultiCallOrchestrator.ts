@@ -41,6 +41,8 @@ import { resolveThinkingBudget } from './thinkingBudget';
  */
 type MultiCallRunRecord = {
   agent: AgentName;
+  /** The run log's run this belongs to (#87). A record of another run is not resumed. */
+  runId?: string;
   startedAt: string;
   /** Hash of the expanded step list (ids, prompts, files, chapter batches). */
   stepsHash: string;
@@ -102,6 +104,13 @@ export class MultiCallOrchestrator {
     return AGENT_MULTI_CALL_STEPS[agentName as CreativeAgentName] ?? null;
   }
 
+  /** Notes new archives in the run log (#87). Set by ChatService. */
+  private recordArchives: ((bookSlug: string, paths: readonly string[]) => Promise<void>) | null = null;
+
+  setArchiveRecorder(record: (bookSlug: string, paths: readonly string[]) => Promise<void>): void {
+    this.recordArchives = record;
+  }
+
   /**
    * Run all steps for the given agent sequentially.
    *
@@ -119,6 +128,8 @@ export class MultiCallOrchestrator {
     agentName: AgentName;
     conversationId: string;
     bookSlug: string;
+    /** The run log's run the conversation belongs to (#87). */
+    runId?: string;
     /** Text the author added to the full-pass action. Goes into every step's prompt. */
     authorNote?: string;
     thinkingBudgetOverride?: number;
@@ -188,6 +199,7 @@ export class MultiCallOrchestrator {
     if (
       prior &&
       prior.stepsHash === stepsHash &&
+      (prior.runId ?? null) === (params.runId ?? null) &&
       prior.inputsHash === (await this.fingerprintInputs(bookSlug))
     ) {
       record = prior;
@@ -206,6 +218,7 @@ export class MultiCallOrchestrator {
       }
       record = {
         agent: agentName,
+        ...(params.runId ? { runId: params.runId } : {}),
         startedAt: new Date().toISOString(),
         stepsHash,
         inputsHash: await this.fingerprintInputs(bookSlug),
@@ -1046,6 +1059,12 @@ export class MultiCallOrchestrator {
       ? await archivePlan(this.fs, bookSlug, 'move')
       : await archiveGroup(this.fs, bookSlug, outputs, 'copy');
     if (!result) return null;
+
+    try {
+      await this.recordArchives?.(bookSlug, isPlan ? PLAN_FILES : outputs);
+    } catch (err) {
+      console.warn('[MultiCallOrchestrator] Could not note the archive in the run log:', err);
+    }
 
     const what = isPlan ? 'The earlier plan' : 'The earlier report';
     return result.created

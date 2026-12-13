@@ -179,3 +179,25 @@ describe('series bible', () => {
     expect(await service.getSeriesBiblePath('unaffiliated')).toBeNull();
   });
 });
+
+describe('series slugs', () => {
+  it.each(['..', '../books', '.', '', '...'])('refuses %j and deletes nothing', async (slug) => {
+    await mkdir(join(userDataDir, 'books', 'a-book'), { recursive: true });
+    await service.createSeries('Saga');
+
+    await expect(service.deleteSeries(slug)).rejects.toThrow(/Invalid series slug/);
+    await expect(service.writeSeriesBible(slug, 'x')).rejects.toThrow(/Invalid series slug/);
+    expect(existsSync(join(userDataDir, 'books', 'a-book'))).toBe(true);
+    expect(existsSync(join(userDataDir, 'series', 'saga', 'series.json'))).toBe(true);
+  });
+
+  it('takes the slug from the folder name, not from series.json', async () => {
+    await service.createSeries('Saga');
+    const file = join(userDataDir, 'series', 'saga', 'series.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf-8')), slug: '../books' }));
+
+    expect((await service.listSeries())[0].slug).toBe('saga');
+    expect((await service.updateSeries('saga', { name: 'Saga II' })).slug).toBe('saga');
+    expect(JSON.parse(await readFile(file, 'utf-8')).slug).toBe('saga');
+  });
+});

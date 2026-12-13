@@ -12,6 +12,12 @@ vi.mock('child_process', async () => {
   return { execFile };
 });
 
+// The lookup checks the disk on Windows, and CI has no `claude` there. Its own tests are in agentRun.test.ts.
+vi.mock('./agentRun', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentRun')>()),
+  resolveExecutable: (name: string) => name,
+}));
+
 import { FableProbe, FABLE_PROBE_ARGS, classifyFableProbeOutput } from './FableProbe';
 
 function execError(fields: Record<string, unknown>): Error {
