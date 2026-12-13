@@ -4,6 +4,23 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Refresh five more Dependabot bumps on current main
+
+### Summary
+
+Dependabot PRs #208, #209, #210, #212 and #213 fail CI because their lockfiles were built against an older `main`. The same transitive bumps are applied here to a lockfile built from current `main`. #177 (Forge 8, archiver 8) and #211 (vite) are major upgrades and are not included.
+
+### Changed
+- `package-lock.json` — `@xmldom/xmldom` 0.8.15, `source-map-js` 1.3.0, `ip-address` 10.7.7, `js-yaml` 4.3.3, nested `brace-expansion` 2.0.2 → 2.1.8 (npm also moved the top-level 1.x copy from 1.1.12 to 1.1.22).
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-12] — Headless server: fixes from the live browser check (#73)
 
 ### Summary
