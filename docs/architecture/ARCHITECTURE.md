@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-12 (#73)
+> Last updated: 2026-12-13 (#44)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -149,6 +149,7 @@ src/
 │   ├── electron/                            # The only place in src/main that imports `electron`
 │   │   ├── main.ts                          # App lifecycle, window, novel-asset protocol, startup wiring
 │   │   ├── ElectronHost.ts                  # HostAdapter: dialogs, shell, theme, notifications, relaunch, window controls
+│   │   ├── dialogFolders.ts                 # Last folder per kind of file dialog ({userData}/dialog-folders.json)
 │   │   ├── ElectronEventSink.ts             # EventSink: webContents.send to every live window
 │   │   └── ipcBinding.ts                    # Binds the ChannelRouter to ipcMain; the sender check lives here
 │   ├── bootstrap.ts                         # First-run directory/file creation; ensureAgents() bundled-prompt sync

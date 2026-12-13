@@ -4,6 +4,30 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — File dialogs reopen in their last folder (#44)
+
+### Summary
+
+Since Electron 43, a file dialog with no `defaultPath` opens in Downloads every time. The desktop app now remembers the last folder for each kind of dialog: cover, manuscript import (single and series), data folder import and export (build ZIP and catalog ZIP). Before one is remembered, covers start in the book folder, data folder import beside the current data folder, and the rest in Documents.
+
+### Added
+- `src/main/electron/dialogFolders.ts` — `DialogFolders`. Reads and writes `{userData}/dialog-folders.json`. A missing, broken or unwritable file, or a folder that no longer exists, falls back to the default.
+
+### Changed
+- `src/main/host.ts` — `DialogKind` and `DialogStart` (`remember`, `fallbackDir`) on `PickFilesOptions` and `SaveFileOptions`.
+- `src/main/electron/ElectronHost.ts` — Sets the start folder and records the folder of each selection. Save dialogs keep the suggested filename.
+- `src/main/ipc/handlers.ts` — The cover, import and export dialogs name their kind.
+- `src/main/electron/ElectronHost.test.ts` — Tests for the remembered folders.
+- `docs/USER_GUIDE.md` — Where file dialogs open.
+
+### Architecture Impact
+- New file in the data folder: `dialog-folders.json`. No new IPC channels. The server's `WebHost` ignores the new options.
+
+### Migration Notes
+None. The file is created on the first selection.
+
+---
+
 ## [2026-12-05] — Resume interrupted revision sessions (#192)
 
 ### Summary

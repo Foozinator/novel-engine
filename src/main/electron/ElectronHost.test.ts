@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, BrowserWindow, dialog, nativeTheme, Notification, shell } from 'electron';
 import { ElectronEventSink } from './ElectronEventSink';
 import { ElectronHost } from './ElectronHost';
+import { setMockUserDataPath } from '../../test/mocks/electron';
+import { makeTempDir } from '../../test/tempDir';
 
 vi.mock('electron', () => import('../../test/mocks/electron'));
 
@@ -56,6 +60,72 @@ describe('dialogs', () => {
   it('confirm returns the pressed button index', async () => {
     vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 2, checkboxChecked: false });
     expect(await host.confirm({ message: 'x', buttons: ['a', 'b', 'c'] })).toBe(2);
+  });
+});
+
+describe('remembered dialog folders (#44)', () => {
+  let userData: string;
+  let picked: string;
+
+  beforeEach(async () => {
+    userData = await makeTempDir();
+    picked = await makeTempDir();
+    setMockUserDataPath(userData);
+    vi.mocked(dialog.showOpenDialog).mockResolvedValue({ canceled: false, filePaths: [path.join(picked, 'a.png')] });
+    vi.mocked(dialog.showSaveDialog).mockResolvedValue({ canceled: false, filePath: path.join(picked, 'b.zip') });
+  });
+
+  afterEach(() => {
+    fs.rmSync(userData, { recursive: true, force: true });
+    fs.rmSync(picked, { recursive: true, force: true });
+  });
+
+  const openedAt = (call: number) => (vi.mocked(dialog.showOpenDialog).mock.calls[call] as unknown[])[0];
+  const savedAt = (call: number) => (vi.mocked(dialog.showSaveDialog).mock.calls[call] as unknown[])[0];
+
+  it('starts in the fallback, or Documents, until a folder has been used', async () => {
+    await host.pickFiles({ remember: 'cover', fallbackDir: '/books/a' });
+    expect(openedAt(0)).toMatchObject({ defaultPath: '/books/a' });
+
+    await host.pickFiles({ remember: 'manuscript-import' });
+    expect(openedAt(1)).toMatchObject({ defaultPath: app.getPath('documents') });
+
+    await host.saveFile({ remember: 'export', defaultPath: 'book-build.zip' });
+    expect(savedAt(0)).toEqual({ defaultPath: path.join(app.getPath('documents'), 'book-build.zip') });
+  });
+
+  it('reopens in the folder last used by that kind, across restarts', async () => {
+    await host.pickFiles({ remember: 'cover' });
+    const restarted = new ElectronHost();
+
+    await restarted.pickFiles({ remember: 'cover', fallbackDir: '/books/a' });
+    expect(openedAt(1)).toMatchObject({ defaultPath: picked });
+
+    await restarted.pickFiles({ remember: 'manuscript-import' });
+    expect(openedAt(2)).toMatchObject({ defaultPath: app.getPath('documents') });
+  });
+
+  it('keeps the suggested filename in the remembered folder', async () => {
+    await host.saveFile({ remember: 'export', defaultPath: 'first.zip' });
+    await host.saveFile({ remember: 'export', defaultPath: 'second.zip' });
+    expect(savedAt(1)).toEqual({ defaultPath: path.join(picked, 'second.zip') });
+  });
+
+  it('remembers nothing from a cancelled dialog', async () => {
+    vi.mocked(dialog.showOpenDialog).mockResolvedValue({ canceled: true, filePaths: [] });
+    await host.pickFiles({ remember: 'cover' });
+    expect(fs.existsSync(path.join(userData, 'dialog-folders.json'))).toBe(false);
+  });
+
+  it('falls back when the remembered folder is gone or the file is broken', async () => {
+    await host.pickFiles({ remember: 'cover' });
+    fs.rmSync(picked, { recursive: true });
+    await host.pickFiles({ remember: 'cover', fallbackDir: '/books/a' });
+    expect(openedAt(1)).toMatchObject({ defaultPath: '/books/a' });
+
+    fs.writeFileSync(path.join(userData, 'dialog-folders.json'), 'not json');
+    await host.pickFiles({ remember: 'cover', fallbackDir: '/books/a' });
+    expect(openedAt(2)).toMatchObject({ defaultPath: '/books/a' });
   });
 });
 

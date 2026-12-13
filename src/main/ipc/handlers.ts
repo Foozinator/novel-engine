@@ -326,6 +326,8 @@ export function registerIpcHandlers(
   handle('books:uploadCover', async (ctx, bookSlug: string) => {
     const filePaths = await host.pickFiles({
       title: 'Select Cover Image',
+      remember: 'cover',
+      fallbackDir: services.fs.getAbsolutePath(bookSlug, ''),
       filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }],
     }, ctx);
     if (!filePaths || filePaths.length === 0) return null;
@@ -362,6 +364,7 @@ export function registerIpcHandlers(
   handle('import:selectFile', async (ctx) => {
     const filePaths = await host.pickFiles({
       title: 'Import Manuscript',
+      remember: 'manuscript-import',
       filters: [
         { name: 'Manuscripts', extensions: ['md', 'markdown', 'docx'] },
         { name: 'Markdown', extensions: ['md', 'markdown'] },
@@ -413,6 +416,9 @@ export function registerIpcHandlers(
       title: 'Import from another Novel Engine folder',
       buttonLabel: 'Choose folder',
       directory: true,
+      remember: 'data-folder-import',
+      // Data folders sit side by side, so start next to this one.
+      fallbackDir: path.dirname(paths.userDataPath),
     }, ctx);
 
     if (!filePaths || filePaths.length === 0) return null;
@@ -434,6 +440,7 @@ export function registerIpcHandlers(
   handle('import:selectFiles', async (ctx) => {
     const filePaths = await host.pickFiles({
       title: 'Import Series — Select Manuscripts',
+      remember: 'manuscript-import',
       filters: [
         { name: 'Manuscripts', extensions: ['md', 'markdown', 'docx'] },
         { name: 'Markdown', extensions: ['md', 'markdown'] },
@@ -637,6 +644,7 @@ export function registerIpcHandlers(
 
     const filePath = await host.saveFile({
       title: 'Export Build Artifacts',
+      remember: 'export',
       defaultPath: `${slug}-build.zip`,
       filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
     }, ctx);
@@ -664,6 +672,7 @@ export function registerIpcHandlers(
 
     const filePath = await host.saveFile({
       title: 'Export Book Catalog',
+      remember: 'export',
       defaultPath: `novel-engine-catalog-${dateStr}.zip`,
       filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
     }, ctx);

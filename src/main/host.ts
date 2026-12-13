@@ -19,7 +19,21 @@ export interface FileFilter {
   extensions: string[];
 }
 
-export interface PickFilesOptions {
+/** The kinds of file dialog that each remember their own last folder. */
+export type DialogKind = 'cover' | 'manuscript-import' | 'data-folder-import' | 'export';
+
+/**
+ * Where a dialog opens. Desktop only: a browser has its own memory.
+ * With `remember` set, the dialog reopens in the folder that kind last used,
+ * else in `fallbackDir`, else in Documents. A save dialog's `defaultPath` is
+ * then just the suggested filename.
+ */
+export interface DialogStart {
+  remember?: DialogKind;
+  fallbackDir?: string;
+}
+
+export interface PickFilesOptions extends DialogStart {
   title?: string;
   buttonLabel?: string;
   filters?: FileFilter[];
@@ -31,7 +45,7 @@ export interface PickFilesOptions {
   defaultPath?: string;
 }
 
-export interface SaveFileOptions {
+export interface SaveFileOptions extends DialogStart {
   title?: string;
   defaultPath?: string;
   filters?: FileFilter[];
