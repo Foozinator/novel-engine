@@ -49,40 +49,40 @@ export const AGENT_READ_GUIDANCE: Record<CreativeAgentName, ReadGuidance> = {
   Spark: {
     alwaysRead: ['author-profile.md'],
     readIfRelevant: ['source/pitch.md', 'series-bible.md'],
-    neverRead: ['chapters/', 'source/reader-report.md', 'source/dev-report.md', 'source/audit-report.md'],
+    neverRead: ['chapters/', 'source/reader-report.md', 'source/dev-report.md', 'source/audit-report.md', 'drafts/'],
   },
   Verity: {
     alwaysRead: ['source/voice-profile.md', 'source/motif-ledger.json'],
     readIfRelevant: ['source/pitch.md', 'source/scene-outline.md', 'source/story-bible.md', 'author-profile.md', 'source/revision-prompts.md', 'series-bible.md'],
-    neverRead: ['source/reader-report.md', 'source/dev-report.md', 'source/audit-report.md'],
+    neverRead: ['source/reader-report.md', 'source/dev-report.md', 'source/audit-report.md', 'drafts/'],
   },
   // No series bible: it is the author's reference, which no reader has, so
   // Ghostlight's read of a series book stays cold (#61).
   Ghostlight: {
     alwaysRead: [],
     readIfRelevant: [],
-    neverRead: ['source/pitch.md', 'source/scene-outline.md', 'source/story-bible.md', 'author-profile.md', 'source/dev-report.md', CHAPTER_NOTES_PATTERN],
+    neverRead: ['source/pitch.md', 'source/scene-outline.md', 'source/story-bible.md', 'author-profile.md', 'source/dev-report.md', CHAPTER_NOTES_PATTERN, 'drafts/'],
     readAfter: ['source/voice-profile.md'],
   },
   Lumen: {
     alwaysRead: ['source/reader-report.md'],
     readIfRelevant: [CHAPTER_NOTES_PATTERN, 'source/scene-outline.md', 'source/story-bible.md', 'source/pitch.md', 'source/motif-ledger.json', 'series-bible.md'],
-    neverRead: ['author-profile.md', 'source/revision-prompts.md'],
+    neverRead: ['author-profile.md', 'source/revision-prompts.md', 'drafts/'],
   },
   Sable: {
     alwaysRead: ['source/style-sheet.md', 'source/story-bible.md'],
     readIfRelevant: [CHAPTER_NOTES_PATTERN, 'source/motif-ledger.json', 'series-bible.md'],
-    neverRead: ['source/scene-outline.md', 'source/pitch.md', 'author-profile.md', 'source/reader-report.md', 'source/dev-report.md'],
+    neverRead: ['source/scene-outline.md', 'source/pitch.md', 'author-profile.md', 'source/reader-report.md', 'source/dev-report.md', 'drafts/'],
   },
   Forge: {
     alwaysRead: ['source/dev-report.md'],
     readIfRelevant: ['source/reader-report.md', 'source/audit-report.md', 'source/scene-outline.md', 'series-bible.md'],
-    neverRead: ['chapters/', 'author-profile.md'],
+    neverRead: ['chapters/', 'author-profile.md', 'drafts/'],
   },
   Quill: {
     alwaysRead: ['author-profile.md'],
     readIfRelevant: ['source/story-bible.md', 'source/pitch.md', 'series-bible.md'],
-    neverRead: ['chapters/', 'source/reader-report.md', 'source/dev-report.md'],
+    neverRead: ['chapters/', 'source/reader-report.md', 'source/dev-report.md', 'drafts/'],
   },
 };
 
@@ -166,6 +166,10 @@ export const PIPELINE_PHASES: { id: PipelinePhaseId; label: string; agent: Agent
 
 /** The per-book run log: JSON Lines, one event per line, only ever appended to. */
 export const RUN_LOG_FILE = 'pipeline-log.jsonl';
+
+/** Draft snapshots of the manuscript (#87), one folder per draft. */
+export const DRAFTS_DIR = 'drafts';
+export const draftDir = (draft: number): string => `${DRAFTS_DIR}/draft-${String(draft).padStart(2, '0')}`;
 
 /** The legacy confirmation state (`{ confirmedPhases }`). The run log migrates from it. */
 export const PIPELINE_STATE_FILE = 'pipeline-state.json';

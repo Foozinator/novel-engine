@@ -1,17 +1,14 @@
 import { createHash } from 'node:crypto';
-import { structuredPatch } from 'diff';
 import { isBodyChapterSlug, toStoredBookPath } from '@domain/constants';
 import type { IDatabaseService, IFileSystemService, IVersionService } from '@domain/interfaces';
 import type {
   ChapterEditStatus,
-  DiffHunk,
-  DiffLine,
-  DiffLineType,
   FileDiff,
   FileVersion,
   FileVersionSource,
   FileVersionSummary,
 } from '@domain/types';
+import { computeDiff } from './diffHunks';
 
 const DEFAULT_KEEP_COUNT = 50;
 const VERSIONABLE_EXTENSIONS = new Set(['.md', '.json']);
@@ -106,7 +103,7 @@ export class VersionService implements IVersionService {
       oldSummary = this.toSummary(oldVersion);
     }
 
-    const hunks = this.computeDiff(oldContent, newVersion.content, newVersion.filePath);
+    const hunks = computeDiff(oldContent, newVersion.content, newVersion.filePath);
 
     let totalAdditions = 0;
     let totalDeletions = 0;
@@ -189,7 +186,7 @@ export class VersionService implements IVersionService {
     const currentHash = this.hashContent(current);
     if (currentHash === baseline.contentHash) return null;
 
-    const hunks = this.computeDiff(baseline.content, current, storedPath);
+    const hunks = computeDiff(baseline.content, current, storedPath);
 
     let totalAdditions = 0;
     let totalDeletions = 0;
@@ -326,64 +323,5 @@ export class VersionService implements IVersionService {
   private toSummary(version: FileVersion): FileVersionSummary {
     const { content: _, ...summary } = version;
     return summary;
-  }
-
-  private computeDiff(oldContent: string, newContent: string, fileName: string): DiffHunk[] {
-    const patch = structuredPatch(
-      fileName,
-      fileName,
-      oldContent,
-      newContent,
-      '', // old header
-      '', // new header
-      { context: 3 }, // 3 lines of context around changes
-    );
-
-    return patch.hunks.map((hunk) => {
-      const lines: DiffLine[] = [];
-      let oldLine = hunk.oldStart;
-      let newLine = hunk.newStart;
-
-      for (const rawLine of hunk.lines) {
-        const prefix = rawLine[0];
-        const text = rawLine.slice(1);
-
-        if (prefix === '-') {
-          lines.push({
-            type: 'remove' as DiffLineType,
-            content: text,
-            oldLineNumber: oldLine,
-            newLineNumber: undefined,
-          });
-          oldLine++;
-        } else if (prefix === '+') {
-          lines.push({
-            type: 'add' as DiffLineType,
-            content: text,
-            oldLineNumber: undefined,
-            newLineNumber: newLine,
-          });
-          newLine++;
-        } else {
-          // Context line (space prefix or no prefix)
-          lines.push({
-            type: 'context' as DiffLineType,
-            content: text,
-            oldLineNumber: oldLine,
-            newLineNumber: newLine,
-          });
-          oldLine++;
-          newLine++;
-        }
-      }
-
-      return {
-        oldStart: hunk.oldStart,
-        oldLines: hunk.oldLines,
-        newStart: hunk.newStart,
-        newLines: hunk.newLines,
-        lines,
-      };
-    });
   }
 }

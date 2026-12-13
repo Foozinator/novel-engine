@@ -4,6 +4,41 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Draft snapshots (#87, PR 5)
+
+### Summary
+
+The app now keeps numbered copies of the manuscript in `drafts/draft-NN/`, recorded in the run log: when a revision or mechanical-fixes run starts, on manuscript import, and before a restore. A new Drafts tab in the companion pane lists them, compares one with the manuscript or a later draft, and restores it. Drafts are not subject to the 50-version limit per file. Live-tested on a throwaway book with no agent calls.
+
+### Added
+- `src/application/DraftService.ts` — Take, list, compare and restore drafts. A restore checks the draft's files against the log, saves the current text first, and refuses while an agent is working.
+- `src/application/diffHunks.ts` — The diff helper, moved out of `VersionService`.
+- `src/renderer/components/Workbench/companion/DraftsTab.tsx` — The Drafts tab.
+- Tests: `DraftService.test.ts`, `DraftsTab.test.tsx`, plus hooks in the chat, queue and import tests.
+
+### Changed
+- `src/domain/types.ts`, `interfaces.ts` — Draft types, `IDraftService`, the `drafted` log event, `Run.draft`.
+- `src/domain/constants.ts` — `DRAFTS_DIR`, `draftDir`; `drafts/` in every agent's never-read list.
+- `src/application/runLog.ts` — Folds `drafted`; `deferred` and `reopened` clear a run's draft. Chapter names in `snapshot` events may be any safe folder name, not only ASCII.
+- `src/application/LogPipelineService.ts`, `ChatService.ts`, `RevisionQueueService.ts`, `ManuscriptImportService.ts` — Take a draft at the points above. A failure is logged and does not block the step.
+- `src/infrastructure/filesystem/FileSystemService.ts` — `staysInBook`; recent files skip `drafts/`.
+- `src/main/composition.ts`, `ipc/handlers.ts`, `src/bridge/api.ts` — Wiring and the `drafts` bridge namespace. The file watcher keeps `drafts/` out of version history.
+- `src/renderer/components/Files/DiffViewer.tsx` — Accepts a diff without version summaries.
+- `docs/USER_GUIDE.md`, `agents/HELPER.md` — Drafts.
+
+### Fixed
+- `src/application/LogPipelineService.ts` — **Mark done** on an added Revision or Mechanical Fixes step recorded it as skipped. It is now recorded as done. Found by `passes.acceptance.test.ts` (four revisions and three copy edits).
+
+### Architecture Impact
+- New service `DraftService`, used by `LogPipelineService`, `ChatService`, `RevisionQueueService` and `ManuscriptImportService`.
+- New IPC channels: `drafts:list`, `drafts:compare`, `drafts:diff`, `drafts:restore`.
+- New run log event: `drafted`.
+
+### Migration Notes
+- None. Books gain a `drafts/` folder the first time a draft is taken; older builds ignore it. A build from before this change reports `drafted` lines in the run log as unknown and otherwise reads it as before.
+
+---
+
 ## [2026-12-13] — Show failed, refused and subagent tool calls (#144)
 
 ### Summary

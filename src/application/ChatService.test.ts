@@ -97,6 +97,46 @@ describe('conversation runs (#87)', () => {
   });
 });
 
+describe('drafts before a rewriting step (#87)', () => {
+  beforeEach(() => {
+    h = makeHarness({ fsFiles: { 'about.json': '{}' } });
+    events = [];
+  });
+
+  async function setup() {
+    const runLog = new RunLogService(h.fs);
+    await runLog.update('test-book', async () => [
+      { e: 'migrated', from: { file: 'pipeline-state.json', sha256: null, confirmedPhases: null, readable: true }, legacy: {}, batch: 2 },
+      { e: 'planned', run: 'r7', type: 'revision', pass: 'p1', passKind: 'revision', after: null, origin: 'migration', legacyPhase: 'revision' },
+      { e: 'planned', run: 'r8', type: 'read', pass: 'p1', passKind: 'revision', after: 'r7', origin: 'migration', legacyPhase: 'second-read' },
+    ]);
+    const drafts = { ensureDraftForRewriteFrom: vi.fn(async () => undefined) };
+    h.chat.setRunLog(runLog);
+    h.chat.setDraftService(drafts);
+    return drafts;
+  }
+
+  it('asks for a draft before Verity works on a revision, not for other steps', async () => {
+    const drafts = await setup();
+
+    await send(await newConversation('pipeline', 'Ghostlight', 'second-read'), { agentName: 'Ghostlight' });
+    expect(drafts.ensureDraftForRewriteFrom).not.toHaveBeenCalled();
+
+    await send(await newConversation('pipeline', 'Verity', 'revision'), { agentName: 'Verity' });
+    expect(drafts.ensureDraftForRewriteFrom).toHaveBeenCalledWith('test-book', 'r7');
+  });
+
+  it('a draft that cannot be taken does not stop the message', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const drafts = await setup();
+    drafts.ensureDraftForRewriteFrom.mockRejectedValue(new Error('disk full'));
+
+    await send(await newConversation('pipeline', 'Verity', 'revision'), { agentName: 'Verity' });
+
+    expect(h.provider.calls).toHaveLength(1);
+  });
+});
+
 async function newConversation(
   purpose: ConversationPurpose = 'pipeline',
   agentName: Parameters<Harness['chat']['createConversation']>[0]['agentName'] = 'Spark',

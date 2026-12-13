@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-13 (#87, PR 5)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -121,6 +121,8 @@ Key behavior:
 - `listDirectory` file entries carry `size` (bytes) from the `stat` the tree walk already makes
 - `listDirectory` entry paths use `/` on every platform (`buildFileTree` passes them through `toPortablePath()`), so they match the `chapters/<slug>/draft.md` keys in version history
 - Shelved pitches stored in `books/_pitches/{slug}.md` with YAML front matter
+- `staysInBook(booksDir, slug, path)` is false when a book path leads outside its book through a link (used before restoring a draft)
+- `getRecentFiles` skips the book's `drafts/` folder (#87)
 - Pitch Room drafts stored in `books/__pitch-room__/drafts/{conversationId}/`
 - `BookWatcher.watch(slug)` switches which book directory is being monitored
 - `BooksDirWatcher.start()` watches for folder-level changes in `books/`
@@ -462,7 +464,7 @@ On startup, `ChatService.recoverOrphanedSessions()` checks `stream_sessions` for
 
 - Watches: single book directory (switchable via `watch(slug)`)
 - Events: file change/add/delete within the book. Paths are book-relative with `/` (Windows `fs.watch` names are converted)
-- Consumer: `chat:filesChanged` IPC event → renderer; also `VersionService.snapshotFile(activeSlug, path, 'agent')` in `src/main/composition.ts`
+- Consumer: `chat:filesChanged` IPC event → renderer; also `VersionService.snapshotFile(activeSlug, path, 'agent')` in `src/main/composition.ts`, except under `drafts/` (#87)
 - Debounced to avoid flooding during rapid writes
 
 ### BooksDirWatcher

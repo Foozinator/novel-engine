@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StreamEvent } from '@domain/types';
-import { DEFAULT_SETTINGS } from '@domain/constants';
+import { DEFAULT_SETTINGS, REVISION_SESSION_COMPLETE_MARKER } from '@domain/constants';
 import { RevisionQueueService } from './RevisionQueueService';
 import { RunLogService } from './RunLogService';
 import { makeDb } from '../test/db';
@@ -46,7 +46,11 @@ afterEach(async () => {
   await cleanupTempDirs();
 });
 
-async function queueFor(b: FixtureBook, migrate = true): Promise<{ queue: RevisionQueueService; runLog: RunLogService }> {
+async function queueFor(
+  b: FixtureBook,
+  migrate = true,
+  drafts?: { ensureDraftForRewriteFrom: (bookSlug: string, runId: string) => Promise<void> },
+): Promise<{ queue: RevisionQueueService; runLog: RunLogService }> {
   const runLog = new RunLogService(b.fs);
   if (migrate) await runLog.migrate(SLUG, await b.legacy.detectPhases(SLUG));
   const queue = new RevisionQueueService(
@@ -57,6 +61,7 @@ async function queueFor(b: FixtureBook, migrate = true): Promise<{ queue: Revisi
     makeFakeSettings(),
     makeFakeVersion(),
     runLog,
+    drafts,
   );
   return { queue, runLog };
 }
@@ -81,6 +86,24 @@ describe('RevisionQueueService — the queue belongs to a plan run (#87)', () =>
     const log = await runLog.load(SLUG);
     const planRun = log.runs.find((r) => r.legacyPhase === 'revision-plan-1');
     expect(await readState(b)).toMatchObject({ planRunId: planRun?.id, revisionCycle: 1 });
+  });
+
+  it('asks for a draft before a session changes the manuscript', async () => {
+    const b = await legacyBookAt(REVISION_PLAN_1, 'pending');
+    const drafts = { ensureDraftForRewriteFrom: vi.fn(async () => undefined) };
+    const { queue, runLog } = await queueFor(b, true, drafts);
+    provider.scriptNext(reply());
+    const plan = await queue.loadPlan(SLUG);
+    expect(drafts.ensureDraftForRewriteFrom).not.toHaveBeenCalled();
+
+    provider.scriptNext([
+      { type: 'textDelta', text: `Done.\n\n${REVISION_SESSION_COMPLETE_MARKER}` },
+      { type: 'done', inputTokens: 1, outputTokens: 1, thinkingTokens: 0, filesTouched: {} },
+    ]);
+    await queue.runSession(plan.id, plan.sessions[0].id);
+
+    const planRun = (await runLog.load(SLUG)).runs.find((r) => r.legacyPhase === 'revision-plan-1');
+    expect(drafts.ensureDraftForRewriteFrom).toHaveBeenCalledWith(SLUG, planRun?.id);
   });
 
   it('records the fix plan run as the second cycle', async () => {

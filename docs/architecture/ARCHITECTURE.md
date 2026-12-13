@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-13 (#44)
+> Last updated: 2026-12-13 (#87, PR 5)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -110,6 +110,8 @@ src/
 │   ├── RunLogService.ts                     # Run log I/O: per-book appends, migration, readiness, legacy projection (#87)
 │   ├── runArchive.ts                        # Keep earlier outputs before a run overwrites them; note archives in the run log (#87)
 │   ├── runLog.ts                            # Run log format: validate and fold pipeline-log.jsonl (#87)
+│   ├── DraftService.ts                      # Draft snapshots of the manuscript in drafts/draft-NN/: take, list, compare, restore (#87)
+│   ├── diffHunks.ts                         # Text diff into DiffHunk rows (version history and drafts)
 │   ├── archives.ts                          # Versioned -vN archives of reports and plans (#81)
 │   ├── BuildService.ts                      # Pandoc execution for DOCX/EPUB
 │   ├── build/
@@ -299,6 +301,13 @@ ChatService
 ├── IFileSystemService (FileSystemService)
 ├── UsageService
 └── ChapterValidator
+
+DraftService (#87)
+├── IFileSystemService (FileSystemService)
+├── IRunLogService (RunLogService)
+├── IVersionService (VersionService)
+└── guards: isBusy → ProviderRegistry, staysInBook → infrastructure/filesystem
+Used by: LogPipelineService, ChatService, RevisionQueueService, ManuscriptImportService
 
 IPipelineService (LogPipelineService, #87)
 ├── IPipelineService (PipelineService)

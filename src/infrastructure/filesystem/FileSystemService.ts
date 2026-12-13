@@ -23,6 +23,7 @@ import {
   describeBookTitleConflict,
   isTextFilePath,
   slugifyBookTitle,
+  DRAFTS_DIR,
 } from '@domain/constants';
 import { resolveBookPath, safeSegment, toPortablePath } from './bookPaths';
 
@@ -81,6 +82,19 @@ async function isReallyInside(root: string, target: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * False when a book path leads outside its book through a link. A path that
+ * does not exist yet is judged by its nearest existing folder.
+ */
+export async function staysInBook(booksDir: string, bookSlug: string, relativePath: string): Promise<boolean> {
+  const root = resolveBookPath(booksDir, bookSlug);
+  let target = resolveBookPath(booksDir, bookSlug, relativePath);
+  while (target !== root && !(await fs.lstat(target).then(() => true, () => false))) {
+    target = path.dirname(target);
+  }
+  return isReallyInside(root, target);
 }
 
 export class FileSystemService implements IFileSystemService {
@@ -652,7 +666,8 @@ export class FileSystemService implements IFileSystemService {
         const stat = await fs.stat(fullPath).catch(() => null);
         if (!stat) continue;
         if (stat.isDirectory()) {
-          if (entry === 'dist' || entry === 'node_modules') continue;
+          // Draft snapshots are copies, not the author's recent work.
+          if (entry === 'dist' || entry === 'node_modules' || relPath === DRAFTS_DIR) continue;
           await collectFiles(fullPath, relPath);
         } else if (entry.endsWith('.md') || entry.endsWith('.json')) {
           const content = await this.safeRead(fullPath);

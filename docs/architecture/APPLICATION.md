@@ -1,6 +1,6 @@
 # Application — Services & Orchestration
 
-> Last updated: 2026-12-12
+> Last updated: 2026-12-13 (#87, PR 5)
 
 Everything in `src/application/`. Business logic that orchestrates infrastructure through injected interfaces.
 
@@ -303,11 +303,25 @@ Dependencies: `IFileSystemService`. Implements `IRunLogService`.
 - `MultiCallRunRecord.runId`: a record of another run is not resumed.
 - `RunLogService.listRuns` feeds the Reports tab through `pipeline:runs`.
 
+### DraftService (#87, PR 5: draft snapshots)
+
+File: `src/application/DraftService.ts`
+
+Dependencies: `IFileSystemService`, `IRunLogService`, `IVersionService.snapshotFile`, guards (`isBusy`, `staysInBook`). Implements `IDraftService`.
+
+**Layout.** `drafts/draft-NN/`: flat `<chapter>.md` (so `chapters/*/draft.md` patterns never match), `notes/<chapter>.md`, `source/scene-outline.md`, `source/story-bible.md`, `draft.json`. Every chapter folder with a `draft.md` is included, front and back matter too. The log's `snapshot` event holds each chapter's hash and word count; folders are derived from the number.
+
+**When.** `LogPipelineService` calls `ensureRunDraft` after any action that leaves an active run (so a revision, mechanical-fixes or draft run gets one as it starts). `ChatService` (Revision and Mechanical Fixes conversations) and `RevisionQueueService` (each session start, from the queue's plan run) call `ensureDraftForRewriteFrom`, which covers migrated runs already under way and sessions run before the plan is confirmed. `ManuscriptImportService.commit` calls `take`. Migration takes none, so an older build sees no new files at that point. A `drafted` event ties the draft to the run; `deferred` and `reopened` clear it.
+
+**No new draft** when the newest draft's folder holds exactly the same files, compared on disk. Without body-chapter text, none. Numbering continues past any `drafts/draft-*` folder, so an earlier log's drafts are not overwritten.
+
+**Restore.** Refused while an agent works on the book. Checks every chapter copy against the log's hash and every target path with `staysInBook` before writing. Saves the current text as a draft and appends its event before the first write. Writes changed chapters (version history before and after), writes `notes.md` only where there is none, and removes `draft.md` of chapters not in the draft (and the folder when empty). Failures in the automatic calls are logged and never block the step or the message.
+
 ### LogPipelineService (#87, PR 2: the pipeline on the log)
 
 File: `src/application/LogPipelineService.ts`
 
-Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService`, a report callback. Implements `IPipelineService`.
+Dependencies: `IPipelineService` (the legacy `PipelineService`), `IRunLogService`, a report callback, optional `IDraftService.ensureRunDraft`. Implements `IPipelineService`.
 
 | Method | What It Does |
 |--------|-------------|
@@ -331,7 +345,7 @@ Every action first brings the log up to date, then appends its events plus a `le
 - After a revert past several phases, leftover work counts differently: a book reverted before migration has later runs start fresh; a reopened read keeps its report even after Complete Revision archived it.
 - Done on a phase with no new output records a skip. The old pipeline wrote a stub file that later agents read as the report.
 
-**Passes (#87, PR 4).** `getPlan`, `addPass`, `approveRun` and `declineRun` run through `runPlan.ts` (`planView`, `addPassEvents`). `addPass` inserts a pass's runs before the current run and leaves everything before it alone; a started current run is `deferred` and the pass's first run starts. A phase ID resolves to the current run when that run has no legacy phase and its type's alias (`PHASE_TYPE_ALIAS`) is the ID, so the spine's actions and starters work on added runs. Confirm, Done and Complete Revision on an added run write the log only. `projectStatuses` shows the current added run on its alias row. `RunLogService.runContext` builds the "This run" block (`runContextText`): an assessment lists every done reader report since the last assessment, a plan lists the latest assessment and reports since the last plan, a revision lists its plan, a read says to read cold. `ChatService` adds it to the system prompt through `ContextBuilder`'s `runContextSection`.
+**Passes (#87, PR 4).** `getPlan`, `addPass`, `approveRun` and `declineRun` run through `runPlan.ts` (`planView`, `addPassEvents`). `addPass` inserts a pass's runs before the current run and leaves everything before it alone; a started current run is `deferred` and the pass's first run starts. A phase ID resolves to the current run when that run has no legacy phase and its type's alias (`PHASE_TYPE_ALIAS`) is the ID, so the spine's actions and starters work on added runs. Confirm, Done and Complete Revision on an added run write the log only; Done on an added action-gate run (revision, mechanical fixes) records `done`, not a skip. `projectStatuses` shows the current added run on its alias row. `RunLogService.runContext` builds the "This run" block (`runContextText`): an assessment lists every done reader report since the last assessment, a plan lists the latest assessment and reports since the last plan, a revision lists its plan, a read says to read cold. `ChatService` adds it to the system prompt through `ContextBuilder`'s `runContextSection`.
 
 ### BuildService
 

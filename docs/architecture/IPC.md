@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-13 (#44)
+> Last updated: 2026-12-13 (#87, PR 5)
 
 Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. Thin adapter layer between application services and the renderer. Two transports carry the same channels: Electron IPC (desktop) and a WebSocket (headless server, #73).
 
@@ -57,6 +57,15 @@ Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. 
 | `agents:list` | invoke | `agentService.loadAll()` → strips systemPrompt | `AgentMeta[]` |
 | `agents:get` | invoke | `agentService.load(name)` → strips systemPrompt | `AgentMeta` |
 | `agents:promptSync` | invoke | `paths.promptSync` from this launch's `ensureAgents()` + `custom-agents` path | `PromptSyncStatus` |
+
+### drafts:* (#87)
+
+| Channel | Direction | Handler | Returns |
+|---------|-----------|---------|---------|
+| `drafts:list` | invoke | `drafts.list(bookSlug)` | `DraftSummary[]` |
+| `drafts:compare` | invoke | `drafts.compare(bookSlug, from, to)` (`from` a positive integer, `to` one or `'current'`) | `DraftChapterChange[]` |
+| `drafts:diff` | invoke | `drafts.chapterDiff(bookSlug, from, to, chapterSlug)` | `DraftChapterDiff` |
+| `drafts:restore` | invoke | `drafts.restore(bookSlug, draft)`. Rejects while an agent works on the book | `DraftRestoreResult` |
 
 ### dataFolder:*
 
@@ -381,6 +390,12 @@ window.novelEngine: {
     promptSync(): Promise<PromptSyncStatus>
   }
 
+  drafts: {
+    list(bookSlug): Promise<DraftSummary[]>;
+    compare(bookSlug, from, to): Promise<DraftChapterChange[]>;
+    diff(bookSlug, from, to, chapterSlug): Promise<DraftChapterDiff>;
+    restore(bookSlug, draft): Promise<DraftRestoreResult>;
+  };
   dataFolder: {
     get(): Promise<DataFolderInfo>
     change(): Promise<boolean>   // restarts the app on success

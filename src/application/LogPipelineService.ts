@@ -1,4 +1,4 @@
-import type { IPipelineService, IRunLogService } from '@domain/interfaces';
+import type { IDraftService, IPipelineService, IRunLogService } from '@domain/interfaces';
 import type {
   AgentName,
   PassKind,
@@ -10,7 +10,7 @@ import type {
   RunLog,
   RunLogIssue,
 } from '@domain/types';
-import { PHASE_TYPE_ALIAS, PIPELINE_PHASES } from '@domain/constants';
+import { PHASE_TYPES, PHASE_TYPE_ALIAS, PIPELINE_PHASES } from '@domain/constants';
 import { currentRun, reopenEvents } from './runLog';
 import { planView } from './runPlan';
 
@@ -49,6 +49,8 @@ export class LogPipelineService implements IPipelineService {
     private legacy: IPipelineService,
     private runLog: IRunLogService,
     private report: (report: PipelineLogReport) => void,
+    /** Takes a draft when a rewriting run starts. */
+    private drafts?: Pick<IDraftService, 'ensureRunDraft'>,
   ) {}
 
   /** The author opened this book: its next detection migrates it. */
@@ -112,7 +114,8 @@ export class LogPipelineService implements IPipelineService {
 
     if (!run.legacyPhase) {
       // An added pass: the log alone records it, the state file stays as it is.
-      const ready = await this.runLog.isReady(bookSlug, run);
+      // A step with no output file of its own is done when the author says so.
+      const ready = PHASE_TYPES[run.type].gate === 'action' || (await this.runLog.isReady(bookSlug, run));
       await this.record(bookSlug, (current) =>
         ready
           ? this.runLog.doneEvents(bookSlug, current, run.id)
@@ -235,11 +238,21 @@ export class LogPipelineService implements IPipelineService {
     plan: (log: RunLog) => Promise<RunEventBody[]>,
   ): Promise<void> {
     const sha256 = await this.runLog.legacyStateHash(bookSlug);
-    await this.runLog.update(bookSlug, async (log) => {
+    const next = await this.runLog.update(bookSlug, async (log) => {
       const bodies = await plan(log);
       if (sha256 !== log.legacySha) bodies.push({ e: 'legacy-synced', sha256 });
       return bodies;
     });
+
+    const current = currentRun(next);
+    if (current?.state !== 'active' || !this.drafts) return;
+    try {
+      await this.drafts.ensureRunDraft(bookSlug, current.id);
+      this.clearError(bookSlug, 'draft');
+    } catch (err) {
+      // The step still stands; the queue and chat try again before rewriting.
+      this.reportError(bookSlug, 'draft', err);
+    }
   }
 
   /**

@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-13
+> Last updated: 2026-12-13 (#87, PR 5)
 
 ---
 
@@ -67,7 +67,7 @@ The **Library** is your bookshelf. It shows each book's cover, title, pipeline p
 
 Click **Import** in the Library (or **Import…** in the palette) and choose:
 
-- **Single Book**: a manuscript file (`.md`, `.markdown` or `.docx`). The app finds chapter breaks and shows a preview. Rename, merge or remove chapters, set the title and author, then click **Import**. Afterwards, **Generate Source Documents** has the agents write a pitch, scene outline and story bible, voice profile and motif ledger from your chapters. Each step reads the whole manuscript and can take several minutes. Or click **Open Book** and skip it.
+- **Single Book**: a manuscript file (`.md`, `.markdown` or `.docx`). The app finds chapter breaks and shows a preview. Rename, merge or remove chapters, set the title and author, then click **Import**. The manuscript as imported is saved as **Draft 1**. Afterwards, **Generate Source Documents** has the agents write a pitch, scene outline and story bible, voice profile and motif ledger from your chapters. Each step reads the whole manuscript and can take several minutes. Or click **Open Book** and skip it.
 - **Series**: several manuscripts at once, as the volumes of a new series.
 - **From another Novel Engine folder…**: copies books from another data folder, such as an old install, a copy from another computer, or a backup. Each book shows its word count, chats and history size. Chosen books come with their chats, token usage, version history and word-count history. The other folder is only read, never changed. A book whose title clashes can be renamed or skipped. You can also copy the series those books belong to, and the author profile (only if yours is still empty). Agent prompts and settings are never copied.
 
@@ -124,6 +124,21 @@ These appear in the phase header and on the spine's current-phase card:
 
 **Add a pass** (under the spine) inserts another round before the step you're on: **Read**, **Assess**, **Revision pass** or **Copy edit pass**. Nothing is reverted. If you were midway through a step, it waits and the new pass starts first. Added steps appear on the spine between the usual phases, numbered ("Read 3"), and use the same agent as their phase. Finished passes of one kind collapse into one row with a count (×2). **Confirm & advance** and **Mark done** work on an added step as on any other. You can't revert an added pass. A pass an agent proposes shows **Approve** and **Decline**. Each agent's chat is told which step it is and which earlier reports to read (an assessment gets every reader report since the last one). Opening the book in an older version of the app drops added passes from the plan.
 
+### Drafts
+
+The app keeps numbered copies of the manuscript: **Draft 1**, **Draft 2** and so on. A copy is saved:
+
+- when a Revision or Mechanical Fixes step starts (or, if Verity is asked to revise before then, just before that);
+- when you import a manuscript;
+- before you restore an older draft.
+
+No copy is made when nothing changed since the last one. Open the **Drafts** tab beside the chat to see them. Unlike version history, drafts are never thinned out.
+
+- **Compare** shows which chapters differ between that draft and the manuscript as it is now (or a later draft). Click a chapter to see the changes.
+- **Restore** puts that draft's chapters back. The app first lists what will change, and saves the current text as a new draft. Chapters that weren't in the restored draft are removed from the manuscript. Your chapter notes are kept. The scene outline and story bible aren't changed. You can't restore while an agent is working on the book.
+
+The copies are in the book's `drafts` folder, which agents are told not to read and can't change.
+
 ### Earlier Reports Are Kept
 
 When Ghostlight, Lumen, Sable or Forge starts a new pipeline run, the app first saves the previous output under the next free number: `reader-report-v1.md`, `reader-report-v2.md` and so on (also `dev-report-vN.md`, `project-tasks-vN.md`, `revision-prompts-vN.md` and `session-handoffs-vN/`). **Complete Revision** does the same. The file without a number is always the newest. Saved versions are never deleted. Agents don't rename or move reports; the app does it.
@@ -160,6 +175,7 @@ Tabs beside the chat:
 - **Chapter**: read a chapter as it's being written. Pick it from the chapter list.
 - **Sources**: Pitch, Scene Outline, Story Bible and Voice Profile.
 - **Reports**: the reports and plans from Ghostlight, Lumen, Sable and Forge, listed by run, newest first, such as **Read 2** or **Read 1**. A run's entry shows **Current**, **Earlier version**, **Edited since** (you changed the file after that run) or **In progress**, and a skipped run shows **Skipped**. Earlier versions are also in the Explorer as files with a `-vN` number.
+- **Drafts**: saved copies of the whole manuscript, to compare or restore (section 4, Drafts).
 - **Motifs**: the motif ledger (section 13).
 - **Explorer**: browse every file in the book folder. Text files (Markdown, JSON, YAML, plain text) open as a preview, with **History**, and **Edit**, which opens the file in the Manuscript editor. Images and other non-text files show only their name, type and size; they can't be opened or edited in the app, which keeps them from being damaged. Chapter drafts are edited from the Manuscript view.
 
@@ -348,7 +364,7 @@ During Auto Draft, Lumen updates the ledger every three chapters. You can edit e
 
 The app keeps versions of every Markdown and JSON file in a book. A version is saved when an agent writes a file, when you save one, and when you revert one.
 
-Open the history from the **Version history** button in the Manuscript view or on the Chapter, Sources, Reports and Explorer tabs. Each version shows when it was made and by whom (**You**, **Agent** or **Revert**). You can compare two versions and revert to any of them. The newest 50 versions of each file are kept.
+Open the history from the **Version history** button in the Manuscript view or on the Chapter, Sources, Reports and Explorer tabs. Each version shows when it was made and by whom (**You**, **Agent** or **Revert**). You can compare two versions and revert to any of them. The newest 50 versions of each file are kept. For copies of the whole manuscript, see **Drafts** (section 4).
 
 ---
 

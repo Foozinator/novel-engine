@@ -4,6 +4,7 @@ import { useViewStore } from '../../stores/viewStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { MotifLedgerView } from '../MotifLedger/MotifLedgerView';
 import { ChapterTab } from './companion/ChapterTab';
+import { DraftsTab } from './companion/DraftsTab';
 import { ExplorerTab } from './companion/ExplorerTab';
 import { ReportsTab } from './companion/ReportsTab';
 import { SourcesTab } from './companion/SourcesTab';
@@ -12,6 +13,7 @@ const TABS: { id: CompanionTab; label: string }[] = [
   { id: 'chapter', label: 'Chapter' },
   { id: 'sources', label: 'Sources' },
   { id: 'reports', label: 'Reports' },
+  { id: 'drafts', label: 'Drafts' },
   { id: 'motifs', label: 'Motifs' },
   { id: 'explorer', label: 'Explorer' },
 ];
@@ -154,6 +156,11 @@ export function CompanionPane(): React.ReactElement {
       {visited.includes('reports') && (
         <div className={paneClass('reports')}>
           <ReportsTab request={docRequest} />
+        </div>
+      )}
+      {visited.includes('drafts') && (
+        <div className={paneClass('drafts')}>
+          <DraftsTab />
         </div>
       )}
       {visited.includes('motifs') && (

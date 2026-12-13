@@ -11,6 +11,7 @@ import type {
   ISeriesService,
   ISettingsService,
   IVersionService,
+  IDraftService,
   IRunLogService,
 } from '@domain/interfaces';
 import type {
@@ -64,6 +65,7 @@ export class ChatService implements IChatService {
   private multiCallOrchestrator: MultiCallOrchestrator;
   /** The run log (#87): finds a phase's run and notes archives. Null: conversations carry no run. */
   private runLog: IRunLogService | null = null;
+  private drafts: Pick<IDraftService, 'ensureDraftForRewriteFrom'> | null = null;
 
   constructor(
     private settings: ISettingsService,
@@ -90,6 +92,10 @@ export class ChatService implements IChatService {
     this.multiCallOrchestrator.setArchiveRecorder((bookSlug, paths) =>
       recordArchives(this.fs, runLog, bookSlug, paths),
     );
+  }
+
+  setDraftService(drafts: Pick<IDraftService, 'ensureDraftForRewriteFrom'>): void {
+    this.drafts = drafts;
   }
 
   isCliIdle(bookSlug?: string): boolean {
@@ -292,6 +298,18 @@ export class ChatService implements IChatService {
           if (kept) onEvent({ type: 'status', message: kept });
         } catch (err) {
           console.warn('[ChatService] Could not keep the earlier output:', err);
+        }
+      }
+
+      // Snapshot the manuscript before a rewriting step's first change to it (#87).
+      if (
+        conversation?.purpose === 'pipeline' && conversation.runId && this.drafts &&
+        (conversation.pipelinePhase === 'revision' || conversation.pipelinePhase === 'mechanical-fixes')
+      ) {
+        try {
+          await this.drafts.ensureDraftForRewriteFrom(bookSlug, conversation.runId);
+        } catch (err) {
+          console.warn('[ChatService] Could not snapshot the manuscript:', err);
         }
       }
 

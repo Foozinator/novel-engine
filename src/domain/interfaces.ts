@@ -92,6 +92,11 @@ import type {
   FableProbeStatus,
   FableProbeResult,
   QuotaSnapshot,
+  DraftChapterChange,
+  DraftChapterDiff,
+  DraftRef,
+  DraftRestoreResult,
+  DraftSummary,
 } from './types';
 
 /** Reads the installed Claude CLI version and runs `claude update`. */
@@ -886,6 +891,34 @@ export interface IAdhocRevisionService {
     thinkingBudgetOverride?: number;
     callId?: string;
   }): Promise<void>;
+}
+
+/**
+ * Draft snapshots (#87): numbered copies of the manuscript in
+ * `drafts/draft-NN/`, recorded in the run log.
+ */
+export interface IDraftService {
+  /** The book's drafts, newest first. */
+  list(bookSlug: string): Promise<DraftSummary[]>;
+  /**
+   * Snapshot the manuscript. Returns the draft that now holds it (the newest
+   * one when nothing changed since), or null when there is no chapter text.
+   */
+  take(bookSlug: string, reason: string): Promise<number | null>;
+  /**
+   * Note which draft a rewriting run started from, taking it if needed. Does
+   * nothing for other runs, or once the run has its draft.
+   */
+  ensureRunDraft(bookSlug: string, runId: string): Promise<void>;
+  /**
+   * Before an agent rewrites chapters: the same for the first revision or
+   * mechanical-fixes run at or after `runId`, unless it is finished.
+   */
+  ensureDraftForRewriteFrom(bookSlug: string, runId: string): Promise<void>;
+  compare(bookSlug: string, from: number, to: DraftRef): Promise<DraftChapterChange[]>;
+  chapterDiff(bookSlug: string, from: number, to: DraftRef, chapterSlug: string): Promise<DraftChapterDiff>;
+  /** Put a draft's chapters back. The current text is snapshotted first. */
+  restore(bookSlug: string, draft: number): Promise<DraftRestoreResult>;
 }
 
 export interface IVersionService {
