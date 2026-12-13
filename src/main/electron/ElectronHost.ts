@@ -1,13 +1,16 @@
 import { app, BrowserWindow, dialog, nativeTheme, Notification, shell } from 'electron';
 import type { WebContents } from 'electron';
+import path from 'node:path';
 import type {
   CallContext,
   ConfirmOptions,
+  DialogStart,
   HostAdapter,
   PickFilesOptions,
   SaveFileOptions,
   WindowControl,
 } from '../host';
+import { DialogFolders } from './dialogFolders';
 
 /** The window that made a call, if it still exists. */
 function windowOf(ctx: CallContext | null | undefined): BrowserWindow | null {
@@ -17,6 +20,14 @@ function windowOf(ctx: CallContext | null | undefined): BrowserWindow | null {
 
 /** `HostAdapter` for the desktop app: native dialogs, shell, theme, notifications. */
 export class ElectronHost implements HostAdapter {
+  // Resolved on each use: `userData` is redirected after startup (#39).
+  private readonly folders = new DialogFolders(() => path.join(app.getPath('userData'), 'dialog-folders.json'));
+
+  private startFolder({ remember, fallbackDir }: DialogStart): string | undefined {
+    if (!remember) return undefined;
+    return this.folders.get(remember) ?? fallbackDir ?? app.getPath('documents');
+  }
+
   async pickFiles(options: PickFilesOptions, ctx?: CallContext | null): Promise<string[] | null> {
     const properties: Electron.OpenDialogOptions['properties'] = options.directory
       ? ['openDirectory', ...(options.createDirectory ? (['createDirectory'] as const) : [])]
@@ -24,7 +35,7 @@ export class ElectronHost implements HostAdapter {
     const dialogOptions: Electron.OpenDialogOptions = {
       title: options.title,
       buttonLabel: options.buttonLabel,
-      defaultPath: options.defaultPath,
+      defaultPath: options.defaultPath ?? this.startFolder(options),
       filters: options.filters,
       properties,
     };
@@ -32,15 +43,22 @@ export class ElectronHost implements HostAdapter {
     const { canceled, filePaths } = win
       ? await dialog.showOpenDialog(win, dialogOptions)
       : await dialog.showOpenDialog(dialogOptions);
-    return canceled || filePaths.length === 0 ? null : filePaths;
+    if (canceled || filePaths.length === 0) return null;
+    if (options.remember) this.folders.remember(options.remember, filePaths[0]);
+    return filePaths;
   }
 
   async saveFile(options: SaveFileOptions, ctx?: CallContext | null): Promise<string | null> {
+    const { remember, fallbackDir, ...dialogOptions } = options;
+    const folder = this.startFolder({ remember, fallbackDir });
+    if (folder) dialogOptions.defaultPath = path.join(folder, options.defaultPath ?? '');
     const win = windowOf(ctx);
     const { canceled, filePath } = win
-      ? await dialog.showSaveDialog(win, options)
-      : await dialog.showSaveDialog(options);
-    return canceled || !filePath ? null : filePath;
+      ? await dialog.showSaveDialog(win, dialogOptions)
+      : await dialog.showSaveDialog(dialogOptions);
+    if (canceled || !filePath) return null;
+    if (remember) this.folders.remember(remember, filePath);
+    return filePath;
   }
 
   async confirm(options: ConfirmOptions, ctx?: CallContext | null): Promise<number> {
