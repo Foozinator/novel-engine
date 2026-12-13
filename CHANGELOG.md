@@ -4,6 +4,28 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Electron Forge 8
+
+### Summary
+
+Upgrades Electron Forge from 7.11.1 to 8.0.1 (supersedes Dependabot #177 and #228; #228 carries the `tmp` 0.2.7 security fix). Forge 8's Vite plugin emits the main bundle as `.cjs`, and `electron-forge package` refuses to run until `main` points at it, so the main and preload outputs are renamed. CI cannot catch this: lint and tests pass without it. It was found by running `npm run package`, and the packaged build was then started with a throwaway data folder to confirm the preload bridge loads. `archiver` stays on 7: version 8 is ESM-only, ships no types and drops the default export (`new ZipArchive()`), which would pass `tsc` against the old `@types/archiver` and fail at runtime in the two zip exports.
+
+### Changed
+- `package.json` — All `@electron-forge/*` packages ^7.11.1 → ^8.0.1; `@electron/fuses` ^1.8.0 → ^2.1.3 (peer of `plugin-fuses` 8); `main` `.vite/build/index.js` → `.vite/build/index.cjs`; `engines.node` >=22.12 → >=22.13 (Forge 8 requirement).
+- `package-lock.json` — Regenerated; `tmp` 0.2.7.
+- `src/main/electron/main.ts` — `BrowserWindow` preload path `preload.js` → `preload.cjs`.
+- `vite.preload.config.ts` — Preload `entryFileNames` `preload.js` → `preload.cjs`.
+- `README.md` — Node requirement 22.12+ → 22.13+.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+- Node 22.13 or later is required to run the Forge scripts (`npm start`, `package`, `make`).
+- Dev checkouts: delete `.vite/` once so stale `index.js` and `preload.js` don't linger.
+
+---
+
 ## [2026-12-13] — Group Dependabot security updates
 
 ### Summary

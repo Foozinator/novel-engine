@@ -531,7 +531,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | HTML sanitizer | dompurify | 3.4.18 |
 | Archive | archiver | ^7.0.1 |
 | WebSocket server | ws | ^8 |
-| Build Tool | Electron Forge | ^7.11.1 |
+| Build Tool | Electron Forge | ^8.0.1 |
 | Unit tests | Vitest | ^4.1.10 |
 | E2E tests | Playwright (`@playwright/test`, `_electron`) | ~1.64.0 |
 
