@@ -27,6 +27,7 @@ The plan can now grow. **Add a pass** inserts a Read, Assess, Revision or Copy e
 - `src/application/ChatService.ts` — a new conversation for an added pass gets that run's ID; the system prompt gets the run-context block.
 - `src/application/ContextBuilder.ts` — `runContextSection`.
 - `src/renderer/stores/pipelineStore.ts` — `plan`, `addPass`, `approveRun`, `declineRun`.
+- `src/renderer/components/Workbench/PhaseHeader.tsx` — The header shows an added run under its own name with its own Start button (found in the live test: it said "First Read").
 - `src/renderer/components/PipelineSpine/PipelineSpine.tsx`, `usePhaseAction.ts` — Render from the plan; "Start Read 3" for an added run, whose conversation is matched by run.
 - `agents/QUILL.md`, `LUMEN.md`, `GHOSTLIGHT.md`, `SABLE.md`, `prompt-history.json` — Quill asks for a finished copy edit instead of status `final` and points at **Add a pass → Copy edit pass**; Lumen, Ghostlight and Sable describe the default order as adjustable, and Lumen reads the run-context inputs.
 - `src/test/novelEngineMock.ts` — Bridge stubs.
