@@ -20,6 +20,9 @@ Since Electron 43, a file dialog with no `defaultPath` opens in Downloads every 
 - `src/main/electron/ElectronHost.test.ts` — Tests for the remembered folders.
 - `docs/USER_GUIDE.md` — Where file dialogs open.
 
+### Fixed
+- `agents/prompt-history.json` — Added the current `HELPER.md` hash, missing since #214. CI was failing on `main`.
+
 ### Architecture Impact
 - New file in the data folder: `dialog-folders.json`. No new IPC channels. The server's `WebHost` ignores the new options.
 
