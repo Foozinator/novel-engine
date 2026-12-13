@@ -206,3 +206,33 @@ describe('cleanup paths', () => {
     expect(db.getActiveStreamSessions()).toEqual([]);
   });
 });
+
+describe('tool report', () => {
+  const failedEdit: StreamEvent = {
+    type: 'toolUse',
+    tool: { toolName: 'Edit', toolId: 't1', filePath: '/b/draft.md', status: 'error', error: 'not found' },
+  };
+
+  it('saves failed calls with the assistant message and does not count them as written', () => {
+    const stream = start();
+    stream.onEvent(failedEdit);
+    stream.onEvent({
+      type: 'toolDuration',
+      tool: { toolName: 'Edit', toolId: 't1', filePath: '/b/draft.md', status: 'error', startedAt: 0 },
+    });
+    expect(manager.getActiveStream()?.filesTouched).toEqual({});
+    stream.onEvent(doneEvent());
+
+    expect(db.getMessages(conversationId)[0].toolReport?.failures).toEqual([
+      { toolId: 't1', toolName: 'Edit', target: '/b/draft.md', error: 'not found', refused: false },
+    ]);
+  });
+
+  it('saves no report for a clean run', () => {
+    const stream = start();
+    stream.onEvent({ type: 'toolUse', tool: { toolName: 'Read', toolId: 't2', status: 'complete' } });
+    stream.onEvent(doneEvent());
+
+    expect(db.getMessages(conversationId)[0].toolReport).toBeUndefined();
+  });
+});

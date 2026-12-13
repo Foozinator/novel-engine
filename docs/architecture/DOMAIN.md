@@ -88,7 +88,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | Type | Shape | Used By |
 |------|-------|---------|
 | `MessageRole` | `'user' \| 'assistant'` | Messages, CLI |
-| `Message` | `{ id, conversationId, role, content, thinking, timestamp }` | DatabaseService, ChatView |
+| `Message` | `{ id, conversationId, role, content, thinking, timestamp, toolReport? }` | DatabaseService, ChatView |
 | `ConversationPurpose` | `'pipeline' \| 'voice-setup' \| 'author-profile' \| 'pitch-room' \| 'hot-take' \| 'adhoc-revision' \| 'helper'` | Conversation creation |
 | `PitchDraft` | `{ conversationId, title, hasPitch, createdAt, updatedAt }` | PitchRoom UI |
 | `Conversation` | `{ id, bookSlug, agentName, pipelinePhase, purpose, title, runId?, createdAt, updatedAt }` (`runId`: the run log's run a pipeline conversation belongs to, #87) | DatabaseService, ChatView |
@@ -98,7 +98,8 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | Type | Shape | Used By |
 |------|-------|---------|
 | `StreamBlockType` | `'thinking' \| 'text' \| 'tool_use' \| 'tool_result'` | Stream processing |
-| `ToolUseInfo` | `{ toolName, toolId, filePath?, status }` | CliActivityPanel |
+| `ToolUseInfo` | `{ toolName, toolId, filePath?, status, target?, error?, refused?, parentToolId?, label?, outcome? }`. `parentToolId`: the Agent call a subagent's call belongs to | CliActivityPanel, `addToolToReport` |
+| `RunToolReport` | `{ failures: ToolFailure[], subagents: SubagentRun[] }`. `ToolFailure`: `{ toolId, toolName, target?, error?, refused, parentToolId? }`; `SubagentRun`: `{ toolId, label?, outcome? }`; `SubagentOutcome`: `'completed' \| 'failed' \| 'turn-limit'`. Built by the functions in `src/domain/toolReport.ts` | StreamManager, chatStore, ToolReport |
 | `ProgressStage` | `'idle' \| 'reading' \| 'thinking' \| 'drafting' \| 'editing' \| 'reviewing' \| 'complete'` | chatStore, UI indicators |
 | `FileTouchMap` | `Record<string, number>` (path → write count) | File change tracking |
 | `TimestampedToolUse` | `ToolUseInfo & { startedAt, endedAt?, durationMs? }` | CLI activity panel |
@@ -107,7 +108,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `StreamSessionRecord` | `{ id, conversationId, agentName, model, bookSlug, startedAt, endedAt, finalStage, filesTouched, interrupted }` | Orphan recovery |
 | `StreamEventSource` | `'chat' \| 'auto-draft' \| 'hot-take' \| 'adhoc-revision' \| 'revision' \| 'audit' \| 'fix' \| 'motif-audit' \| 'query'` | IPC source discriminator |
 | `StreamEvent` | Discriminated union (18 variants: `callStart`, `status`, `modelResolved` (`model` — the concrete model an alias resolved to), `cliSession` (`sessionId` — the Claude CLI session ID from the init event; consumed by `AutoTurnResumer` for `--resume`, not forwarded), `blockStart`, `thinkingDelta`, `textDelta`, `blockEnd`, `toolUse`, `filesChanged`, `done` (`StreamUsage` + `filesTouched`, +`isMaxTurns?`, +`model?` resolved model), `progressStage`, `thinkingSummary`, `toolDuration`, `warning`, `error` (+`isMaxTurns?`, +`usage?: StreamUsage` on a max-turns error), `multiCallProgress`, `maxTurnsResume`) | IPC streaming |
-| `ActiveStreamInfo` | `{ conversationId, agentName, model, bookSlug, startedAt, sessionId, callId, progressStage, filesTouched, thinkingBuffer, textBuffer }` | Renderer refresh recovery |
+| `ActiveStreamInfo` | `{ conversationId, agentName, model, bookSlug, startedAt, sessionId, callId, progressStage, filesTouched, thinkingBuffer, textBuffer, toolReport? }` | Renderer refresh recovery |
 
 ### Model Providers
 
@@ -893,7 +894,7 @@ Implemented by: `createChapterSteps()` (`src/main/chapterSteps.ts`)
 | `bookTitleFromPitch(content)` | `(string) => string` | First `# ` heading of a Pitch Room draft, else `'Untitled Book'`. Used by `promotePitchToBook` and `pitchRoomStore` |
 | `TEXT_FILE_EXTENSIONS` | `ReadonlySet<string>` (`.md .markdown .txt .json .yaml .yml .csv .tsv .html .htm .xml .css`) | Extensions opened as text by the Files preview, the editor and find-and-replace |
 | `isTextFilePath(filePath)` | `(string) => boolean` | True when the extension (any case) is in `TEXT_FILE_EXTENSIONS`. No extension or a bare dotfile is not text. Used by ExplorerTab, ManuscriptView, FindReplaceService and `FileSystemService.writeFile` |
-| `CLAUDE_CLI_AGENT_ENV` | `Record` of five env overrides | For agent runs: `@path` stays plain text; no auto memory, account connectors or git instructions; Windows child lookups skip the working directory |
+| `CLAUDE_CLI_AGENT_ENV` | `Record` of six env overrides | For agent runs: `@path` stays plain text; no auto memory, account connectors, git instructions or background subagents; Windows child lookups skip the working directory |
 | `CLAUDE_PROJECT_CONFIG_DIR` | `'.claude'` | Claude CLI project-config folder; removed from books on unarchive and data-folder import |
 | `OPENCODE_CLI_PROVIDER_ID` | `'opencode-cli'` | Reserved for future OpenCode CLI provider |
 | `OLLAMA_CLI_PROVIDER_ID` | `'ollama-cli'` | Built-in Ollama provider ID |

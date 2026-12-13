@@ -43,7 +43,7 @@ Key behavior:
 | File | Purpose |
 |------|---------|
 | `schema.ts` | CREATE TABLE statements, WAL mode, foreign keys, migration guards |
-| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v7) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
+| `migrations.ts` | Forward-only `MIGRATIONS` list (v0–v8) and `runMigrations(db)`. A migration runs its `sql`, or its `apply(db)` function when set (used for idempotent `ADD COLUMN` and for skipping a missing table). Also `APP_SCHEMA_VERSION` and `readAppliedVersion(db)` (-1 without `schema_version`; creates nothing). |
 | `backup.ts` | Pre-migration snapshot (#58): `backupBeforeMigrations`, `pruneMigrationBackups`, `MigrationBackupError` |
 | `DatabaseService.ts` | Implements `IDatabaseService`. Prepared statements for all queries. |
 | `bookHistory.ts` | Per-book history snapshots: export, merge, revert, stats (#37; the seam for #36 archives) |
@@ -133,6 +133,7 @@ Key behavior:
 | `StreamSessionTracker.ts` | Tracks active stream sessions for orphan detection/recovery. |
 | `ClaudeCliUpdater.ts` | Implements `IClaudeCliUpdater`. `getVersion()` parses `claude --version`; `update()` runs `claude update` (180s timeout) and re-reads the version → `updated` / `up-to-date` / `failed` (with stdout+stderr) / `busy` (an injected `isBusy()` — the composition root passes `claudeClient.hasActiveProcesses()`; a running `claude.exe` blocks the update on Windows) / `not-installed`. |
 | `agentRun.ts` | What an agent run gets besides argv: the `--settings` content (`buildAgentSettings`), the child environment (`agentRunEnv`), and the executable path (`resolveExecutable`; on Windows, absolute PATH entries only). |
+| `toolResults.ts` | `toolTarget`, `toolErrorText` (2000-character cap) and `subagentOutcome`, which reads the CLI's turn-limit note because such a subagent still reports `completed`. |
 | `bookFileTools.ts` | `BookFileTools`: `move`, `trash`, `wordCount`, bound to one book. Refuses links, `..`, dot names, `HEAD`, protected top-level entries (including `pipeline-log.jsonl`, and `drafts/` with everything in it), overwrites and extension changes. Trash moves to `{userData}/trash/<slug>/<stamp>/<path>`; nothing is erased. |
 | `bookToolsServer.ts` | Per-run MCP server for those tools, in the app's process: 127.0.0.1, random port, bearer token in a 0600 config file. Closed when the CLI exits. |
 | `FableProbe.ts` | Implements `IFableProbe`. Runs `claude -p` against the `fable` alias with the cheapest flag set available on subscription auth (`FABLE_PROBE_ARGS`: replacement `--system-prompt`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`), cwd `os.tmpdir()`, 60s timeout. `classifyFableProbeOutput()` → `unavailable` (CLI model-access message) / `available` (JSON with `is_error !== true`) / `error` (timeout, missing CLI, other). |
@@ -144,6 +145,9 @@ Key behavior:
 - Optional `--thinking-budget` for extended thinking
 - Working directory set to book directory (CLI tools operate on book files)
 - Parses NDJSON line-by-line from stdout
+- Tool results with `is_error` emit `toolUse` with `status: 'error'` and the error text. `system`/`permission_denied` marks a call `refused`; the result event's `permission_denials` catches any not already marked
+- Messages with `parent_tool_use_id` come from a subagent: their tool calls carry `parentToolId`, and their thinking and text are dropped
+- Subagents run in the foreground (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`), so a run has one result event
 - Maps CLI events to `StreamEvent` union variants
 - Resolved model: the `system`/`init` event's `model` (e.g. `opus` → `claude-opus-5-5`) is stored on the `StreamSessionTracker`, emitted once as `modelResolved`, and attached to `done` as `model`
 - CLI session: the `system`/`init` event's `session_id` (a UUID) is emitted as `cliSession`. With `resumeCliSessionId` set, the client adds `--resume <id>` and sends only the new user message on stdin; the CLI reloads the session's transcript, tool results included. IDs that aren't UUIDs are refused with an `error` event before spawning
@@ -313,7 +317,7 @@ Index: `idx_conversations_book_slug` on `book_slug`
 
 Migration v6 (#148) adds `book_id TEXT` (indexed) to `conversations`, `file_versions`, `word_count_snapshots` and `stream_sessions`, plus an AFTER INSERT trigger on each that fills it from `books.folder = book_slug`.
 
-Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `ADD COLUMN`).
+Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `ADD COLUMN`). Migration v8 (#144) adds `tool_report TEXT` to `messages` the same way.
 
 ### `books`
 
@@ -332,6 +336,7 @@ Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `
 | `role` | TEXT | NOT NULL, CHECK('user','assistant') | |
 | `content` | TEXT | NOT NULL | Message body |
 | `thinking` | TEXT | NOT NULL DEFAULT '' | Extended thinking content |
+| `tool_report` | TEXT | | `RunToolReport` as JSON (#144); NULL for clean runs |
 | `timestamp` | TEXT | NOT NULL | ISO 8601 |
 
 Index: `idx_messages_conversation_id` on `conversation_id`

@@ -37,6 +37,7 @@ src/
 │   ├── types.ts                             # All shared type definitions
 │   ├── interfaces.ts                        # Service contracts (ports)
 │   ├── constants.ts                         # Agent registry, pipeline phases, defaults, quick actions, status messages
+│   ├── toolReport.ts                        # Failed/refused tool calls and subagents of a run
 │   └── index.ts                             # Barrel export
 │
 ├── infrastructure/                          # LAYER 2: Implements domain interfaces
@@ -67,6 +68,7 @@ src/
 │   ├── claude-cli/
 │   │   ├── ClaudeCodeClient.ts              # Spawns `claude` process, streams NDJSON, lifecycle
 │   │   ├── agentRun.ts                      # Settings, environment and executable for an agent run
+│   │   ├── toolResults.ts                   # Reads targets, errors and subagent outcomes from CLI events
 │   │   ├── bookFileTools.ts                 # move / trash / word count, bound to one book
 │   │   ├── bookToolsServer.ts               # Per-run loopback MCP server for the book tools
 │   │   ├── StreamSessionTracker.ts          # Tracks active stream sessions for orphan recovery
@@ -226,7 +228,7 @@ src/
     │   ├── Onboarding/                      # OnboardingWizard
     │   ├── Settings/                        # SettingsView
     │   ├── Sidebar/                         # BookPanel, PipelineTracker, ImportChoiceModal, action buttons
-    │   ├── Chat/                            # ChatView, MessageBubble, ThinkingBlock, ChatInput, etc.
+    │   ├── Chat/                            # ChatView, MessageBubble, ToolReport, ThinkingBlock, ChatInput, etc.
     │   ├── Files/                           # FilesView (5-tab), FileBrowser, FileEditor
     │   ├── Build/                           # BuildView
     │   ├── PitchRoom/                       # PitchRoomView

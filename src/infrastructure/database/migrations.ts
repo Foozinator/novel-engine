@@ -146,6 +146,14 @@ export const MIGRATIONS: Migration[] = [
       addColumnIfMissing(db, 'conversations', 'run_id', 'TEXT');
     },
   },
+  {
+    version: 8,
+    description: 'Add tool_report to messages: failed and refused tool calls of the run (#144)',
+    sql: '',
+    apply: (db) => {
+      addColumnIfMissing(db, 'messages', 'tool_report', 'TEXT');
+    },
+  },
 ];
 
 /** Highest version in `MIGRATIONS` — the schema version this build migrates to. */

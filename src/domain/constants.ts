@@ -369,6 +369,8 @@ export function buildClaudeCliAllowedTools(options: { scopes: string[]; webFetch
  * - Auto memory and account connectors are off: a book agent's context is
  *   what the app gives it.
  * - No git status snapshot.
+ * - Subagents run in the foreground, so a run has one result and each Agent
+ *   call's result says how its subagent ended.
  * - Windows programs the CLI starts don't look in the working directory first.
  */
 export const CLAUDE_CLI_AGENT_ENV = {
@@ -376,6 +378,7 @@ export const CLAUDE_CLI_AGENT_ENV = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
   ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   NoDefaultCurrentDirectoryInExePath: '1',
 } as const;
 

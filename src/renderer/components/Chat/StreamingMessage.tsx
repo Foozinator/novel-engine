@@ -6,6 +6,7 @@ import { useBookStore } from '../../stores/bookStore';
 import type { ProgressStage, TimestampedToolUse } from '@domain/types';
 import { useChatStore } from '../../stores/chatStore';
 import { ThinkingBlock } from './ThinkingBlock';
+import { ToolReport } from './ToolReport';
 import { useRotatingStatus } from '../../hooks/useRotatingStatus';
 
 const STAGE_CONFIG: Record<ProgressStage, { label: string; icon: string; color: string }> = {
@@ -45,8 +46,15 @@ function ToolTimingsList({ timings }: { timings: TimestampedToolUse[] }): React.
   return (
     <div className="mt-1 space-y-0.5">
       {recent.map((tool, i) => (
-        <div key={`${tool.toolId}-${i}`} className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-500 font-mono">
-          <span className="text-zinc-600 dark:text-zinc-400">{tool.toolName}</span>
+        <div
+          key={`${tool.toolId}-${i}`}
+          className={`flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-500 font-mono ${tool.parentToolId ? 'pl-4' : ''}`}
+        >
+          {tool.status === 'error' ? (
+            <span className="text-red-600 dark:text-red-400">✗ {tool.toolName} {tool.refused ? 'refused' : 'failed'}</span>
+          ) : (
+            <span className="text-zinc-600 dark:text-zinc-400">{tool.toolName}</span>
+          )}
           {tool.filePath && (
             <span className="truncate max-w-xs text-zinc-400 dark:text-zinc-600">{tool.filePath.split('/').slice(-2).join('/')}</span>
           )}
@@ -71,6 +79,7 @@ export function StreamingMessage(): React.ReactElement | null {
   const toolTimings = useChatStore((s) => s.toolTimings);
   const warningMessage = useChatStore((s) => s.warningMessage);
   const multiCallProgress = useChatStore((s) => s.multiCallProgress);
+  const toolReport = useChatStore((s) => s.toolReport);
 
   const hasBook = useBookStore((s) => s.activeSlug !== '');
 
@@ -153,6 +162,12 @@ export function StreamingMessage(): React.ReactElement | null {
               </p>
             )}
             <ToolTimingsList timings={toolTimings} />
+          </div>
+        )}
+
+        {toolReport.failures.length > 0 && (
+          <div className="mb-2">
+            <ToolReport report={toolReport} />
           </div>
         )}
 

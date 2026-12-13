@@ -287,7 +287,7 @@ Stores initialize the handler via a lazy IIFE pattern to avoid circular TypeScri
 
 File: `stores/cliActivityStore.ts`
 
-Tracks active CLI tool usage for the activity panel. Recovery polling uses module-level timer refs (`_activityRecoveryPollTimer`, `_activityRecoveryTimeout`) to prevent duplicate intervals on rapid view switches. `loadDiagnostics()` passes the call's `conversationId` to `context.getLastDiagnostics()` for per-conversation diagnostic lookup. A `modelResolved` event replaces the call's `model`/`modelLabel` (alias → "Opus 5.5" via `formatModelLabel`) and logs one `Model: …` entry. `useActiveCallSummary()` exposes `modelLabel`, which the StatusBar shows after the agent name.
+Tracks active CLI tool usage for the activity panel. Recovery polling uses module-level timer refs (`_activityRecoveryPollTimer`, `_activityRecoveryTimeout`) to prevent duplicate intervals on rapid view switches. `loadDiagnostics()` passes the call's `conversationId` to `context.getLastDiagnostics()` for per-conversation diagnostic lookup. A `modelResolved` event replaces the call's `model`/`modelLabel` (alias → "Opus 5.5" via `formatModelLabel`) and logs one `Model: …` entry. `useActiveCallSummary()` exposes `modelLabel`, which the StatusBar shows after the agent name. Failed and refused calls log `tool-error` entries with the error as detail; a subagent's entries start with `↳`; `CliCall.toolReport` adds the failure count to the `done` entry. `chatStore.toolReport` holds the same report for the reply being streamed, and goes on the error bubble when a run fails.
 
 ### quotaStore
 
@@ -611,6 +611,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | `ChatView.tsx` | Full chat view with agent header, messages, input |
 | `ChatInput.tsx` | Message input with quick actions and thinking budget controls. Optional `prefill: { text, nonce }` prop fills and focuses the textarea on each new nonce (same path as a quick-action pick) |
 | `MessageBubble.tsx` | Single message with copy/save-to-file buttons |
+| `ToolReport.tsx` | Failed calls, permission denials and subagent outcomes under a reply (`MessageBubble`, `StreamingMessage`) |
 | `MessageList.tsx` | Scrollable message history with auto-scroll |
 | `StreamingMessage.tsx` | Live-updating message during CLI stream |
 | `ThinkingBlock.tsx` | Collapsible thinking block display |

@@ -147,6 +147,8 @@ Owns the `activeStreams` map and the repetitive stream lifecycle pattern used by
 | `cleanupAbortedStream(conversationId)` | Returns partial state for abort handling, removes active stream |
 | `cleanupErroredStream(conversationId, sessionId)` | Ends session as idle, removes active stream |
 
+`toolUse` events are folded into a `RunToolReport`, saved with the assistant message on `done` (and on abort). `RevisionQueueService` does the same for its own calls. A run that ends in `error` saves no message, so no report.
+
 **Stream lifecycle (handled by `startStream` callback):**
 1. Register active stream in Map
 2. Emit `callStart` event

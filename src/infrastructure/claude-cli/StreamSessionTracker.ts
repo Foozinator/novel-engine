@@ -7,6 +7,14 @@ import type {
   ToolUseInfo,
 } from '@domain/types';
 
+type ToolMeta = {
+  toolName: string;
+  filePath?: string;
+  target?: string;
+  label?: string;
+  parentToolId?: string;
+};
+
 /**
  * Tracks state for a single CLI stream session.
  *
@@ -34,7 +42,8 @@ export class StreamSessionTracker {
   private currentToolId = '';
   private toolInputBuffer = '';
   private activeToolTimestamps: Map<string, number> = new Map(); // toolId → start time
-  private pendingTools = new Map<string, { toolName: string; filePath?: string }>();
+  private pendingTools = new Map<string, ToolMeta>();
+  private refusedToolIds = new Set<string>();
 
   constructor(sessionId: string) {
     this.sessionId = sessionId;
@@ -105,12 +114,21 @@ export class StreamSessionTracker {
    * so its tool_result can be matched by tool_use_id, even when tools run
    * in parallel and the single-slot currentToolName/Id state is stale.
    */
-  registerTool(toolId: string, toolName: string, filePath?: string): void {
-    if (toolId) this.pendingTools.set(toolId, { toolName, filePath });
+  registerTool(toolId: string, toolName: string, filePath?: string, extra: Omit<ToolMeta, 'toolName' | 'filePath'> = {}): void {
+    if (toolId) this.pendingTools.set(toolId, { toolName, filePath, ...extra });
+  }
+
+  /** Record that a permission rule denied this call. */
+  markRefused(toolId: string): void {
+    this.refusedToolIds.add(toolId);
+  }
+
+  isRefused(toolId: string): boolean {
+    return this.refusedToolIds.has(toolId);
   }
 
   /** Retrieve and clear the registered metadata for a completed tool. */
-  resolveTool(toolId: string): { toolName: string; filePath?: string } | undefined {
+  resolveTool(toolId: string): ToolMeta | undefined {
     const meta = this.pendingTools.get(toolId);
     if (meta) this.pendingTools.delete(toolId);
     return meta;

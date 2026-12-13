@@ -4,6 +4,39 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Show failed, refused and subagent tool calls (#144)
+
+### Summary
+
+Every Claude CLI tool result was emitted as `complete`, so a failed Edit looked applied and a refused command looked run. Failures now carry their error text to the chat and the activity monitor, permission denials are listed, and each subagent's calls sit under its Agent call. Checked against CLI 2.1.318 transcripts: subagents ran in the background by default, so a run could produce two results and two `done` events, and a subagent's own text was added to the reply. Agent runs now keep subagents in the foreground and drop their text.
+
+### Added
+- `src/domain/toolReport.ts` — Folds `toolUse` events into a `RunToolReport`; summary line, refusal grouping.
+- `src/infrastructure/claude-cli/toolResults.ts` — Call target, error text and subagent outcome. A subagent at its turn limit still reports `completed`; only the note in its result says otherwise.
+- `src/renderer/components/Chat/ToolReport.tsx` — The report under a reply: summary, failed calls with error text, permission denials with counts and an allowlist-gap note, subagents.
+- `src/test/fixtures/failed-calls.jsonl`, `subagent-failures.jsonl`, `subagent-turn-limit.jsonl` — Scrubbed transcripts of a throwaway book.
+- Tests: `ClaudeCodeClient.toolFailures.test.ts`, `toolReport.test.ts`, `ToolReport.test.tsx`.
+
+### Changed
+- `src/domain/types.ts` — `ToolUseInfo` gains `target`, `error`, `refused`, `parentToolId`, `label`, `outcome`. `Message` and `ActiveStreamInfo` gain `toolReport`.
+- `src/domain/constants.ts` — `CLAUDE_CLI_AGENT_ENV` sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`.
+- `src/application/StreamManager.ts`, `RevisionQueueService.ts`, `ChatService.ts` — Save the report with the assistant message, including on abort.
+- `src/infrastructure/database/DatabaseService.ts` — Reads and writes `messages.tool_report`.
+- `src/renderer/stores/chatStore.ts`, `cliActivityStore.ts`, `components/Chat/StreamingMessage.tsx`, `MessageBubble.tsx` — Show failures and refusals live and afterwards.
+- `docs/USER_GUIDE.md` — Failed and refused calls.
+
+### Fixed
+- `src/infrastructure/claude-cli/ClaudeCodeClient.ts` — `is_error` results emit `status: 'error'`; `permission_denials` and `permission_denied` are read; `parent_tool_use_id` ties calls to their subagent, whose thinking and text stay out of the reply.
+- `src/application/StreamManager.ts` — A failed Write or Edit no longer counts as a touched file while the stream is active.
+- `agents/prompt-history.json` — Added the current `HELPER.md` hash, which was missing on `main`.
+
+### Architecture Impact
+- Schema change: `messages.tool_report TEXT` (nullable).
+- No new IPC channels or stores.
+
+### Migration Notes
+- Migration v8: `ALTER TABLE messages ADD COLUMN tool_report TEXT`. The database is backed up first, as for every migration.
+
 ## [2026-12-05] — Resume interrupted revision sessions (#192)
 
 ### Summary
