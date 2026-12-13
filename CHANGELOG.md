@@ -4,6 +4,29 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-12] — Fix `npm run serve` and restore the channel guard tests (#73)
+
+### Summary
+
+`npm run serve` crashed on a missing module. The #73 branch was written before #155 deleted `scripts/ensure-native-abi.js`, and the merge kept the `serve` script's call to it without a conflict. The live checks for #73 started the server with `node .vite/server/main.cjs` directly, so none of them ran the documented command. This entry fixes the script and restores the full `channelGuard` test file, which was left uncommitted on an old branch snapshot and never reached `main`.
+
+### Fixed
+- `package.json` — `serve` runs `node .vite/server/main.cjs` and no longer calls the deleted `scripts/ensure-native-abi.js`. better-sqlite3 13 is N-API, so Node needs no rebuild. Checked by running `npm run serve` on empty data and state folders: it listens and redirects to the login page.
+
+### Added
+- `src/server/channelGuard.test.ts` — Replaces the 17-line file with the full guard suite: `isInside` (including symlinks, Unix only), the channels refused on the host, the channels refused for returning server paths, the silent window controls, upload-only manuscript and series previews, the import-folder limit for data-folder import, `allowWebFetch` pinned to the deployment setting, and pass-through for other channels.
+
+### Changed
+- `docs/architecture/ARCHITECTURE.md` — The `npm run serve` row no longer says it rebuilds better-sqlite3.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-12] — Headless server: fixes from the live browser check (#73)
 
 ### Summary
