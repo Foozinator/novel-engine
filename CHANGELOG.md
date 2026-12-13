@@ -4,6 +4,17 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Group Dependabot security updates
+
+### Summary
+
+Dependabot opened one PR per package, each needing its own lockfile regeneration and CI run. A new config groups minor and patch security updates into one PR. Major bumps stay separate. `open-pull-requests-limit: 0` keeps routine version updates off, so the config adds no new PRs.
+
+### Added
+- `.github/dependabot.yml` — npm, weekly, group `security-minor-patch` (`applies-to: security-updates`).
+
+---
+
 ## [2026-12-13] — Refresh five more Dependabot bumps on current main
 
 ### Summary

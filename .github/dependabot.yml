@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # 0 keeps routine version updates off. Only security updates open PRs,
+    # and the groups below batch them.
+    open-pull-requests-limit: 0
+    groups:
+      # Minor and patch security fixes land as one PR, so one lockfile
+      # regeneration and one CI run instead of one per package.
+      security-minor-patch:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    # Major bumps (vite, Electron Forge, ...) stay as their own PRs on purpose.
