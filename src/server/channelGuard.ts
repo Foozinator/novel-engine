@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { CLAUDE_CLI_PROVIDER_ID } from '@domain/constants';
 
 /**
  * Rules applied to every browser call before the router sees it (#73). Some
@@ -10,6 +11,8 @@ import path from 'node:path';
  *   upload (by the path `FileStore` made) or, for a data-folder import, a folder
  *   inside the configured import folder.
  * - `allowWebFetch` follows the deployment setting, not the page.
+ * - With `claudeOnly` (the container, #74), the page can't add, change or pick
+ *   another provider: the container has no route to one.
  */
 
 export class GuardError extends Error {}
@@ -18,6 +21,7 @@ export interface GuardOptions {
   uploadsDir: string;
   importDir: string | null;
   allowWebFetch: boolean;
+  claudeOnly?: boolean;
 }
 
 export type GuardResult = { allow: true; args: unknown[] } | { allow: false; silent: boolean };
@@ -31,6 +35,11 @@ const REFUSED: Record<string, string> = {
   'books:getAbsolutePath': 'Server paths are not available in a browser. Download the file instead.',
   'books:getCoverImagePath': 'Server paths are not available in a browser. Use /asset/cover/<slug>.',
 };
+
+const OTHER_PROVIDERS_OFF = 'This server supports the Claude CLI only.';
+
+/** Refused when the Claude CLI is the only provider. */
+const PROVIDER_CHANGES = new Set(['providers:add', 'providers:update', 'providers:remove']);
 
 /** Fire-and-forget window controls have no meaning in a browser. */
 const IGNORED = new Set(['window:minimize', 'window:maximize', 'window:close']);
@@ -57,6 +66,10 @@ export function createGuard(options: GuardOptions): (channel: string, args: unkn
   return (channel, args) => {
     if (IGNORED.has(channel)) return { allow: false, silent: true };
     if (channel in REFUSED) throw new GuardError(REFUSED[channel]);
+    if (options.claudeOnly) {
+      if (PROVIDER_CHANGES.has(channel)) throw new GuardError(OTHER_PROVIDERS_OFF);
+      if (channel === 'providers:setDefault' && args[0] !== CLAUDE_CLI_PROVIDER_ID) throw new GuardError(OTHER_PROVIDERS_OFF);
+    }
 
     switch (channel) {
       case 'import:preview':
@@ -78,8 +91,12 @@ export function createGuard(options: GuardOptions): (channel: string, args: unkn
         break;
       }
       case 'settings:update': {
-        const partial = (args[0] ?? {}) as Record<string, unknown>;
-        return { allow: true, args: [{ ...partial, allowWebFetch: options.allowWebFetch }, ...args.slice(1)] };
+        const partial: Record<string, unknown> = { ...((args[0] ?? {}) as Record<string, unknown>), allowWebFetch: options.allowWebFetch };
+        if (options.claudeOnly) {
+          delete partial.providers;
+          if (partial.activeProviderId !== CLAUDE_CLI_PROVIDER_ID) delete partial.activeProviderId;
+        }
+        return { allow: true, args: [partial, ...args.slice(1)] };
       }
     }
     return { allow: true, args };

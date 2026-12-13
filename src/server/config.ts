@@ -18,6 +18,11 @@ export interface ServerConfig {
   allowedOrigins: string[];
   /** Fixes the `allowWebFetch` setting. `SPUR_ALLOW_WEB_FETCH`, default off. */
   allowWebFetch: boolean;
+  /**
+   * Claude CLI is the only provider. `SPUR_CLAUDE_ONLY`, set by the container
+   * image (#74): its network reaches nothing else.
+   */
+  claudeOnly: boolean;
   /** Folder a data-folder import may read from. `SPUR_IMPORT_DIR`. */
   importDir: string | null;
   maxUploadBytes: number;
@@ -114,6 +119,7 @@ export function loadConfig(
     port,
     allowedOrigins,
     allowWebFetch: TRUE.has((env.SPUR_ALLOW_WEB_FETCH ?? '').trim().toLowerCase()),
+    claudeOnly: TRUE.has((env.SPUR_CLAUDE_ONLY ?? '').trim().toLowerCase()),
     importDir: importDirRaw ? path.resolve(importDirRaw) : null,
     maxUploadBytes: Math.floor(maxMb * 1024 * 1024),
     secureCookie,

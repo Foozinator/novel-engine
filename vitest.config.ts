@@ -47,6 +47,8 @@ export default defineConfig({
         'src/renderer/main.tsx',
         // Headless server entry (#73): process wiring, covered by the smoke run.
         'src/server/main.ts',
+        // Container proxy entry (#74): covered by docker/smoke.sh.
+        'src/server/egress/main.ts',
       ],
       // Enforced floors (SESSION-29). Achieved at gate time:
       // domain 100 · application 90.9 · infrastructure 89.5 · renderer 83.9 ·

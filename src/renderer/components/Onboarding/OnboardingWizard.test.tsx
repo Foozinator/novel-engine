@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ModelInfo, ProviderId } from '@domain/types';
+import { DESKTOP_RUNTIME } from '../../runtime';
 import { OnboardingWizard } from './OnboardingWizard';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useBookStore } from '../../stores/bookStore';
@@ -65,6 +66,19 @@ describe('OnboardingWizard', () => {
     expect(await screen.findByText(/No local CLI provider was found/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(screen.getByText('Choose Your Model')).toBeInTheDocument();
+  });
+
+  it('names only the Claude CLI where the server has no other provider', () => {
+    window.__spurRuntime = { ...DESKTOP_RUNTIME, kind: 'browser', otherProviders: false };
+    try {
+      renderWizard();
+      fireEvent.click(screen.getByRole('button', { name: 'Get Started' }));
+
+      expect(screen.getByText(/the token the operator set up/)).toBeInTheDocument();
+      expect(screen.queryByText(/codex|Ollama/i)).not.toBeInTheDocument();
+    } finally {
+      delete window.__spurRuntime;
+    }
   });
 
   it('walks model → profile → ready → launch with a first book', async () => {

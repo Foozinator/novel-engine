@@ -14,7 +14,7 @@
     "make": "electron-forge make",
     "publish": "electron-forge publish",
     "build:web": "vite build --config vite.web.config.ts",
-    "build:server": "vite build --config vite.server.config.ts && npm run build:web",
+    "build:server": "vite build --config vite.server.config.ts && vite build --config vite.egress.config.ts && npm run build:web",
     "serve": "node .vite/server/main.cjs",
     "download-pandoc": "node scripts/download-pandoc.js",
     "generate-icons": "node scripts/generate-icons.js",
