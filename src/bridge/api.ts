@@ -74,6 +74,11 @@ import type {
   ClaudeCliUpdateResult,
   FableProbeResult,
   QuotaSnapshot,
+  DraftChapterChange,
+  DraftChapterDiff,
+  DraftRef,
+  DraftRestoreResult,
+  DraftSummary,
 } from '@domain/types';
 
 /**
@@ -282,6 +287,19 @@ export function createNovelEngineApi(t: BridgeTransport) {
   },
 
   // Pipeline
+  drafts: {
+    /** Draft snapshots of the manuscript, newest first (#87). */
+    list: (bookSlug: string): Promise<DraftSummary[]> =>
+      t.invoke('drafts:list', bookSlug),
+    compare: (bookSlug: string, from: number, to: DraftRef): Promise<DraftChapterChange[]> =>
+      t.invoke('drafts:compare', bookSlug, from, to),
+    diff: (bookSlug: string, from: number, to: DraftRef, chapterSlug: string): Promise<DraftChapterDiff> =>
+      t.invoke('drafts:diff', bookSlug, from, to, chapterSlug),
+    /** Put a draft's chapters back; the current text is snapshotted first. */
+    restore: (bookSlug: string, draft: number): Promise<DraftRestoreResult> =>
+      t.invoke('drafts:restore', bookSlug, draft),
+  },
+
   pipeline: {
     detect: (bookSlug: string): Promise<PipelinePhase[]> =>
       t.invoke('pipeline:detect', bookSlug),

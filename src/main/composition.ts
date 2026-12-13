@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { SettingsService } from '@infra/settings';
 import { DatabaseService, makeSourceDataFolderOpener } from '@infra/database';
 import { AgentService } from '@infra/agents';
-import { FileSystemService, BookWatcher, BooksDirWatcher } from '@infra/filesystem';
+import { FileSystemService, BookWatcher, BooksDirWatcher, staysInBook } from '@infra/filesystem';
 import { ClaudeCodeClient, ClaudeCliUpdater, FableProbe, ClaudeQuotaProbe } from '@infra/claude-cli';
 import { CodexCliClient } from '@infra/codex-cli';
 import { OllamaCodeClient, OllamaCliRunner } from '@infra/ollama-cli';
@@ -13,7 +13,7 @@ import { LlamaServerClient } from '@infra/llama-server';
 import { ProviderRegistry, OpenAiCompatibleProvider } from '@infra/providers';
 import { resolvePandocPath } from '@infra/pandoc';
 import { SeriesService } from '@infra/series';
-import { BUILT_IN_PROVIDER_CONFIGS, OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID, CODEX_CLI_ENABLED } from '@domain/constants';
+import { BUILT_IN_PROVIDER_CONFIGS, OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID, CODEX_CLI_ENABLED, DRAFTS_DIR } from '@domain/constants';
 import type { ModelInfo, PromptSyncResult } from '@domain/types';
 
 // Application
@@ -28,6 +28,7 @@ import { ChapterValidator } from '@app/ChapterValidator';
 import { PipelineService } from '@app/PipelineService';
 import { RunLogService } from '@app/RunLogService';
 import { LogPipelineService } from '@app/LogPipelineService';
+import { DraftService } from '@app/DraftService';
 import { BuildService } from '@app/BuildService';
 import { UsageService } from '@app/UsageService';
 import { RevisionQueueService } from '@app/RevisionQueueService';
@@ -283,20 +284,26 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   // The run log decides the pipeline (#87). PipelineService keeps
   // pipeline-state.json current for older builds and migrates books on open.
   const runLog = new RunLogService(fs);
+  const drafts = new DraftService(fs, runLog, version, {
+    isBusy: (bookSlug) => providers.hasActiveProcessesForBook(bookSlug),
+    staysInBook: (bookSlug, relativePath) => staysInBook(booksDir, bookSlug, relativePath),
+  });
   const pipeline = new LogPipelineService(
     new PipelineService(fs),
     runLog,
     makeRunLogReporter(userDataPath).report,
+    drafts,
   );
   chat.setRunLog(runLog);
+  chat.setDraftService(drafts);
   const build = new BuildService(fs, pandocPath, booksDir);
-  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version, runLog);
+  const revisionQueue = new RevisionQueueService(fs, providers, agents, db, settings, version, runLog, drafts);
   const motifLedger = new MotifLedgerService(fs, providers, settings);
   motifLedger.setNormalizationCallback((status, error) => {
     events.broadcast('motifLedger:normalizing', status, error);
   });
   const findReplace = new FindReplaceService(fs, version);
-  const manuscriptImport = new ManuscriptImportService(fs, pandocPath);
+  const manuscriptImport = new ManuscriptImportService(fs, pandocPath, drafts);
   const seriesImport = new SeriesImportService(manuscriptImport, series, fs);
   const dataFolderImport = new DataFolderImportService(
     db,
@@ -370,6 +377,8 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     const activeSlug = await fs.getActiveBookSlug().catch(() => '');
     if (activeSlug) {
       for (const changedPath of changedPaths) {
+        // Draft snapshots are already copies; keep them out of version history.
+        if (changedPath.startsWith(`${DRAFTS_DIR}/`)) continue;
         version.snapshotFile(activeSlug, changedPath, 'agent').catch(() => {
           // Snapshot failure is non-critical
         });
@@ -402,7 +411,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   let disposed = false;
   return {
     services: {
-      settings, agents, db, fs, chat, audit, pipeline, runLog, build, usage, revisionQueue, motifLedger,
+      settings, agents, db, fs, chat, audit, pipeline, runLog, drafts, build, usage, revisionQueue, motifLedger,
       notifications, version, providerRegistry: providers, manuscriptImport, sourceGeneration,
       series, seriesImport, dataFolderImport, helper, findReplace, dashboard, statistics,
       query: queryService, claudeCliUpdate, fableAccess, quota, chapterJob,

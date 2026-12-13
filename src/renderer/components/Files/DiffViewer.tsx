@@ -1,7 +1,7 @@
 import type { DiffHunk, DiffLine, FileDiff } from '@domain/types';
 
 type DiffViewerProps = {
-  diff: FileDiff;
+  diff: Pick<FileDiff, 'hunks' | 'totalAdditions' | 'totalDeletions'>;
   className?: string;
 };
 
@@ -53,7 +53,7 @@ function DiffLineRow({ line }: { line: DiffLine }): React.ReactElement {
   );
 }
 
-function DiffSummary({ diff }: { diff: FileDiff }): React.ReactElement {
+function DiffSummary({ diff }: { diff: DiffViewerProps['diff'] }): React.ReactElement {
   return (
     <div className="flex items-center gap-3 px-3 py-2 bg-ne-bg1 border-b border-ne-line text-xs">
       {diff.totalAdditions > 0 && (

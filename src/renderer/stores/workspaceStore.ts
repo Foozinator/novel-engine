@@ -3,7 +3,7 @@ import { useBookStore } from './bookStore';
 import { usePipelineStore } from './pipelineStore';
 import { useViewStore } from './viewStore';
 
-export type CompanionTab = 'chapter' | 'sources' | 'reports' | 'motifs' | 'explorer';
+export type CompanionTab = 'chapter' | 'sources' | 'reports' | 'drafts' | 'motifs' | 'explorer';
 
 type WorkspaceState = {
   /** The phase whose workbench is shown. Null until a book's pipeline loads. */

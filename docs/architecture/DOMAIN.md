@@ -1,6 +1,6 @@
 # Domain — Types, Interfaces, Constants
 
-> Last updated: 2026-12-06
+> Last updated: 2026-12-13 (#87, PR 5)
 
 Everything in `src/domain/`. Pure TypeScript declarations — zero imports from other layers.
 
@@ -72,10 +72,15 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `RunOutput` | `{ path, sha256, words }`: an output addressed by content | `done` event, `Run.outputs` |
 | `RunBaseline` | `Record<path, sha256 \| null>`: output hashes when a run started | `started` event |
 | `DraftChapterRef` | `{ slug, sha256, words }` | `snapshot` event |
-| `RunEventBody` | Union on `e`: `migrated` (legacy file hash, confirmed phases, readable, legacy view, batch size; starts an epoch), `planned` (run, type, pass, passKind, after, origin, label?, legacyPhase?, proposedBy?, reason?), `approved`, `declined`, `started` (baseline or null = unknown, draft?), `deferred`, `done` (outputs), `skipped` (reason), `reopened`, `archived` (path, to, sha256), `snapshot` (draft, reason, chapters; folder derived from the number), `legacy-synced` (new hash of pipeline-state.json) | `IRunLogService.update` |
+| `DraftSummary` | `{ draft, reason, takenAt, chapters, words }` | DraftService.list, DraftsTab |
+| `DraftRef` | `number \| 'current'` | One side of a draft comparison |
+| `DraftChapterChange` | `{ slug, change: 'added' \| 'removed' \| 'changed' \| 'same', fromWords, toWords }` | DraftService.compare |
+| `DraftChapterDiff` | `{ hunks, totalAdditions, totalDeletions }` | DraftService.chapterDiff, DiffViewer |
+| `DraftRestoreResult` | `{ restored, removed, savedAs }` | DraftService.restore |
+| `RunEventBody` | Union on `e`: `migrated` (legacy file hash, confirmed phases, readable, legacy view, batch size; starts an epoch), `planned` (run, type, pass, passKind, after, origin, label?, legacyPhase?, proposedBy?, reason?), `approved`, `declined`, `started` (baseline or null = unknown, draft?), `deferred`, `done` (outputs), `skipped` (reason), `reopened`, `archived` (path, to, sha256), `snapshot` (draft, reason, chapters; folder derived from the number), `legacy-synced` (new hash of pipeline-state.json), `drafted` (run, draft: the draft a rewriting run started from) | `IRunLogService.update` |
 | `RunEvent` | `RunEventBody & { v: 1, seq, at }` | One log line |
 | `RunEventType` | `RunEventBody['e']` | — |
-| `Run` | `{ id, type, pass, passKind, origin, label?, legacyPhase?, proposedBy?, reason?, state, baseline?, outputs, startedAt?, doneAt?, skipReason? }` | Folded log |
+| `Run` | `{ id, type, pass, passKind, origin, label?, legacyPhase?, proposedBy?, reason?, state, baseline?, outputs, startedAt?, doneAt?, skipReason?, draft? }` | Folded log |
 | `RunLogIssue` | `{ line, reason }`: a dropped line | `RunLog.issues` |
 | `RunLog` | `{ runs, migrated, legacySha, eventsSinceMigration, archived, drafts, lastSeq, maxRun, maxPass, issues }` | `IRunLogService.load` |
 | `RunLogMigration` | `{ outcome: 'migrated' \| 'remigrated' \| 'up-to-date', log, notice }` | `IRunLogService.migrate` |
@@ -559,6 +564,20 @@ Implemented by: `RunLogService` (`src/application/`) (#87)
 | `skipEvents` | `(bookSlug, log, runId, reason) => Promise<RunEventBody[]>` | `skipped` with the reason, then `started` for the next planned run. Writes no file |
 | `doneEvents` | `(bookSlug, log, runId) => Promise<RunEventBody[]>` | `done` with today's outputs, then `started` for the next planned run with today's hashes as baseline |
 
+### IDraftService
+
+Implemented by: `DraftService` (`src/application/`) (#87)
+
+| Method | Signature | Returns |
+|--------|-----------|---------|
+| `list` | `(bookSlug) => Promise<DraftSummary[]>` | Newest first |
+| `take` | `(bookSlug, reason) => Promise<number \| null>` | The draft now holding the manuscript; null with no chapter text |
+| `ensureRunDraft` | `(bookSlug, runId) => Promise<void>` | Records the draft a rewriting run started from, taking it if needed. No-op for other runs or once recorded |
+| `ensureDraftForRewriteFrom` | `(bookSlug, runId) => Promise<void>` | The same for the first revision or mechanical-fixes run at or after `runId` |
+| `compare` | `(bookSlug, from, to: DraftRef) => Promise<DraftChapterChange[]>` | Every chapter on either side |
+| `chapterDiff` | `(bookSlug, from, to, chapterSlug) => Promise<DraftChapterDiff>` | One chapter's hunks |
+| `restore` | `(bookSlug, draft) => Promise<DraftRestoreResult>` | Writes the draft's chapters back after saving the current text |
+
 ### IBuildService
 
 Implemented by: `BuildService` (`src/application/`)
@@ -839,7 +858,9 @@ Implemented by: `createChapterSteps()` (`src/main/chapterSteps.ts`)
 
 ### AGENT_READ_GUIDANCE
 
-`Record<CreativeAgentName, ReadGuidance>` — per-agent file access rules (alwaysRead, readIfRelevant, neverRead, optional readAfter). `readAfter` files are read only after the agent's main pass; multi-call read steps treat them as never-read. Ghostlight: `readAfter: ['source/voice-profile.md']` (the author's stated intent, compared against the reader experience after the read). Every creative agent except Ghostlight lists `series-bible.md` in `readIfRelevant`; Ghostlight's `readIfRelevant` is empty, so its read of a series book stays cold (#61). Entries are exact paths, directory prefixes (trailing `/`), or `*` single-segment patterns.
+`Record<CreativeAgentName, ReadGuidance>` — per-agent file access rules (alwaysRead, readIfRelevant, neverRead, optional readAfter). `readAfter` files are read only after the agent's main pass; multi-call read steps treat them as never-read. Ghostlight: `readAfter: ['source/voice-profile.md']` (the author's stated intent, compared against the reader experience after the read). Every creative agent except Ghostlight lists `series-bible.md` in `readIfRelevant`; Ghostlight's `readIfRelevant` is empty, so its read of a series book stays cold (#61). Entries are exact paths, directory prefixes (trailing `/`), or `*` single-segment patterns. Every agent lists `drafts/` in `neverRead`.
+
+`DRAFTS_DIR` (`'drafts'`) and `draftDir(n)` (`drafts/draft-NN`) name the draft snapshot folders.
 
 `CHAPTER_NOTES_PATTERN` (`'chapters/*/notes.md'`) — per-chapter author notes. In Ghostlight's `neverRead` (a cold reader never sees them); in Lumen's and Sable's `readIfRelevant`. The multi-call read steps use it to decide whether to list each chapter's notes next to its draft.
 

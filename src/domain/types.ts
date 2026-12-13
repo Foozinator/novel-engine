@@ -252,7 +252,9 @@ export type RunEventBody =
   /** A draft snapshot. Its folder is derived from the number, never stored. */
   | { e: 'snapshot'; draft: number; reason: string; chapters: DraftChapterRef[] }
   /** Shadow mode: this build wrote pipeline-state.json, which now has this hash. */
-  | { e: 'legacy-synced'; sha256: string | null };
+  | { e: 'legacy-synced'; sha256: string | null }
+  /** The manuscript as this rewriting run found it is Draft `draft`. */
+  | { e: 'drafted'; run: string; draft: number };
 
 export type RunEvent = RunEventBody & { v: 1; seq: number; at: string };
 
@@ -275,6 +277,8 @@ export type Run = {
   startedAt?: string;
   doneAt?: string;
   skipReason?: string;
+  /** The draft snapshot a rewriting run started from. */
+  draft?: number;
 };
 
 /** A line of the log that was not folded, and why. Lines are 1-based. */
@@ -298,6 +302,40 @@ export type RunLog = {
   maxPass: number;
   /** Lines dropped while reading: unreadable, malformed or illegal. */
   issues: RunLogIssue[];
+};
+
+/** A draft snapshot of the manuscript, from the run log (#87). */
+export type DraftSummary = {
+  draft: number;
+  reason: string;
+  takenAt: string;
+  chapters: number;
+  words: number;
+};
+
+/** One side of a comparison: a draft number, or the manuscript as it is now. */
+export type DraftRef = number | 'current';
+
+export type DraftChapterChange = {
+  slug: string;
+  change: 'added' | 'removed' | 'changed' | 'same';
+  fromWords: number;
+  toWords: number;
+};
+
+export type DraftChapterDiff = {
+  hunks: DiffHunk[];
+  totalAdditions: number;
+  totalDeletions: number;
+};
+
+export type DraftRestoreResult = {
+  /** Chapters whose text was written back. */
+  restored: string[];
+  /** Chapters that are not in the restored draft; their text was removed. */
+  removed: string[];
+  /** The draft holding the text as it was before the restore; null when there was no text. */
+  savedAs: number | null;
 };
 
 /** One output of a run, and where its content is now. */

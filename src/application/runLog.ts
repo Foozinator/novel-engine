@@ -15,6 +15,7 @@ import {
   PHASE_TYPE_ALIAS,
   PIPELINE_PHASES,
   PIPELINE_STATE_FILE,
+  isSafePathSegment,
   phaseTypeOutputs,
 } from '@domain/constants';
 import { archivePath } from './archives';
@@ -100,8 +101,6 @@ const PHASE_STATUS_SET = new Set<string>(['complete', 'pending-completion', 'act
 const RUN_ID = /^r[1-9]\d{0,8}$/;
 const PASS_ID = /^p[1-9]\d{0,8}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-/** A chapter folder name: one path segment, no dot-dot. */
-const CHAPTER_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 const MAX_TEXT = 2000;
 
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -127,12 +126,15 @@ function isOutput(x: unknown): boolean {
 function isChapterRef(x: unknown): boolean {
   return (
     isObj(x) &&
-    typeof x.slug === 'string' &&
-    CHAPTER_SLUG.test(x.slug) &&
-    !x.slug.includes('..') &&
+    isChapterFolderName(x.slug) &&
     isSha(x.sha256) &&
     isCount(x.words)
   );
+}
+
+/** A chapter folder name: one path segment that isn't hidden. */
+export function isChapterFolderName(x: unknown): x is string {
+  return isSafePathSegment(x) && !x.startsWith('.') && x.length <= 200;
 }
 
 /** `to` is an archive name of `path` (`source/x.md` → `source/x-v3.md`). */
@@ -210,6 +212,9 @@ function shapeProblem(x: Obj): string | null {
       if (!isPositive(x.draft)) return 'bad draft number';
       if (!isText(x.reason)) return 'bad text';
       return Array.isArray(x.chapters) && x.chapters.every(isChapterRef) ? null : 'bad chapters';
+    case 'drafted':
+      if (!isRunId(x.run)) return 'bad run id';
+      return isPositive(x.draft) ? null : 'bad draft number';
     case 'legacy-synced':
       return isShaOrNull(x.sha256) ? null : 'bad hash';
     default:
@@ -308,6 +313,7 @@ function apply(state: FoldState, ev: RunEvent, bookSlug: string): string | null 
       run.state = 'active';
       run.baseline = ev.baseline;
       run.startedAt = ev.at;
+      if (ev.draft !== undefined) run.draft = ev.draft;
       return null;
     }
     case 'deferred':
@@ -315,6 +321,8 @@ function apply(state: FoldState, ev: RunEvent, bookSlug: string): string | null 
       run.state = 'planned';
       delete run.baseline;
       delete run.startedAt;
+      // It starts again later, from whatever the manuscript is then.
+      delete run.draft;
       return null;
     case 'done': {
       if (run.state !== 'planned' && run.state !== 'active') return illegal;
@@ -328,6 +336,11 @@ function apply(state: FoldState, ev: RunEvent, bookSlug: string): string | null 
       run.doneAt = ev.at;
       return null;
     }
+    case 'drafted':
+      if (run.state !== 'planned' && run.state !== 'active') return illegal;
+      if (!state.drafts.some((d) => d.draft === ev.draft)) return `unknown draft ${ev.draft}`;
+      run.draft = ev.draft;
+      return null;
     case 'skipped':
       if (run.state !== 'planned' && run.state !== 'active' && run.state !== 'proposed') return illegal;
       run.state = 'skipped';
@@ -339,6 +352,7 @@ function apply(state: FoldState, ev: RunEvent, bookSlug: string): string | null 
       run.outputs = [];
       delete run.doneAt;
       delete run.skipReason;
+      delete run.draft;
       // A migrated run that was waiting for confirmation (null baseline)
       // isn't waiting any more once reopened: its action gate applies again.
       if (run.baseline === null) delete run.baseline;

@@ -1,4 +1,4 @@
-import type { IFileSystemService, IManuscriptImportService } from '@domain/interfaces';
+import type { IFileSystemService, IDraftService, IManuscriptImportService } from '@domain/interfaces';
 import type { ImportPreview, ImportCommitConfig, ImportResult, ImportSourceFormat } from '@domain/types';
 import { detectChapters, detectTitle, detectAuthor } from './import/ChapterDetector';
 import { PANDOC_SANDBOX_FLAG, pandocEnv } from './build/pandocRun';
@@ -24,6 +24,7 @@ export class ManuscriptImportService implements IManuscriptImportService {
   constructor(
     private fileSystem: IFileSystemService,
     private pandocPath: string,
+    private drafts?: Pick<IDraftService, 'take'>,
   ) {}
 
   async preview(filePath: string): Promise<ImportPreview> {
@@ -70,6 +71,13 @@ export class ManuscriptImportService implements IManuscriptImportService {
 
     // Advance status to 'first-draft' since we have a complete manuscript
     await this.fileSystem.updateBookMeta(bookSlug, { status: 'first-draft' });
+
+    // The manuscript as it came in is the first draft (#87).
+    try {
+      await this.drafts?.take(bookSlug, 'Imported manuscript');
+    } catch (err) {
+      console.warn('[ManuscriptImportService] Could not snapshot the imported manuscript:', err);
+    }
 
     const totalWordCount = config.chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
 

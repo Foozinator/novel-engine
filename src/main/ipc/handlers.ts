@@ -12,6 +12,7 @@ import type {
   IDatabaseService,
   IFileSystemService,
   IPipelineService,
+  IDraftService,
   IRunLogService,
   IBuildService,
   IRevisionQueueService,
@@ -69,6 +70,7 @@ import type {
   DataFolderInfo,
   PromptSyncResult,
   PromptSyncStatus,
+  DraftRef,
 } from '@domain/types';
 import { syncBooks } from '@app/syncBooks';
 import type { NotificationManager } from '../notifications';
@@ -87,6 +89,7 @@ export interface IpcServices {
   audit: IAuditService;
   pipeline: IPipelineService;
   runLog: IRunLogService;
+  drafts: IDraftService;
   build: IBuildService;
   usage: IUsageService;
   revisionQueue: IRevisionQueueService;
@@ -577,6 +580,28 @@ export function registerIpcHandlers(
 
   handle('pipeline:runs', (_, bookSlug: string) =>
     services.runLog.listRuns(bookSlug),
+  );
+
+  // === Drafts ===
+
+  const draftNumber = (value: unknown): number => {
+    if (!Number.isInteger(value) || (value as number) < 1) throw new Error('Not a draft number.');
+    return value as number;
+  };
+  const draftRef = (value: unknown): DraftRef => (value === 'current' ? value : draftNumber(value));
+
+  handle('drafts:list', (_, bookSlug: string) => services.drafts.list(bookSlug));
+
+  handle('drafts:compare', (_, bookSlug: string, from: number, to: DraftRef) =>
+    services.drafts.compare(bookSlug, draftNumber(from), draftRef(to)),
+  );
+
+  handle('drafts:diff', (_, bookSlug: string, from: number, to: DraftRef, chapterSlug: string) =>
+    services.drafts.chapterDiff(bookSlug, draftNumber(from), draftRef(to), chapterSlug),
+  );
+
+  handle('drafts:restore', (_, bookSlug: string, draft: number) =>
+    services.drafts.restore(bookSlug, draftNumber(draft)),
   );
 
   handle('pipeline:plan', (_, bookSlug: string) =>

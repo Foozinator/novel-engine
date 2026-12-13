@@ -26,6 +26,7 @@ import type {
   IDatabaseService,
   ISettingsService,
   IVersionService,
+  IDraftService,
   IRunLogService,
 } from '@domain/interfaces';
 import {
@@ -133,6 +134,7 @@ export class RevisionQueueService implements IRevisionQueueService {
     private settings: ISettingsService,
     private version: IVersionService,
     private runLog?: IRunLogService,
+    private drafts?: Pick<IDraftService, 'ensureDraftForRewriteFrom'>,
   ) {}
 
   onEvent(callback: (event: RevisionQueueEvent) => void): () => void {
@@ -844,6 +846,9 @@ export class RevisionQueueService implements IRevisionQueueService {
 
   /** Build Verity's context from the session's conversation and run the loop. */
   private async startRun(plan: RevisionPlan, session: RevisionSession, replayedReply?: string): Promise<void> {
+    // Snapshot the manuscript before the first session changes it (#87).
+    await this.snapshotBeforeRewrite(plan.bookSlug);
+
     const verity = await this.agents.load('Verity' as AgentName);
     const appSettings = await this.settings.load();
 
@@ -877,6 +882,16 @@ export class RevisionQueueService implements IRevisionQueueService {
 
     this.autoReplyCounts.delete(session.id);
     await this.runConversationLoop(session, plan, systemPrompt, model, appSettings, verity, replayedReply);
+  }
+
+  private async snapshotBeforeRewrite(bookSlug: string): Promise<void> {
+    if (!this.runLog || !this.drafts) return;
+    try {
+      const run = queuePlanRun(await this.runLog.load(bookSlug));
+      if (run) await this.drafts.ensureDraftForRewriteFrom(bookSlug, run.id);
+    } catch (err) {
+      console.warn('[RevisionQueueService] Could not snapshot the manuscript:', err);
+    }
   }
 
   private async runConversationLoop(

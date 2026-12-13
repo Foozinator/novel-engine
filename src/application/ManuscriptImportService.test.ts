@@ -100,4 +100,18 @@ describe('commit', () => {
 
     expect(fs.meta.status).toBe('first-draft');
   });
+
+  it('snapshots the imported manuscript as a draft, and imports even if that fails', async () => {
+    const take = vi.fn(async () => 1);
+    const withDrafts = new ManuscriptImportService(fs, '/fake/pandoc', { take });
+
+    await withDrafts.commit({ title: 'My Import', author: 'Auth', chapters });
+    expect(take).toHaveBeenCalledWith('my-import', 'Imported manuscript');
+
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    take.mockRejectedValue(new Error('disk full'));
+    await expect(withDrafts.commit({ title: 'My Import', author: 'Auth', chapters })).resolves.toMatchObject({
+      chapterCount: 3,
+    });
+  });
 });
