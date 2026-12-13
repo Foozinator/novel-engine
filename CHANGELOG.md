@@ -4,15 +4,31 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
-## [2026-12-13] — Declare esbuild so Dependabot lockfiles pass `npm ci`
+## [2026-12-13] — Refresh five more Dependabot bumps on current main
 
 ### Summary
 
-Every Dependabot PR since #207 fails at `npm ci` with `Missing: esbuild@0.28.2 from lock file`. vite 8 (pulled in by vitest 4) lists `esbuild` as an optional peer. npm 10.8.2 records a nested `node_modules/vitest/node_modules/esbuild` for it. Dependabot's npm writes a lockfile without that copy, so `npm ci` on the runner resolves a fresh 0.28.2 that the lock lacks. `esbuild` is now a direct devDependency, so the lockfile shape no longer depends on which npm writes it. vite 5 (Forge plugin) keeps its own nested esbuild 0.21.5.
+Dependabot PRs #208, #209, #210, #212 and #213 fail CI because their lockfiles were built against an older `main`. The same transitive bumps are applied here to a lockfile built from current `main`. #177 (Forge 8, archiver 8) and #211 (vite) are major upgrades and are not included.
 
 ### Changed
-- `package.json` — Added devDependency `esbuild` ^0.28.2.
-- `package-lock.json` — `esbuild` 0.28.2 at top level, vite 5's esbuild 0.21.5 nested under `node_modules/vite`; the nested `vitest/node_modules/esbuild` peer copy is gone.
+- `package-lock.json` — `@xmldom/xmldom` 0.8.15, `source-map-js` 1.3.0, `ip-address` 10.7.7, `js-yaml` 4.3.3, nested `brace-expansion` 2.0.2 → 2.1.8 (npm also moved the top-level 1.x copy from 1.1.12 to 1.1.22).
+
+---
+
+## [2026-12-12] — Fix `npm run serve` and restore the channel guard tests (#73)
+
+### Summary
+
+`npm run serve` crashed on a missing module. The #73 branch was written before #155 deleted `scripts/ensure-native-abi.js`, and the merge kept the `serve` script's call to it without a conflict. The live checks for #73 started the server with `node .vite/server/main.cjs` directly, so none of them ran the documented command. This entry fixes the script and restores the full `channelGuard` test file, which was left uncommitted on an old branch snapshot and never reached `main`.
+
+### Fixed
+- `package.json` — `serve` runs `node .vite/server/main.cjs` and no longer calls the deleted `scripts/ensure-native-abi.js`. better-sqlite3 13 is N-API, so Node needs no rebuild. Checked by running `npm run serve` on empty data and state folders: it listens and redirects to the login page.
+
+### Added
+- `src/server/channelGuard.test.ts` — Replaces the 17-line file with the full guard suite: `isInside` (including symlinks, Unix only), the channels refused on the host, the channels refused for returning server paths, the silent window controls, upload-only manuscript and series previews, the import-folder limit for data-folder import, `allowWebFetch` pinned to the deployment setting, and pass-through for other channels.
+
+### Changed
+- `docs/architecture/ARCHITECTURE.md` — The `npm run serve` row no longer says it rebuilds better-sqlite3.
 
 ### Architecture Impact
 None — no wiring changes.
