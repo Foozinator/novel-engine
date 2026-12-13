@@ -7,9 +7,11 @@ import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { nanoid } from 'nanoid';
 
 import type { IClaudeClient, IModelProvider, IDatabaseService } from '@domain/interfaces';
-import type { AppSettings, MessageRole, QuotaSnapshot, StreamEvent, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
+import type { AppSettings, MessageRole, QuotaSnapshot, StreamEvent, ToolUseInfo, StreamUsage, ProviderCapability, ProviderId } from '@domain/types';
+import { SUBAGENT_TOOL_NAMES } from '@domain/toolReport';
 import { CHARS_PER_TOKEN, CLAUDE_CLI_AGENT_TOOLS, CLAUDE_CLI_PROVIDER_ID, buildClaudeCliAllowedTools, isSafePathSegment } from '@domain/constants';
 import { StreamSessionTracker } from './StreamSessionTracker';
+import { subagentOutcome, toolErrorText, toolTarget } from './toolResults';
 import { parseRateLimitEvent } from './quota';
 import { agentRunEnv, buildAgentSettings, resolveExecutable } from './agentRun';
 import { startBookToolsServer, type BookToolsServer } from './bookToolsServer';
@@ -620,6 +622,26 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
     this.quotaListener = listener;
   }
 
+  /** Reports `permission_denials` entries not already marked as refused. */
+  private reportDenials(
+    denials: unknown,
+    tracker: StreamSessionTracker,
+    onEvent: (event: StreamEvent) => void,
+  ): void {
+    if (!Array.isArray(denials)) return;
+    for (const denial of denials as Array<Record<string, unknown> | null>) {
+      const toolId = denial?.tool_use_id;
+      const toolName = denial?.tool_name;
+      if (typeof toolId !== 'string' || typeof toolName !== 'string' || tracker.isRefused(toolId)) continue;
+      tracker.markRefused(toolId);
+      const target = toolTarget(denial?.tool_input);
+      onEvent({
+        type: 'toolUse',
+        tool: { toolName, toolId, status: 'error', refused: true, ...(target ? { target } : {}) },
+      });
+    }
+  }
+
   private processStreamEvent(
     event: Record<string, unknown>,
     tracker: StreamSessionTracker,
@@ -636,6 +658,10 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
 
     // === result — final summary with token usage ===
     if (eventType === 'result') {
+      // Listed on success and failure alike. Normally each was already marked
+      // as it happened; this catches any that weren't.
+      this.reportDenials(event.permission_denials, tracker, onEvent);
+
       // The CLI emits a `result` event even on failure (subtype
       // "error_max_turns" / "error_during_execution", is_error: true) and then
       // exits non-zero. Treating those as success previously emitted a `done`
@@ -703,9 +729,15 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
       const contentBlocks = message.content as Array<Record<string, unknown>> | undefined;
       if (!contentBlocks || !Array.isArray(contentBlocks)) return;
 
+      // Set on messages from inside a subagent: the Agent call's tool_use id.
+      const parentToolId = typeof event.parent_tool_use_id === 'string' ? event.parent_tool_use_id : undefined;
+
       for (const block of contentBlocks) {
         const blockType = block.type as string | undefined;
         if (!blockType) continue;
+
+        // A subagent's thinking and text are its own; only its tool calls are shown.
+        if (parentToolId && blockType !== 'tool_use') continue;
 
         if (blockType === 'thinking') {
           const thinking = block.thinking as string ?? '';
@@ -766,7 +798,16 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
           // Register tool meta (keyed by tool_use_id) so the tool_result can
           // recover the name and input file path even with parallel tool calls
           // or missing tool_use_result metadata.
-          tracker.registerTool(toolId, toolName, filePath);
+          const target = toolTarget(input);
+          const label = SUBAGENT_TOOL_NAMES.includes(toolName) && typeof input.description === 'string'
+            ? input.description
+            : undefined;
+          const context = {
+            ...(target ? { target } : {}),
+            ...(label ? { label } : {}),
+            ...(parentToolId ? { parentToolId } : {}),
+          };
+          tracker.registerTool(toolId, toolName, filePath, context);
 
           // Start tool timestamp
           tracker.startTool(toolId);
@@ -774,7 +815,7 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
           // Emit tool started event
           onEvent({
             type: 'toolUse',
-            tool: { toolName, toolId, filePath, status: 'started' },
+            tool: { toolName, toolId, filePath, status: 'started', ...context },
           });
 
           // Infer progress stage from tool use
@@ -822,11 +863,23 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
           tracker.touchFile(filePath);
         }
 
-        const toolInfo = {
+        const isSubagent = SUBAGENT_TOOL_NAMES.includes(currentToolName);
+        const subagent = isSubagent ? subagentOutcome(isErrorResult, block.content, toolResultMeta) : {};
+        // A subagent that ran out of turns returns a normal result.
+        const failed = isErrorResult || subagent.outcome === 'failed' || subagent.outcome === 'turn-limit';
+        const error = failed ? subagent.note ?? toolErrorText(block.content) : undefined;
+
+        const toolInfo: ToolUseInfo = {
           toolName: currentToolName,
           toolId: toolUseId,
           filePath,
-          status: 'complete' as const,
+          status: failed ? 'error' : 'complete',
+          ...(registered?.target ? { target: registered.target } : {}),
+          ...(registered?.label ? { label: registered.label } : {}),
+          ...(registered?.parentToolId ? { parentToolId: registered.parentToolId } : {}),
+          ...(subagent.outcome ? { outcome: subagent.outcome } : {}),
+          ...(error ? { error } : {}),
+          ...(tracker.isRefused(toolUseId) ? { refused: true } : {}),
         };
 
         // Emit tool complete event
@@ -852,6 +905,12 @@ export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
 
     // === system — CLI initialization info (useful for diagnostics) ===
     if (eventType === 'system') {
+      // Arrives before the refused call's tool_result.
+      if (event.subtype === 'permission_denied' && typeof event.tool_use_id === 'string') {
+        tracker.markRefused(event.tool_use_id);
+        return;
+      }
+
       // The init event names the concrete model an alias resolved to
       // (`opus` → `claude-opus-5-5`). Report it once so the UI can show it and
       // usage can be priced against it.

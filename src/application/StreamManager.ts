@@ -1,6 +1,7 @@
 import type { IDatabaseService, IUsageService } from '@domain/interfaces';
-import type { ActiveStreamInfo, AgentName, FileTouchMap, ProgressStage, StreamEvent } from '@domain/types';
+import type { ActiveStreamInfo, AgentName, FileTouchMap, ProgressStage, RunToolReport, StreamEvent } from '@domain/types';
 import { pickStreamUsage } from './streamUsage';
+import { EMPTY_TOOL_REPORT, addToolToReport, hasToolReport } from '@domain/toolReport';
 
 /**
  * Parameters needed to start a managed stream.
@@ -84,6 +85,7 @@ export class StreamManager {
       filesTouched: {},
       thinkingBuffer: '',
       textBuffer: '',
+      toolReport: EMPTY_TOOL_REPORT,
     });
 
     // Emit callStart so the activity monitor knows what's happening
@@ -93,6 +95,7 @@ export class StreamManager {
     let responseBuffer = '';
     let thinkingBuffer = '';
     let changedFiles: string[] = [];
+    let toolReport: RunToolReport = EMPTY_TOOL_REPORT;
 
     // Pending async hook — tracked so we can await it before forwarding
     // the terminal event (done/error) to the caller. This ensures
@@ -109,7 +112,7 @@ export class StreamManager {
           stream.progressStage = event.stage;
         }
         if (event.type === 'toolDuration') {
-          if (event.tool.filePath && (event.tool.toolName === 'Write' || event.tool.toolName === 'Edit')) {
+          if (event.tool.status !== 'error' && event.tool.filePath && (event.tool.toolName === 'Write' || event.tool.toolName === 'Edit')) {
             const current = stream.filesTouched[event.tool.filePath] ?? 0;
             stream.filesTouched[event.tool.filePath] = current + 1;
           }
@@ -126,6 +129,9 @@ export class StreamManager {
       } else if (event.type === 'thinkingDelta') {
         thinkingBuffer += event.text;
         if (stream) stream.thinkingBuffer = thinkingBuffer;
+      } else if (event.type === 'toolUse') {
+        toolReport = addToolToReport(toolReport, event.tool);
+        if (stream) stream.toolReport = toolReport;
       } else if (event.type === 'filesChanged' && trackFilesChanged) {
         // Accumulate rather than replace — multiple filesChanged events may fire
         // (e.g. one per tool call in Ollama, or one final batch from Claude CLI)
@@ -141,6 +147,7 @@ export class StreamManager {
           role: 'assistant',
           content: responseBuffer,
           thinking: thinkingBuffer,
+          ...(hasToolReport(toolReport) ? { toolReport } : {}),
         });
 
         // Record token usage
@@ -227,6 +234,7 @@ export class StreamManager {
     sessionId: string;
     progressStage: ProgressStage;
     filesTouched: FileTouchMap;
+    toolReport?: RunToolReport;
   } | null {
     const stream = this.activeStreams.get(conversationId);
     if (!stream) return null;
@@ -237,6 +245,7 @@ export class StreamManager {
       sessionId: stream.sessionId,
       progressStage: stream.progressStage,
       filesTouched: stream.filesTouched,
+      toolReport: stream.toolReport && hasToolReport(stream.toolReport) ? stream.toolReport : undefined,
     };
 
     this.activeStreams.delete(conversationId);

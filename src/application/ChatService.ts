@@ -617,6 +617,7 @@ export class ChatService implements IChatService {
             ? aborted.textBuffer + '\n\n---\n*[Aborted by user]*'
             : '*[Aborted by user — no response received]*',
           thinking: aborted.thinkingBuffer,
+          ...(aborted.toolReport ? { toolReport: aborted.toolReport } : {}),
         });
       }
 

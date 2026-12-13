@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import { createHash } from 'crypto';
 import type {
+  RunToolReport,
   RevisionPlan,
   RevisionSession,
   RevisionSessionStatus,
@@ -16,6 +17,7 @@ import type {
   Run,
   RunLog,
 } from '@domain/types';
+import { EMPTY_TOOL_REPORT, addToolToReport, hasToolReport } from '@domain/toolReport';
 import type {
   IRevisionQueueService,
   IFileSystemService,
@@ -894,6 +896,7 @@ export class RevisionQueueService implements IRevisionQueueService {
 
     let responseBuffer = replayedReply ?? '';
     let thinkingBuffer = '';
+    let toolReport: RunToolReport = EMPTY_TOOL_REPORT;
 
     // A replayed reply is Verity's saved last message: skip the call and go straight to the gate.
     if (replayedReply === undefined) {
@@ -919,6 +922,9 @@ export class RevisionQueueService implements IRevisionQueueService {
             this.emit({ type: 'session:streamEvent', sessionId: session.id, event, conversationId: session.conversationId ?? undefined });
 
             switch (event.type) {
+              case 'toolUse':
+                toolReport = addToolToReport(toolReport, event.tool);
+                break;
               case 'textDelta':
                 responseBuffer += event.text;
                 session.response += event.text;
@@ -934,6 +940,7 @@ export class RevisionQueueService implements IRevisionQueueService {
                   role: 'assistant',
                   content: responseBuffer,
                   thinking: thinkingBuffer,
+                  ...(hasToolReport(toolReport) ? { toolReport } : {}),
                 });
                 break;
               case 'error':

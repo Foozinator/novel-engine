@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import type { StreamEvent, ToolUseInfo, ContextDiagnostics, AgentName } from '@domain/types';
+import type { StreamEvent, ToolUseInfo, ContextDiagnostics, AgentName, RunToolReport } from '@domain/types';
+import { EMPTY_TOOL_REPORT, addToolToReport, formatToolSummary } from '@domain/toolReport';
 import { CHARS_PER_TOKEN, AGENT_REGISTRY, formatModelLabel } from '@domain/constants';
+
+/** Marks an entry as coming from inside a subagent. */
+function subagentPrefix(tool: ToolUseInfo): string {
+  return tool.parentToolId ? '\u21B3 ' : '';
+}
 
 type CliActivityEntryKind =
   | 'spawn'
@@ -64,6 +70,7 @@ export type CliCall = {
   sessionOutputTokens: number;
   sessionThinkingTokens: number;
   callElapsedMs: number;
+  toolReport: RunToolReport;
   toolUseCount: number;
   toolUseBreakdown: Record<string, number>;
   diagnostics: ContextDiagnostics | null;
@@ -188,6 +195,7 @@ function createCall(callId: string, conversationId: string, meta: CallMeta): Cli
     callElapsedMs: 0,
     toolUseCount: 0,
     toolUseBreakdown: {},
+    toolReport: EMPTY_TOOL_REPORT,
     diagnostics: null,
     _nextEntryId: 0,
   };
@@ -477,6 +485,7 @@ export const useCliActivityStore = create<CliActivityState>((set, get) => ({
 
       case 'toolUse': {
         const { tool } = event;
+        updated = { ...updated, toolReport: addToolToReport(updated.toolReport, tool) };
         if (tool.status === 'started') {
           const now = Date.now();
           const span: PhaseSpan = { label: `Tool: ${tool.toolName}`, startedAt: now, endedAt: null, durationMs: null };
@@ -492,7 +501,8 @@ export const useCliActivityStore = create<CliActivityState>((set, get) => ({
             },
           };
           const fileInfo = tool.filePath ? ` \u2192 ${tool.filePath}` : '';
-          updated = pushEntry(updated, 'tool-start', `${tool.toolName}${fileInfo}`, { tool });
+          const label = tool.label ? `: ${tool.label}` : '';
+          updated = pushEntry(updated, 'tool-start', `${subagentPrefix(tool)}${tool.toolName}${label}${fileInfo}`, { tool });
         } else if (tool.status === 'complete') {
           const now = Date.now();
           if (updated._currentPhaseIndex !== null && updated.phases[updated._currentPhaseIndex]) {
@@ -504,7 +514,7 @@ export const useCliActivityStore = create<CliActivityState>((set, get) => ({
             updated = { ...updated, phases: updatedPhases, _currentPhaseIndex: null };
           }
           const fileInfo = tool.filePath ? ` \u2192 ${tool.filePath}` : '';
-          updated = pushEntry(updated, 'tool-complete', `${tool.toolName} done${fileInfo}`, { tool });
+          updated = pushEntry(updated, 'tool-complete', `${subagentPrefix(tool)}${tool.toolName} done${fileInfo}`, { tool });
           updated = { ...updated, currentToolName: null };
         } else if (tool.status === 'error') {
           const now = Date.now();
@@ -516,7 +526,12 @@ export const useCliActivityStore = create<CliActivityState>((set, get) => ({
             updatedPhases[updated._currentPhaseIndex] = phase;
             updated = { ...updated, phases: updatedPhases, _currentPhaseIndex: null };
           }
-          updated = pushEntry(updated, 'tool-error', `${tool.toolName} failed`, { tool });
+          const what = tool.refused ? 'refused' : 'failed';
+          const target = tool.target ? ` \u2192 ${tool.target}` : '';
+          updated = pushEntry(updated, 'tool-error', `${subagentPrefix(tool)}${tool.toolName} ${what}${target}`, {
+            tool,
+            detail: tool.error,
+          });
           updated = { ...updated, currentToolName: null };
         }
         break;
@@ -543,7 +558,9 @@ export const useCliActivityStore = create<CliActivityState>((set, get) => ({
         };
 
         const durationStr = formatDuration(finalElapsed);
-        updated = pushEntry(updated, 'done', `Complete in ${durationStr}`, {
+        // Only Claude CLI reports failures, so a clean run claims nothing.
+        const problems = updated.toolReport.failures.length > 0 ? `. ${formatToolSummary(updated.toolReport)}` : '';
+        updated = pushEntry(updated, 'done', `Complete in ${durationStr}${problems}`, {
           tokens: {
             input: event.inputTokens,
             output: event.outputTokens,

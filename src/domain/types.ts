@@ -361,6 +361,7 @@ export type Message = {
   content: string;
   thinking: string;        // extended thinking content (empty if disabled)
   timestamp: string;       // ISO date
+  toolReport?: RunToolReport; // assistant messages of runs with failures, refusals or subagents
 };
 
 export type ConversationPurpose = 'pipeline' | 'voice-setup' | 'author-profile' | 'pitch-room' | 'hot-take' | 'adhoc-revision' | 'helper';
@@ -427,6 +428,35 @@ export type ToolUseInfo = {
   toolId: string;          // the tool_use_id from the CLI
   filePath?: string;       // resolved file path (for file operations)
   status: 'started' | 'running' | 'complete' | 'error';
+  target?: string;         // path, URL, command or query the call acts on
+  error?: string;          // the tool's error text, when status is 'error'
+  refused?: boolean;       // the call was denied by a permission rule
+  parentToolId?: string;   // set on calls made inside a subagent: the Agent call's toolId
+  label?: string;          // Agent calls: the subagent's task description
+  outcome?: SubagentOutcome; // Agent calls: how the subagent ended
+};
+
+export type SubagentOutcome = 'completed' | 'failed' | 'turn-limit';
+
+export type ToolFailure = {
+  toolId: string;
+  toolName: string;
+  target?: string;
+  error?: string;
+  refused: boolean;
+  parentToolId?: string;
+};
+
+export type SubagentRun = {
+  toolId: string;
+  label?: string;
+  outcome?: SubagentOutcome;  // absent when the CLI never reported one
+};
+
+/** Failed and refused tool calls of one run, and the subagents it started. */
+export type RunToolReport = {
+  failures: ToolFailure[];
+  subagents: SubagentRun[];
 };
 
 // === Progress Stage ===
@@ -600,6 +630,7 @@ export type ActiveStreamInfo = {
   filesTouched: FileTouchMap;     // accumulated file touches
   thinkingBuffer: string;        // accumulated thinking text so far (for recovery after reload)
   textBuffer: string;            // accumulated response text so far (for recovery after reload)
+  toolReport?: RunToolReport;    // failures and subagents so far (for recovery after reload)
 };
 
 // === Model Providers ===

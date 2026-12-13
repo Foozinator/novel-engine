@@ -87,6 +87,21 @@ describe('conversations', () => {
 });
 
 describe('messages', () => {
+  it('round-trips a tool report and leaves it off messages without one', () => {
+    const conv = makeConversation(db);
+    const toolReport = {
+      failures: [{ toolId: 't', toolName: 'Edit', error: 'String to replace not found', refused: false }],
+      subagents: [],
+    };
+
+    db.saveMessage({ conversationId: conv.id, role: 'assistant', content: 'a', thinking: '', toolReport });
+    db.saveMessage({ conversationId: conv.id, role: 'assistant', content: 'b', thinking: '' });
+
+    const [withReport, without] = db.getMessages(conv.id);
+    expect(withReport.toolReport).toEqual(toolReport);
+    expect(without).not.toHaveProperty('toolReport');
+  });
+
   it('saveMessage assigns a nanoid and round-trips role, content, and thinking', () => {
     const conv = makeConversation(db);
     const saved = makeMessage(db, conv.id, {
