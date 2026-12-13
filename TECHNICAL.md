@@ -200,7 +200,7 @@ All user data lives outside the app bundle, in the **data folder**. The default 
 | Layer | Technology | Version |
 |-------|------------|---------|
 | Shell | [Electron](https://www.electronjs.org/) via [Electron Forge](https://www.electronforge.io/) | 45 / 8.0 |
-| Bundler | [Vite](https://vitejs.dev/) (Forge plugin) | 5.x |
+| Bundler | [Vite](https://vitejs.dev/) (Forge plugin) | 8.x |
 | UI | [React](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) | 18.3 / ~5.5 |
 | Styling | [Tailwind CSS](https://tailwindcss.com/) + [Typography plugin](https://github.com/tailwindlabs/tailwindcss-typography) | 4.x |
 | Typography | [Fraunces](https://fontsource.org/fonts/fraunces) · Inter · JetBrains Mono (Fontsource) | 5.x |

@@ -518,7 +518,7 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Layer | Technology | Version |
 |-------|-----------|---------|
 | Shell | Electron | 45.5.0 |
-| Bundler | Vite (via Electron Forge) | ^5.4.21 |
+| Bundler | Vite (via Electron Forge) | ^8.4.2 |
 | Framework | React | ^18.3.0 |
 | Language | TypeScript | ~5.5.0 |
 | Styling | Tailwind CSS | ^4.0.0 |

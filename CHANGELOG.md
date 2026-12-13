@@ -4,6 +4,26 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Vite 8
+
+### Summary
+
+Upgrades Vite 5.4.21 to 8.4.2 (supersedes Dependabot #232, which failed at install because `@vitejs/plugin-react` 4 does not support vite 8). `@vitejs/plugin-react` moves to 6.3.1. The tree now has one vite: Forge 8's Vite plugin and vitest 4 both use it, where before vitest carried its own nested vite 8. No config changes were needed. Vite 8 builds with Rolldown, and the existing `rollupOptions` entries still apply. Checked on Node 22: lint, tests, `build:server` (server bundle and web renderer), `npm run package` (asar holds `index.cjs`, `preload.cjs` and the renderer), and a live start with a throwaway data folder, where the renderer mounted and the onboarding screen rendered with Tailwind styling and fonts intact.
+
+### Changed
+- `package.json` — `vite` ^5.4.21 → ^8.4.2; `@vitejs/plugin-react` ^4.3.0 → ^6.3.1.
+- `package-lock.json` — Regenerated; a single vite 8.4.2, esbuild 0.28.2 only.
+- `TECHNICAL.md`, `docs/architecture/ARCHITECTURE.md` — Vite version.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+- Vite prints a notice that the `vite.*.config.ts` files use ESM syntax in a CommonJS file. It affects a future default config loader, not this build. Fix later with `.mts` names or `"type": "module"`.
+- Not checked: Windows packaging, `npm run make`, and the headless server running (only its build).
+
+---
+
 ## [2026-12-13] — Electron Forge 8
 
 ### Summary
