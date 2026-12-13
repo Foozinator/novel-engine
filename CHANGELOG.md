@@ -4,6 +4,24 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — Declare esbuild so Dependabot lockfiles pass `npm ci`
+
+### Summary
+
+Every Dependabot PR since #207 fails at `npm ci` with `Missing: esbuild@0.28.2 from lock file`. vite 8 (pulled in by vitest 4) lists `esbuild` as an optional peer. npm 10.8.2 records a nested `node_modules/vitest/node_modules/esbuild` for it. Dependabot's npm writes a lockfile without that copy, so `npm ci` on the runner resolves a fresh 0.28.2 that the lock lacks. `esbuild` is now a direct devDependency, so the lockfile shape no longer depends on which npm writes it. vite 5 (Forge plugin) keeps its own nested esbuild 0.21.5.
+
+### Changed
+- `package.json` — Added devDependency `esbuild` ^0.28.2.
+- `package-lock.json` — `esbuild` 0.28.2 at top level, vite 5's esbuild 0.21.5 nested under `node_modules/vite`; the nested `vitest/node_modules/esbuild` peer copy is gone.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-12] — Headless server: fixes from the live browser check (#73)
 
 ### Summary
