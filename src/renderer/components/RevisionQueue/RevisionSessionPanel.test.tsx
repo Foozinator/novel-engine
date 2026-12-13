@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { RevisionSessionPanel } from './RevisionSessionPanel';
+import { useRevisionQueueEvents } from '../../hooks/useRevisionQueueEvents';
 import { useRevisionQueueStore } from '../../stores/revisionQueueStore';
 import { useBookStore } from '../../stores/bookStore';
 import { useCliActivityStore } from '../../stores/cliActivityStore';
@@ -175,6 +176,48 @@ describe('RevisionSessionPanel', () => {
   it('streams live response text for the active session', () => {
     renderApp(<RevisionSessionPanel />, {
       stores: seedPanel({ activeSessionId: 's1', streamingResponse: 'Rewriting scene two' }),
+    });
+
+    expect(screen.getByText('Rewriting scene two')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['without thinking', ''],
+    ['with thinking', 'Weighing the pacing'],
+  ])('shows the reply once at a gate, %s, and streams the next one (#197)', async (_name, thinking) => {
+    function PanelWithEvents() {
+      useRevisionQueueEvents();
+      return <RevisionSessionPanel />;
+    }
+    const session = makeRevisionSession({ id: 's1', status: 'running', conversationId: 'conv-1' });
+    const { bridge } = renderApp(<PanelWithEvents />, {
+      stores: [
+        [useRevisionQueueStore, { plan: makeRevisionPlan({ sessions: [session] }), planId: 'plan-1', viewingSessionId: 's1', activeSessionId: 's1' }],
+        [useBookStore, { activeSlug: 'test-book' }],
+      ],
+    });
+    bridge.chat.getMessages.mockResolvedValue([
+      makeMessage({ id: 'm1', role: 'assistant', content: 'Shall I proceed?', thinking }),
+    ]);
+
+    act(() => {
+      if (thinking) bridge.emit('revision:event', { type: 'session:thinking', sessionId: 's1', text: thinking });
+      bridge.emit('revision:event', { type: 'session:chunk', sessionId: 's1', text: 'Shall I proceed?' });
+    });
+    await act(async () => {
+      bridge.emit('revision:event', { type: 'session:gate', sessionId: 's1', gateText: 'Proceed?', gateKind: 'confirm' });
+    });
+
+    expect(bridge.chat.getMessages).toHaveBeenCalledWith('conv-1');
+    expect(screen.getAllByText('Shall I proceed?')).toHaveLength(1);
+    expect(screen.queryAllByRole('button', { name: /thinking/i })).toHaveLength(thinking ? 1 : 0);
+    expect(screen.queryByText('Verity is working...')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    });
+    act(() => {
+      bridge.emit('revision:event', { type: 'session:chunk', sessionId: 's1', text: 'Rewriting scene two' });
     });
 
     expect(screen.getByText('Rewriting scene two')).toBeInTheDocument();

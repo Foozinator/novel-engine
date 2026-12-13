@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-12 (#73)
+> Last updated: 2026-12-13 (#197)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`, which is the Electron preload on desktop and the web bridge (`bridge/web.ts`) in a browser served by the headless server (#73). `main.tsx` installs the web bridge when `window.novelEngine` is missing, then imports `App`, so no module reads the runtime before it is set.
 
@@ -687,7 +687,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | `RevisionQueueModal.tsx` | Floating revision queue panel (expanded / minimized bar / other-book badge). Expanded panel is anchored right and resizable from its left edge via `useResizeHandle` (480 px min, viewport − 32 px max, default 600 px, persisted under `novel-engine:revision-queue-width`; double-click resets). |
 | `SessionCard.tsx` | Individual revision session display |
 | `TaskProgress.tsx` | Task completion progress bar |
-| `RevisionSessionPanel.tsx` | Expanded session detail panel. Gate bar: `confirm` → Approve, Approve All, Mark Complete, Skip; `choice` → Mark Complete, Skip, and a typed answer (no quick approvals). |
+| `RevisionSessionPanel.tsx` | Expanded session detail panel. Gate bar: `confirm` → Approve, Approve All, Mark Complete, Skip; `choice` → Mark Complete, Skip, and a typed answer (no quick approvals). The live streaming bubble is hidden at a gate; the saved message shows the reply. |
 | `QueueControls.tsx` | Queue mode selector (auto modes answer yes/no stops; choices pause), run/pause buttons |
 | `index.ts` | Barrel export |
 

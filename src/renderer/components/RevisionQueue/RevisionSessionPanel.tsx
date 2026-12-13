@@ -728,6 +728,7 @@ function SessionPanel() {
   const panelMessages = useRevisionQueueStore(s => s.panelMessages);
   const streamingResponse = useRevisionQueueStore(s => s.streamingResponse);
   const streamingThinking = useRevisionQueueStore(s => s.streamingThinking);
+  const gateSessionId = useRevisionQueueStore(s => s.gateSessionId);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -780,7 +781,8 @@ function SessionPanel() {
           <MessageBubble key={msg.id} message={msg} />
         ))}
 
-        {isActive && <StreamingBubble />}
+        {/* At a gate the reply is already among the saved messages; the buffers clear on answer (#197). */}
+        {isActive && gateSessionId !== session.id && <StreamingBubble />}
 
         {!isActive && panelMessages.length === 0 && !session.conversationId && session.status === 'pending' && (
           <div className="flex items-center justify-center h-full text-sm text-zinc-500">
