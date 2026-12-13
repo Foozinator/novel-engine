@@ -119,6 +119,10 @@ These appear in the phase header and on the spine's current-phase card:
 
 **Start Auto Draft** has Verity write the draft chapter by chapter, following the scene outline. After each chapter, the secondary model (section 15) audits it, and Verity runs a fix pass when the audit finds moderate or heavy problems. Every three chapters, Lumen updates the motif ledger. **Stop Auto Draft** (click twice) stops it. If a call fails, the run pauses and **Retry Auto Draft** resumes it. When the draft is complete, review it and click **Mark done**. Auto Draft isn't available when you use Spur in a browser; use **Draft next chapter** (section 20).
 
+### Add a Pass
+
+**Add a pass** (under the spine) inserts another round before the step you're on: **Read**, **Assess**, **Revision pass** or **Copy edit pass**. Nothing is reverted. If you were midway through a step, it waits and the new pass starts first. Added steps appear on the spine between the usual phases, numbered ("Read 3"), and use the same agent as their phase. Finished passes of one kind collapse into one row with a count (×2). **Confirm & advance** and **Mark done** work on an added step as on any other. You can't revert an added pass. A pass an agent proposes shows **Approve** and **Decline**. Each agent's chat is told which step it is and which earlier reports to read (an assessment gets every reader report since the last one). Opening the book in an older version of the app drops added passes from the plan.
+
 ### Earlier Reports Are Kept
 
 When Ghostlight, Lumen, Sable or Forge starts a new pipeline run, the app first saves the previous output under the next free number: `reader-report-v1.md`, `reader-report-v2.md` and so on (also `dev-report-vN.md`, `project-tasks-vN.md`, `revision-prompts-vN.md` and `session-handoffs-vN/`). **Complete Revision** does the same. The file without a number is always the newest. Saved versions are never deleted. Agents don't rename or move reports; the app does it.

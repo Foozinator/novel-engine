@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ChapterJobStatus, PipelinePhase } from '@domain/types';
+import type { ChapterJobStatus, PipelinePhase, PlanRun } from '@domain/types';
 import { usePipelineStore } from '../../stores/pipelineStore';
 import { useViewStore } from '../../stores/viewStore';
 import { useChatStore } from '../../stores/chatStore';
@@ -74,6 +74,8 @@ export type PhaseActionState = {
 export function usePhaseAction(
   phase: PipelinePhase | null,
   activeSlug: string,
+  /** The run of an added pass this phase row stands for; its own conversation and "Start …" label. */
+  addedRun: PlanRun | null = null,
 ): PhaseActionState {
   const { confirmPhaseAdvancement, completeRevision } = usePipelineStore();
   const autoDraftSession = useAutoDraftStore((s) =>
@@ -130,7 +132,10 @@ export function usePhaseAction(
     if (!phase?.agent) return;
     const { conversations, createConversation, setActiveConversation } = useChatStore.getState();
     const existing = conversations.find(
-      (c) => c.agentName === phase.agent && c.pipelinePhase === phase.id,
+      (c) =>
+        c.agentName === phase.agent &&
+        c.pipelinePhase === phase.id &&
+        (addedRun ? c.runId === addedRun.id : true),
     );
     if (existing) {
       await setActiveConversation(existing.id);
@@ -290,7 +295,7 @@ export function usePhaseAction(
       primary = { label: 'Open Revision Queue', icon: 'play', onClick: openRevisionQueue };
     } else {
       primary = {
-        label: PHASE_ACTION_LABELS[phase.id] ?? 'Open conversation',
+        label: addedRun ? `Start ${addedRun.label}` : (PHASE_ACTION_LABELS[phase.id] ?? 'Open conversation'),
         icon: 'play',
         onClick: () => void handlePrimaryAction(),
       };

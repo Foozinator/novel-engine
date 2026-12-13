@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PipelinePhase } from '@domain/types';
+import type { PipelinePhase, PlanRun } from '@domain/types';
 import { useBookStore } from '../../stores/bookStore';
 import { usePipelineStore } from '../../stores/pipelineStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -10,6 +10,8 @@ import { Icon } from '../common/Icon';
 import { PhaseDot, PhaseNode } from './PhaseNode';
 import { STAGES } from './stages';
 import { usePhaseAction } from './usePhaseAction';
+import { AddPassMenu, CollapsedPassRow, ProposedRunRow } from './PassRows';
+import { currentPlanRun, stageRows, type SpineRow } from './spineRows';
 import { coverUrl } from '../../utils/assetUrl';
 
 const SPINE_DEFAULT = 282;
@@ -68,11 +70,14 @@ const SECONDARY_BTN_CLASS =
 function CurrentPhaseCard({
   phase,
   activeSlug,
+  addedRun = null,
 }: {
   phase: PipelinePhase;
   activeSlug: string;
+  /** Set when the current run is an added pass. */
+  addedRun?: PlanRun | null;
 }): React.ReactElement {
-  const action = usePhaseAction(phase, activeSlug);
+  const action = usePhaseAction(phase, activeSlug, addedRun);
 
   return (
     <div className="mx-3 mb-1 ml-[44px] mt-0.5 rounded-[10px] border border-ne-brass/35 bg-ne-bg2 p-2.5">
@@ -139,7 +144,7 @@ function CurrentPhaseCard({
  * the workbench header.
  */
 export function PipelineSpine(): React.ReactElement {
-  const { phases } = usePipelineStore();
+  const { phases, plan } = usePipelineStore();
   const { activeSlug, books, totalWordCount } = useBookStore();
   const { selectedPhaseId, selectPhase } = useWorkspaceStore();
   const [coverError, setCoverError] = useState(false);
@@ -166,15 +171,31 @@ export function PipelineSpine(): React.ReactElement {
 
   const book = books.find((b) => b.slug === activeSlug) ?? null;
 
-  // Overall progress — same derivation as Library BookCard / Dashboard PipelineCard
-  const total = phases.length;
-  const completed = phases.filter((p) => p.status === 'complete').length;
+  // Overall progress. With a plan, every run counts (added passes too); proposed ones don't until approved.
+  const planned = plan.filter((r) => r.state !== 'proposed');
+  const total = plan.length > 0 ? planned.length : phases.length;
+  const completed =
+    plan.length > 0
+      ? planned.filter((r) => r.state === 'done' || r.state === 'skipped').length
+      : phases.filter((p) => p.status === 'complete').length;
   const isComplete = total > 0 && completed === total;
-  const currentPhase =
-    phases.find((p) => p.status === 'active' || p.status === 'pending-completion') ?? null;
-  const currentIdx = currentPhase ? phases.findIndex((p) => p.id === currentPhase.id) : -1;
-  const phaseNumber = currentIdx >= 0 ? currentIdx + 1 : isComplete ? total : completed + 1;
-  const phaseById = new Map(phases.map((p) => [p.id, p]));
+  const phaseNumber = isComplete ? total : completed + 1;
+  const current = currentPlanRun(plan);
+  const currentAdded = current && !current.legacyPhase ? current : null;
+  const currentPhaseId = plan.length > 0 ? null : (phases.find((p) => p.status === 'active' || p.status === 'pending-completion')?.id ?? null);
+
+  const stages = STAGES.map((stage, i) => ({
+    label: stage.label,
+    rows: stageRows(stage.phaseIds, phases, plan, i === 0),
+  }));
+
+  /** The added pass's current run owns its alias row's selection; the legacy row doesn't. */
+  const isRowSelected = (row: Extract<SpineRow, { kind: 'phase' | 'added' }>): boolean => {
+    if (selectedPhaseId !== row.phase.id) return false;
+    return row.kind === 'added' ? currentAdded?.id === row.run.id : currentAdded?.alias !== row.phase.id;
+  };
+  const isRowCurrent = (row: Extract<SpineRow, { kind: 'phase' | 'added' }>): boolean =>
+    plan.length > 0 ? row.run !== null && current?.id === row.run.id : currentPhaseId === row.phase.id;
 
   const onSelectPhase = (phase: PipelinePhase) => {
     if (phase.id === 'query-agents') {
@@ -195,20 +216,18 @@ export function PipelineSpine(): React.ReactElement {
           <CollapseToggle collapsed onToggle={toggleCollapsed} />
         </div>
         <div className="min-h-0 w-full flex-1 overflow-y-auto pb-4">
-          {STAGES.map((stage) => (
+          {stages.map((stage) => (
             <div key={stage.label} className="pt-2.5" title={stage.label}>
-              {stage.phaseIds.map((id) => {
-                const phase = phaseById.get(id);
-                if (!phase) return null;
-                return (
+              {stage.rows.map((row) =>
+                row.kind === 'phase' || row.kind === 'added' ? (
                   <PhaseDot
-                    key={id}
-                    phase={phase}
-                    isSelected={selectedPhaseId === phase.id}
-                    onSelect={() => onSelectPhase(phase)}
+                    key={row.kind === 'added' ? row.run.id : row.phase.id}
+                    phase={row.phase}
+                    isSelected={isRowSelected(row)}
+                    onSelect={() => onSelectPhase(row.phase)}
                   />
-                );
-              })}
+                ) : null,
+              )}
             </div>
           ))}
         </div>
@@ -284,23 +303,29 @@ export function PipelineSpine(): React.ReactElement {
         {phases.length === 0 ? (
           <div className="px-4 py-3 text-xs text-ne-ink-faint">No pipeline yet</div>
         ) : (
-          STAGES.map((stage) => (
+          stages.map((stage) => (
             <div key={stage.label}>
               <div className="pb-1.5 pl-[52px] pr-4 pt-3.5 text-[9.5px] font-bold tracking-[.14em] text-ne-ink-faint">
                 {stage.label}
               </div>
-              {stage.phaseIds.map((id) => {
-                const phase = phaseById.get(id);
-                if (!phase) return null;
+              {stage.rows.map((row) => {
+                if (row.kind === 'collapsed') return <CollapsedPassRow key={row.key} row={row} />;
+                if (row.kind === 'proposed') {
+                  return activeSlug ? <ProposedRunRow key={row.run.id} run={row.run} slug={activeSlug} /> : null;
+                }
                 return (
-                  <div key={id}>
+                  <div key={row.kind === 'added' ? row.run.id : row.phase.id}>
                     <PhaseNode
-                      phase={phase}
-                      isSelected={selectedPhaseId === phase.id}
-                      onSelect={() => onSelectPhase(phase)}
+                      phase={row.phase}
+                      isSelected={isRowSelected(row)}
+                      onSelect={() => onSelectPhase(row.phase)}
                     />
-                    {currentPhase?.id === phase.id && activeSlug && (
-                      <CurrentPhaseCard phase={phase} activeSlug={activeSlug} />
+                    {isRowCurrent(row) && activeSlug && (
+                      <CurrentPhaseCard
+                        phase={row.phase}
+                        activeSlug={activeSlug}
+                        addedRun={row.kind === 'added' ? row.run : null}
+                      />
                     )}
                   </div>
                 );
@@ -309,6 +334,8 @@ export function PipelineSpine(): React.ReactElement {
           ))
         )}
       </div>
+
+      {plan.length > 0 && activeSlug && <AddPassMenu slug={activeSlug} />}
 
       {/* Right-edge drag handle */}
       <ResizeHandle

@@ -81,6 +81,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `RunLogMigration` | `{ outcome: 'migrated' \| 'remigrated' \| 'up-to-date', log, notice }` | `IRunLogService.migrate` |
 | `RunReport` | `{ path, words, where: string \| null, edited? }` | RunLogService.listRuns, ReportsTab |
 | `RunSummary` | `{ id, type, label, agent, state, outputs: RunReport[] }` | RunLogService.listRuns, ReportsTab |
+| `PlanRun` | `{ id, type, label, agent, state, origin, pass, passKind, passLabel, legacyPhase?, alias, proposedBy?, reason? }`. `alias`: the legacy phase whose agent and actions the run uses | LogPipelineService.getPlan, PipelineSpine |
 
 ### Chat / Conversation
 
@@ -531,6 +532,9 @@ Implemented by: `PipelineService` (`src/application/`), wrapped by `LogPipelineS
 | `detectPhases` | `(bookSlug, skipped?: PipelinePhaseId[]) => Promise<PipelinePhase[]>` | All 15 phases with statuses; `skipped` phases count as having their files |
 | `getActivePhase` | `(bookSlug) => Promise<PipelinePhase \| null>` | First non-complete phase |
 | `getAgentForPhase` | `(phaseId) => AgentName \| null` | Agent assignment |
+| `getPlan` | `(bookSlug) => Promise<PlanRun[]>` | The current epoch's runs in order, declined ones left out. [] without a log (#87, PR 4) |
+| `addPass` | `(bookSlug, kind: PassKind) => Promise<void>` | Inserts a pass before the current run |
+| `approveRun` / `declineRun` | `(bookSlug, runId) => Promise<void>` | Decides a proposed run; throws for any other |
 | `markPhaseComplete` | `(bookSlug, phaseId) => Promise<void>` | Advances book status |
 | `confirmPhaseAdvancement` | `(bookSlug, phaseId) => Promise<void>` | Confirms pending-completion |
 | `completeRevision` | `(bookSlug) => Promise<void>` | Archives the reports and plan under their next version; confirms `revision` |
@@ -549,6 +553,8 @@ Implemented by: `RunLogService` (`src/application/`) (#87)
 | `isReady` | `(bookSlug, run) => Promise<boolean>` | Active run ready to confirm: files gate = outputs exist with `minWords` and one differs from the baseline; action gate = a migrated run that was already waiting, or (Draft, Mechanical Fixes) the book status has moved on |
 | `projectLegacy` | `(bookSlug, log) => Promise<Partial<Record<PipelinePhaseId, PhaseStatus>>>` | The legacy view recomputed from the log and the files |
 | `listRuns` | `(bookSlug) => Promise<RunSummary[]>` | The runs that have output files, in plan order, numbered by type ("Read 2"), with where each recorded output lives now (live file, archive, or null). An active run lists its live files. [] without a log |
+| `runContext` | `(bookSlug, runId) => Promise<string \| null>` | The "This run" block for the system prompt: step N of M and where the inputs are. Null without a log or for an unknown run |
+| `addPassEvents` | `(bookSlug, log, kind) => Promise<RunEventBody[]>` | `planned` events for the pass's runs before the current run; a started current run is `deferred` and the pass's first run `started` |
 | `skipEvents` | `(bookSlug, log, runId, reason) => Promise<RunEventBody[]>` | `skipped` with the reason, then `started` for the next planned run. Writes no file |
 | `doneEvents` | `(bookSlug, log, runId) => Promise<RunEventBody[]>` | `done` with today's outputs, then `started` for the next planned run with today's hashes as baseline |
 

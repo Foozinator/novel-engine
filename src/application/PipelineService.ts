@@ -1,5 +1,5 @@
 import type { IFileSystemService, IPipelineService } from '@domain/interfaces';
-import type { AgentName, BookStatus, PipelinePhase, PipelinePhaseId } from '@domain/types';
+import type { AgentName, BookStatus, PipelinePhase, PipelinePhaseId, PlanRun } from '@domain/types';
 import { PIPELINE_PHASES } from '@domain/constants';
 import {
   DEV_REPORT,
@@ -193,6 +193,23 @@ export class PipelineService implements IPipelineService {
   getAgentForPhase(phaseId: PipelinePhaseId): AgentName | null {
     const phase = PIPELINE_PHASES.find((p) => p.id === phaseId);
     return phase?.agent ?? null;
+  }
+
+  /** The legacy service has no plan: only the run log does. */
+  async getPlan(): Promise<PlanRun[]> {
+    return [];
+  }
+
+  async addPass(): Promise<void> {
+    throw new Error('Adding a pass needs the run log.');
+  }
+
+  async approveRun(): Promise<void> {
+    throw new Error('Approving a run needs the run log.');
+  }
+
+  async declineRun(): Promise<void> {
+    throw new Error('Declining a run needs the run log.');
   }
 
   /**

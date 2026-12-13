@@ -64,6 +64,8 @@ export class ContextBuilder {
     seriesBiblePath?: string;
     maxContextTokens?: number;
     authorEditsSection?: string;
+    /** The "This run" block: the step's place in the plan and its inputs (#87). */
+    runContextSection?: string;
     /** No human is answering: swap the approval-first write rules and the
      *  per-role read guidance for instructions that fit unattended runs. */
     unattended?: boolean;
@@ -106,6 +108,7 @@ export class ContextBuilder {
     if (guidanceSection) sections.push(guidanceSection);
     if (authorProfileSection) sections.push(authorProfileSection);
     if (authorEditsSection) sections.push(authorEditsSection);
+    if (params.runContextSection) sections.push(params.runContextSection);
     sections.push(writeInstructions);
     sections.push(toolUseInstructions);
     if (seriesBiblePath) {

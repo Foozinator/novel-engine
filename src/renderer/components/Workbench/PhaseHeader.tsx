@@ -43,6 +43,7 @@ const PRIMARY_BTN_CLASS =
 export function PhaseHeader({ phase }: { phase: PipelinePhase | null }): React.ReactElement {
   const activeSlug = useBookStore((s) => s.activeSlug);
   const phases = usePipelineStore((s) => s.phases);
+  const plan = usePipelineStore((s) => s.plan);
   const selectPhase = useWorkspaceStore((s) => s.selectPhase);
   const [artifacts, setArtifacts] = useState<{ path: string; exists: boolean }[]>([]);
 
@@ -51,7 +52,13 @@ export function PhaseHeader({ phase }: { phase: PipelinePhase | null }): React.R
   const isCurrent = phase !== null && currentPhase?.id === phase.id;
 
   // Only the CURRENT phase gets the live action (identical to the spine card).
-  const action = usePhaseAction(isCurrent ? phase : null, activeSlug);
+  // An added pass's current run uses its phase's row: show it under its own name (#87).
+  const addedRun = (() => {
+    const run = plan.find((r) => r.state === 'active') ?? plan.find((r) => r.state === 'planned');
+    return run && !run.legacyPhase && run.alias === phase?.id ? run : null;
+  })();
+  const shown = phase && addedRun && isCurrent ? { ...phase, label: addedRun.label } : phase;
+  const action = usePhaseAction(isCurrent ? shown : null, activeSlug, addedRun && isCurrent ? addedRun : null);
 
   const phaseId = phase?.id ?? null;
   const phaseStatus = phase?.status ?? null;
@@ -90,7 +97,7 @@ export function PhaseHeader({ phase }: { phase: PipelinePhase | null }): React.R
       {/* Phase identity */}
       <div className="min-w-0 shrink-0">
         <div className="truncate font-ne-serif text-[17px] font-medium text-ne-ink">
-          {phase?.label ?? 'Workspace'}
+          {shown?.label ?? 'Workspace'}
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ne-ink-dim">
           {phase?.agent ? (

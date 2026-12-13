@@ -12,6 +12,7 @@ import {
   AGENT_REGISTRY,
   PASS_TEMPLATES,
   PHASE_TYPES,
+  PHASE_TYPE_ALIAS,
   PIPELINE_PHASES,
   PIPELINE_STATE_FILE,
   phaseTypeOutputs,
@@ -421,5 +422,9 @@ export function projectStatuses(
             ? 'pending-completion'
             : 'active';
   });
+  // An added pass has no legacy row: its current run shows on the row whose
+  // agent and actions it uses, so the legacy views still have an active step.
+  const alias = current && !current.legacyPhase ? PHASE_TYPE_ALIAS[current.type] : undefined;
+  if (alias) out[alias] = currentIsReady ? 'pending-completion' : 'active';
   return out;
 }

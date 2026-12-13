@@ -45,6 +45,8 @@ import type {
   PhaseStatus,
   PipelinePhase,
   PipelinePhaseId,
+  PassKind,
+  PlanRun,
   Run,
   RunEventBody,
   RunLog,
@@ -539,6 +541,15 @@ export interface IPipelineService {
   getActivePhase(bookSlug: string): Promise<PipelinePhase | null>;
   getAgentForPhase(phaseId: PipelinePhaseId): AgentName | null;
 
+  /** The book's plan: every run of the current epoch in order. Empty for a book without a log. */
+  getPlan(bookSlug: string): Promise<PlanRun[]>;
+  /** Insert a pass before the current run (#87). */
+  addPass(bookSlug: string, kind: PassKind): Promise<void>;
+  /** The author accepts a run an agent proposed. */
+  approveRun(bookSlug: string, runId: string): Promise<void>;
+  /** The author declines a run an agent proposed. */
+  declineRun(bookSlug: string, runId: string): Promise<void>;
+
   /**
    * Manually mark a pipeline phase as complete by advancing the book status.
    *
@@ -652,6 +663,20 @@ export interface IRunLogService {
 
   /** Events that record `runId` as skipped, then start the next run. No files are written. */
   skipEvents(bookSlug: string, log: RunLog, runId: string, reason: string): Promise<RunEventBody[]>;
+
+  /**
+   * The "This run" block for an agent's system prompt: which step of the plan
+   * it is, and where its inputs are (e.g. every reader report since the last
+   * assessment). Null when the book has no log or the run is unknown.
+   */
+  runContext(bookSlug: string, runId: string): Promise<string | null>;
+
+  /**
+   * Events that insert a pass of `kind` before the current run, in plan order,
+   * with the current run's work kept (a started run goes back to planned).
+   * The first inserted run starts when the run it displaces had started.
+   */
+  addPassEvents(bookSlug: string, log: RunLog, kind: PassKind): Promise<RunEventBody[]>;
 }
 
 export interface IBuildService {

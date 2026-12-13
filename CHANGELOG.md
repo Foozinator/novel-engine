@@ -272,6 +272,40 @@ A second entry point next to the Electron app. `npm run serve` starts a Node ser
 
 ### Migration Notes
 - None for the desktop app. The server needs `NOVEL_ENGINE_DATA_DIR` and `SPUR_STATE_DIR` (see `docs/SERVER.md`). The access token is printed once at first start; `--reset-token` replaces it and ends every session.
+## [2026-12-12] — Add a pass (#87, PR 4)
+
+### Summary
+
+The plan can now grow. **Add a pass** inserts a Read, Assess, Revision or Copy edit pass before the current step without reverting anything: a started run goes back to planned (`deferred`) and the pass's first run starts. The spine shows added runs between the 15 rows, dims planned ones, collapses finished passes of one kind into a row with a count, and lists runs an agent proposed with **Approve** and **Decline**. An added run uses the agent, starter and actions of the legacy phase whose type it shares (its alias), and its conversation belongs to the run. Pipeline conversations now carry a "This run" block that names the step and its inputs (for an assessment, every reader report since the last one). Agent prompts for Quill, Lumen, Ghostlight and Sable follow the new order. Not in this PR: the app writing book status as a label (Forge keeps its checklist line), a button in Quill's chat to add the copy edit pass, follow-on suggestions, reverting an added run, a readiness check in the menu.
+
+### Added
+- `src/application/runPlan.ts` — `planView` (runs with numbered labels, pass labels and alias), `addPassEvents`, `runContextText`.
+- `src/renderer/components/PipelineSpine/spineRows.ts`, `PassRows.tsx` — Rows for the spine (legacy rows with the plan's state, added runs, collapsed passes, proposed runs); `CollapsedPassRow`, `ProposedRunRow`, `AddPassMenu`.
+- `src/domain/types.ts` — `PlanRun`.
+- `src/domain/constants.ts` — `ADDABLE_PASS_KINDS`, `PHASE_TYPE_ALIAS`.
+- `src/domain/interfaces.ts` — `IPipelineService.getPlan/addPass/approveRun/declineRun`; `IRunLogService.runContext/addPassEvents`.
+- `src/main/ipc/handlers.ts`, `src/preload/index.ts` — `pipeline:plan`, `pipeline:addPass`, `pipeline:approveRun`, `pipeline:declineRun`.
+- `src/renderer/components/PipelineSpine/spineRows.test.ts` and new cases in `PipelineSpine.test.tsx`, `LogPipelineService.test.ts` — Tests.
+
+### Changed
+- `src/application/LogPipelineService.ts` — plan methods; an action on a phase ID resolves to the current run when it is an added pass using that phase (`runOf`). An added run's Confirm, Done and Complete Revision are recorded in the log only; `pipeline-state.json` is not touched.
+- `src/application/runLog.ts` — `projectStatuses` shows the current added run on its alias row, so the legacy views keep an active step.
+- `src/application/RunLogService.ts` — `addPassEvents`, `runContext`.
+- `src/application/PipelineService.ts` — plan methods return no plan or throw.
+- `src/application/ChatService.ts` — a new conversation for an added pass gets that run's ID; the system prompt gets the run-context block.
+- `src/application/ContextBuilder.ts` — `runContextSection`.
+- `src/renderer/stores/pipelineStore.ts` — `plan`, `addPass`, `approveRun`, `declineRun`.
+- `src/renderer/components/Workbench/PhaseHeader.tsx` — The header shows an added run under its own name with its own Start button (found in the live test: it said "First Read").
+- `src/renderer/components/PipelineSpine/PipelineSpine.tsx`, `usePhaseAction.ts` — Render from the plan; "Start Read 3" for an added run, whose conversation is matched by run.
+- `agents/QUILL.md`, `LUMEN.md`, `GHOSTLIGHT.md`, `SABLE.md`, `prompt-history.json` — Quill asks for a finished copy edit instead of status `final` and points at **Add a pass → Copy edit pass**; Lumen, Ghostlight and Sable describe the default order as adjustable, and Lumen reads the run-context inputs.
+- `src/test/novelEngineMock.ts` — Bridge stubs.
+
+### Architecture Impact
+- New IPC channels: `pipeline:plan`, `pipeline:addPass`, `pipeline:approveRun`, `pipeline:declineRun`.
+- `LogPipelineService` implements the plan methods; `PipelineService` stubs them.
+
+### Migration Notes
+- None. An older build that changes `pipeline-state.json` makes the next open migrate again as a new epoch, which drops added passes from the plan (they stay in the log).
 
 ---
 
