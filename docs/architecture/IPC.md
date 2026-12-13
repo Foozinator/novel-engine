@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-12 (#73)
+> Last updated: 2026-12-13 (#44)
 
 Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. Thin adapter layer between application services and the renderer. Two transports carry the same channels: Electron IPC (desktop) and a WebSocket (headless server, #73).
 
@@ -620,6 +620,8 @@ window.novelEngine: {
 
 - **router**: an `IpcRouter` (`handle` for request/response, `on` for fire-and-forget). `ChannelRouter` (`src/main/ipc/router.ts`) is the implementation. `table()` lists `{ channel, kind }`; `dispatch(channel, ctx, args)` runs a handler.
 - **host**: `HostAdapter` (`src/main/host.ts`): `pickFiles`, `saveFile`, `confirm`, `showError`, `openExternal`, `openPath`, `notify`, `isFocused`, `notificationsSupported`, `focusApp`, `setTheme`, `relaunch`, `exit`, `windowControl`, `isWindowMaximized`.
+
+File dialog start folders (#44): handlers set `remember: DialogKind` (`cover`, `manuscript-import`, `data-folder-import`, `export`) and optionally `fallbackDir` on the `pickFiles`/`saveFile` options. `ElectronHost` opens in that kind's last used folder, else `fallbackDir`, else Documents, and joins a save dialog's `defaultPath` filename onto it. `DialogFolders` (`src/main/electron/dialogFolders.ts`) keeps the folders in `{userData}/dialog-folders.json`. `WebHost` ignores both options.
 - **events**: `EventSink.broadcast(channel, ...args)`. `channel` is a `PushChannel` from `PUSH_CHANNELS` (`src/domain/channels.ts`). The sink skips dead windows.
 - **services**: `IpcServices`, the object `composeApp()` returns as `services`.
 - **paths**: `{ userDataPath, booksDir, dataFolder: DataFolderInfo, promptSync: PromptSyncResult }`
