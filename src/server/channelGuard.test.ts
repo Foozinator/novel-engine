@@ -6,7 +6,7 @@ import { GuardError, createGuard, isInside } from './channelGuard';
 
 afterEach(cleanupTempDirs);
 
-async function setup(over: { importDir?: boolean; allowWebFetch?: boolean } = {}) {
+async function setup(over: { importDir?: boolean; allowWebFetch?: boolean; claudeOnly?: boolean } = {}) {
   const root = await makeTempDir();
   const uploadsDir = path.join(root, 'uploads');
   const importDir = path.join(root, 'import');
@@ -18,6 +18,7 @@ async function setup(over: { importDir?: boolean; allowWebFetch?: boolean } = {}
     uploadsDir,
     importDir: over.importDir === false ? null : importDir,
     allowWebFetch: over.allowWebFetch ?? false,
+    claudeOnly: over.claudeOnly,
   });
   return { root, uploadsDir, importDir, guard };
 }
@@ -56,6 +57,34 @@ describe('createGuard', () => {
     for (const ch of ['books:getAbsolutePath', 'books:getCoverImagePath']) {
       expect(() => guard(ch, ['a-book', 'dist']), ch).toThrow(/Server paths/);
     }
+  });
+
+  it('refuses changes to providers when the Claude CLI is the only one', async () => {
+    const { guard } = await setup({ claudeOnly: true });
+    for (const ch of ['providers:add', 'providers:update', 'providers:remove']) {
+      expect(() => guard(ch, [{}]), ch).toThrow(/Claude CLI only/);
+    }
+    expect(() => guard('providers:setDefault', ['ollama-cli'])).toThrow(/Claude CLI only/);
+    expect(guard('providers:setDefault', ['claude-cli'])).toEqual({ allow: true, args: ['claude-cli'] });
+  });
+
+  it('keeps provider settings out of a settings update when the Claude CLI is the only one', async () => {
+    const { guard } = await setup({ claudeOnly: true });
+    const update = { theme: 'dark', activeProviderId: 'llama-server', providers: [{ baseUrl: 'http://10.0.0.1' }] };
+    expect(guard('settings:update', [update])).toEqual({ allow: true, args: [{ theme: 'dark', allowWebFetch: false }] });
+    expect(guard('settings:update', [{ activeProviderId: 'claude-cli' }])).toEqual({
+      allow: true,
+      args: [{ activeProviderId: 'claude-cli', allowWebFetch: false }],
+    });
+  });
+
+  it('leaves providers alone on a server that is not limited to Claude', async () => {
+    const { guard } = await setup();
+    expect(guard('providers:add', [{}])).toEqual({ allow: true, args: [{}] });
+    expect(guard('settings:update', [{ activeProviderId: 'ollama-cli' }])).toEqual({
+      allow: true,
+      args: [{ activeProviderId: 'ollama-cli', allowWebFetch: false }],
+    });
   });
 
   it('drops window controls silently', async () => {

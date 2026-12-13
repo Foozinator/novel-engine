@@ -1,0 +1,25 @@
+# Only what the image build reads is sent to Docker. Everything else (.env,
+# secrets, data folders, notes) stays out, including files that don't exist yet.
+*
+
+!package.json
+!package-lock.json
+!LICENSE
+!index.html
+!tsconfig.json
+!vite.server.config.ts
+!vite.egress.config.ts
+!vite.web.config.ts
+!src
+!agents
+!docker
+!scripts/download-pandoc.js
+!docs/USER_GUIDE.md
+
+**/.env
+**/.env.*
+**/node_modules
+**/*.test.ts
+**/*.test.tsx
+**/*.db
+**/.claude

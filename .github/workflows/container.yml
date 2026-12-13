@@ -1,0 +1,41 @@
+name: Container
+
+# Builds the image and runs docker/smoke.sh when something it is made of changes (#74).
+# Nothing is pushed to a registry.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - docker/**
+      - src/**
+      - agents/**
+      - package.json
+      - package-lock.json
+      - scripts/download-pandoc.js
+      - vite.server.config.ts
+      - vite.egress.config.ts
+      - vite.web.config.ts
+      - .github/workflows/container.yml
+  workflow_dispatch:
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Docker version
+        run: docker version && docker compose version
+
+      - name: Build and smoke-test the containers
+        run: docker/smoke.sh

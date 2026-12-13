@@ -1,0 +1,95 @@
+# Novel Engine Spur (#74). See docs/CONTAINER.md.
+#
+#   browser -> caddy (HTTPS, this machine only) -> spur -> egress -> api.anthropic.com
+#
+# `spur` is only on an internal network with no route to the host, the LAN or
+# the internet. Needs Docker Engine 28 or later.
+name: spur
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  restart: unless-stopped
+
+services:
+  spur:
+    <<: *hardening
+    build:
+      context: .
+      target: app
+    image: ${COMPOSE_PROJECT_NAME:-spur}-app:local
+    init: true
+    environment:
+      SPUR_ALLOWED_ORIGINS: https://localhost:${SPUR_HTTPS_PORT:-8443}
+      SPUR_ALLOW_WEB_FETCH: ${SPUR_ALLOW_WEB_FETCH:-false}
+      HTTPS_PROXY: http://egress:3128
+      HTTP_PROXY: http://egress:3128
+      NO_PROXY: localhost,127.0.0.1
+    secrets:
+      - claude_token
+    volumes:
+      - data:/data
+      - claude-state:/claude-state
+      - state:/state
+      - ${SPUR_IMPORT_PATH:-import}:/import:ro
+    tmpfs:
+      - /tmp
+      - /home/node:uid=1000,gid=1000,mode=0700
+    networks: [inside]
+    mem_limit: ${SPUR_MEMORY_LIMIT:-4g}
+    pids_limit: 512
+
+  egress:
+    <<: *hardening
+    build:
+      context: .
+      target: egress
+    image: ${COMPOSE_PROJECT_NAME:-spur}-egress:local
+    environment:
+      SPUR_ALLOW_WEB_FETCH: ${SPUR_ALLOW_WEB_FETCH:-false}
+      SPUR_EGRESS_BLOCK: ${SPUR_EGRESS_BLOCK:-}
+    networks: [inside, out]
+    mem_limit: 256m
+    pids_limit: 64
+
+  caddy:
+    <<: *hardening
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - '127.0.0.1:${SPUR_HTTPS_PORT:-8443}:443'
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [inside, edge]
+    depends_on: [spur]
+    mem_limit: 256m
+    pids_limit: 128
+
+networks:
+  # No gateway on the host side, so nothing here can reach the host's own services.
+  inside:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # The proxy's way out.
+  out:
+    enable_ipv6: false
+  # Where Caddy's port is published.
+  edge:
+    enable_ipv6: false
+
+volumes:
+  data:
+  claude-state:
+  state:
+  import:
+  caddy-data:
+  caddy-config:
+
+secrets:
+  claude_token:
+    file: ${SPUR_TOKEN_PATH:-./secrets/claude-token}

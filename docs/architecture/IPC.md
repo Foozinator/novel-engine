@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-13 (#74)
 
 Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. Thin adapter layer between application services and the renderer. Two transports carry the same channels: Electron IPC (desktop) and a WebSocket (headless server, #73).
 
@@ -681,6 +681,7 @@ Behaviour:
 - Results are JSON: `undefined` becomes `null` and Dates arrive as strings.
 - `ChannelRouter.kind(channel)` rejects an invoke on a send channel and the reverse.
 - `channelGuard.ts` runs before dispatch (see ARCHITECTURE → Security). Refused channels return an error frame. The refused set includes `books:getAbsolutePath` and `books:getCoverImagePath`, which return absolute server paths that only `shell:openPath` consumed (also refused). Browsers load covers from `/asset/cover/:slug`.
+- With `SPUR_CLAUDE_ONLY` (the container, #74) the guard also refuses `providers:add|update|remove` and `providers:setDefault` for another provider, and drops `providers` and a non-Claude `activeProviderId` from `settings:update`. `GET /api/runtime` then reports `otherProviders: false`.
 - Dialogs: `WebHost.pickFiles()` returns the call's uploaded files (`ctx.sender` is a `WebCallState { uploads, downloads }`); `saveFile()` returns a new path in `{state}/downloads/<id>/` and records it in `downloads`. The browser bridge replaces `books.uploadCover`, `import.selectFile`, `seriesImport.selectFiles`, `dataFolderImport.selectFolder`, `build.exportZip`, `catalog.exportZip`, `shell.openExternal` and `shell.openPath` accordingly; the first four upload before calling or return the uploaded path.
 
 HTTP routes (`src/server/http.ts`): `GET /login`, `POST /login`, `POST /logout`, `GET /api/runtime`, `GET /api/import-dirs`, `GET /asset/cover/:slug`, `POST /upload` (raw body, `X-Filename` header), `GET /download/:id/:name`, and the web renderer for any other path.

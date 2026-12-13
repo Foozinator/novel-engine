@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-13 (#74)
 
 ---
 
@@ -584,7 +584,7 @@ Report bugs at **https://github.com/Foozinator/novel-engine/issues**. Include wh
 
 ## 20. Using Spur in a Browser
 
-Spur can also run on a server and open in a web browser. Whoever runs the server sets it up (see `docs/SERVER.md` in the app's folder). You get the same books and agents, with these differences:
+Spur can also run on a server and open in a web browser. Whoever runs the server sets it up (see `docs/CONTAINER.md` in the app's folder for the Docker version, or `docs/SERVER.md`). You get the same books and agents, with these differences:
 
 - **Signing in.** Paste the access token the server printed the first time it started. If you lose it, the person running the server can make a new one, which signs everyone out.
 - **Files.** Pickers for importing a manuscript or choosing a cover become uploads. Exports and **Export All Books to ZIP** download to your browser instead of saving to a folder, so there are no **Open Folder** buttons.
@@ -593,4 +593,5 @@ Spur can also run on a server and open in a web browser. Whoever runs the server
 - **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
 - **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
 - **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.
+- **Claude only, in the container.** The Docker version uses the Claude CLI and no other provider, so **Settings → Providers** has no **Model Providers** list. It signs in with a token the person running it made for it, which lasts a year. For now it opens only on the machine it runs on.
 - **Signing in again.** If you open Spur from a link in another site, such as an email, you may see the sign-in page once. Reload the address and you're in.

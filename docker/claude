@@ -1,0 +1,26 @@
+#!/bin/bash
+# The `claude` command in the container (#74). It hands the CLI two things the
+# server itself never holds in its environment: the credential, and nothing else
+# that isn't on this list.
+set -eu
+
+real="${SPUR_CLAUDE_BIN:-/opt/claude/claude}"
+token_file="${SPUR_CLAUDE_TOKEN_FILE:-/run/secrets/claude_token}"
+
+for name in $(compgen -e); do
+  case "$name" in
+    PATH | HOME | USER | LOGNAME | LANG | LC_* | TZ | TERM | TMPDIR) ;;
+    CLAUDE_CONFIG_DIR | CLAUDE_CODE_* | DISABLE_* | ENABLE_CLAUDEAI_MCP_SERVERS) ;;
+    GIT_DIR | NoDefaultCurrentDirectoryInExePath) ;;
+    HTTP_PROXY | HTTPS_PROXY | NO_PROXY | http_proxy | https_proxy | no_proxy) ;;
+    *) unset "$name" ;;
+  esac
+done
+
+# Read each time the CLI starts. A replaced secret file needs the container recreated.
+if [ -r "$token_file" ]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(tr -d '[:space:]' < "$token_file")
+  export CLAUDE_CODE_OAUTH_TOKEN
+fi
+
+exec "$real" "$@"
