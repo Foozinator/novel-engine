@@ -147,7 +147,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 
 | Type | Shape | Used By |
 |------|-------|---------|
-| `RevisionSessionStatus` | `'pending' \| 'running' \| 'awaiting-approval' \| 'approved' \| 'rejected' \| 'skipped'` | RevisionQueueView |
+| `RevisionSessionStatus` | `'pending' \| 'running' \| 'awaiting-approval' \| 'interrupted' \| 'approved' \| 'rejected' \| 'skipped'` | RevisionQueueView |
 | `ApprovalAction` | `'approve' \| 'approve-all' \| 'reply' \| 'complete' \| 'skip' \| 'retry'` | Gate handling. `reply` sends the author's typed text; `complete` approves the session with no further call. `approve`/`approve-all` are ignored on a `choice` gate. |
 | `GateKind` | `'confirm' \| 'choice'` | `confirm`: a quick reply can answer it. `choice`: options or an open question; only a typed answer can. |
 | `QueueMode` | `'manual' \| 'auto-approve' \| 'auto-skip' \| 'selective'` | Queue controls |
@@ -570,6 +570,7 @@ Implemented by: `RevisionQueueService` (`src/application/`)
 | `loadPlan` | `(bookSlug) => Promise<RevisionPlan>` | Parsed revision plan |
 | `clearCache` | `(bookSlug) => Promise<void>` | Forces re-parse |
 | `runSession` | `(planId, sessionId) => Promise<void>` | Executes one session |
+| `resumeSession` | `(planId, sessionId) => Promise<void>` | Continues an interrupted session in its saved conversation |
 | `runAll` | `(planId, selectedSessionIds?) => Promise<void>` | Runs all pending sessions |
 | `respondToGate` | `(planId, sessionId, action, message?) => void` | Author decision |
 | `approveSession` | `(planId, sessionId) => Promise<void>` | Marks tasks done |

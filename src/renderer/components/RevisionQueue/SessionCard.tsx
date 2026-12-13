@@ -6,6 +6,7 @@ const STATUS_CONFIG: Record<string, { icon: string; color: string; label: string
   pending:             { icon: '\u23F3', color: 'text-zinc-500 dark:text-zinc-400',   label: 'Pending' },
   running:             { icon: '\uD83D\uDD04', color: 'text-blue-600 dark:text-blue-400',   label: 'Running' },
   'awaiting-approval': { icon: '\uD83D\uDCE5', color: 'text-amber-600 dark:text-amber-400',  label: 'Awaiting Approval' },
+  interrupted:         { icon: '\u23F8\uFE0F', color: 'text-amber-600 dark:text-amber-400',  label: 'Interrupted' },
   approved:            { icon: '\u2705', color: 'text-green-600 dark:text-green-400',  label: 'Approved' },
   rejected:            { icon: '\u274C', color: 'text-red-600 dark:text-red-400',    label: 'Rejected' },
   skipped:             { icon: '\u23ED\uFE0F', color: 'text-zinc-500',   label: 'Skipped' },
@@ -45,7 +46,7 @@ export function SessionCard({ session, isActive, isViewing, isSelected, mode, co
           ? 'border-blue-500/50 bg-zinc-100 dark:bg-zinc-800/80'
           : session.status === 'approved'
           ? 'border-green-500/20 bg-zinc-100/50 dark:bg-zinc-900/50'
-          : session.status === 'awaiting-approval'
+          : session.status === 'awaiting-approval' || session.status === 'interrupted'
           ? 'border-amber-500/40 bg-amber-500/5'
           : session.status === 'skipped'
           ? 'border-zinc-300 dark:border-zinc-700/50 bg-zinc-50 dark:bg-zinc-900/30 opacity-60'
@@ -86,6 +87,12 @@ export function SessionCard({ session, isActive, isViewing, isSelected, mode, co
               <span className="flex items-center gap-1 text-xs text-blue-400 animate-pulse">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-blue-400" />
                 Running
+              </span>
+            )}
+            {session.status === 'interrupted' && !isActive && (
+              <span className="flex items-center gap-1 text-xs text-amber-400">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                Interrupted
               </span>
             )}
             {session.status === 'awaiting-approval' && !isActive && (

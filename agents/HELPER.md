@@ -109,6 +109,7 @@ In the Workspace, select First Draft on the spine and click **Mark done** in the
 2. Click **Open Revision Queue** in the Revision or Mechanical Fixes phase, or the **Ad Hoc Revisions** chip. The plan loads by itself.
 3. Pick a mode, then **Run Next** or **Run All**.
 4. Answer Verity at each gate (Approve, Approve All, Mark Complete, Skip, or type a reply).
+5. If the app closed mid-session, that session shows **Interrupted**. Open it and click **Resume Session** (continues the saved conversation) or **Start Over**.
 
 **"How do I change the model?"**
 Settings → Writing → Model Selection. The Primary Model runs the agents; the Secondary Model runs lighter passes such as chapter audits.

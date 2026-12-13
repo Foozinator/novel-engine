@@ -45,6 +45,7 @@ type RevisionQueueState = {
   runNext: () => Promise<void>;
   runAll: () => Promise<void>;
   runSession: (sessionId: string) => Promise<void>;
+  resumeSession: (sessionId: string) => Promise<void>;
   respondToGate: (action: ApprovalAction, message?: string) => Promise<void>;
   sendGateMessage: (message: string) => Promise<void>;
   approveSession: (sessionId: string) => Promise<void>;
@@ -365,6 +366,31 @@ export const useRevisionQueueStore = create<RevisionQueueState>((set, get) => ({
     });
     try {
       await window.novelEngine.revision.runSession(planId, sessionId);
+    } catch (err) {
+      if (get().planId === startedPlanId) {
+        set({ error: err instanceof Error ? err.message : String(err) });
+      }
+    } finally {
+      if (get().planId === startedPlanId) {
+        set({ isRunning: false, activeSessionId: null, streamingResponse: '', streamingThinking: '' });
+      }
+    }
+  },
+
+  resumeSession: async (sessionId: string) => {
+    const { planId, isRunning } = get();
+    if (!planId || isRunning) return;
+    const startedPlanId = planId;
+    // Keep panelMessages: the saved history stays on screen while Verity picks up.
+    set({
+      isRunning: true,
+      activeSessionId: sessionId,
+      viewingSessionId: sessionId,
+      streamingResponse: '',
+      streamingThinking: '',
+    });
+    try {
+      await window.novelEngine.revision.resumeSession(planId, sessionId);
     } catch (err) {
       if (get().planId === startedPlanId) {
         set({ error: err instanceof Error ? err.message : String(err) });
