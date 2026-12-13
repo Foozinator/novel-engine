@@ -12,6 +12,7 @@ import { STAGES } from './stages';
 import { usePhaseAction } from './usePhaseAction';
 import { AddPassMenu, CollapsedPassRow, ProposedRunRow } from './PassRows';
 import { currentPlanRun, stageRows, type SpineRow } from './spineRows';
+import { coverUrl } from '../../utils/assetUrl';
 
 const SPINE_DEFAULT = 282;
 const SPINE_MIN = 220;
@@ -89,6 +90,11 @@ function CurrentPhaseCard({
         <div className="mb-2 flex justify-between gap-2 text-[10.5px] text-ne-ink-dim">
           <span className="truncate">{action.micro.label}</span>
           <b className="shrink-0 font-semibold text-ne-brass-hi">{action.micro.value}</b>
+        </div>
+      )}
+      {action.micro?.detail && (
+        <div className="mb-2 text-[10px] leading-snug text-ne-ink-dim" data-testid="micro-detail">
+          {action.micro.detail}
         </div>
       )}
       {action.primary && (
@@ -249,7 +255,7 @@ export function PipelineSpine(): React.ReactElement {
                 </div>
               ) : (
                 <img
-                  src={`novel-asset://cover/${book.slug}`}
+                  src={coverUrl(book.slug)}
                   alt=""
                   className="h-[57px] w-[38px] shrink-0 rounded border border-ne-line object-cover shadow-md"
                   onError={() => setCoverError(true)}

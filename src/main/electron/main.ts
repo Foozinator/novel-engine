@@ -1,6 +1,5 @@
 import { app, BrowserWindow, nativeTheme, protocol, net, shell } from 'electron';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { execFile as execFileCb } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -68,7 +67,7 @@ if (dataResolution.problem) {
 
 
 import { MigrationBackupError } from '@infra/database';
-import { resolveBookPath } from '@infra/filesystem';
+import { resolveCoverPath } from '../coverAsset';
 import { APP_NAME } from '@domain/constants';
 import { composeApp, type Composition } from '../composition';
 import { registerIpcHandlers } from '../ipc/handlers';
@@ -116,7 +115,7 @@ function createWindow(): void {
     trafficLightPosition: { x: 16, y: 16 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#ffffff',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -216,20 +215,13 @@ async function initializeApp(): Promise<void> {
     const url = new URL(request.url);
 
     if (url.hostname === 'cover') {
+      let coverAbsPath: string | null = null;
       try {
-        const bookSlug = decodeURIComponent(url.pathname.replace(/^\//, ''));
-        const aboutPath = resolveBookPath(booksDir, bookSlug, 'about.json');
-        const aboutRaw = readFileSync(aboutPath, 'utf-8');
-        const about = JSON.parse(aboutRaw) as { coverImage?: string };
-
-        if (about.coverImage) {
-          // Throws if coverImage points outside the book.
-          const coverAbsPath = resolveBookPath(booksDir, bookSlug, about.coverImage);
-          return net.fetch(pathToFileURL(coverAbsPath).href);
-        }
+        coverAbsPath = resolveCoverPath(booksDir, decodeURIComponent(url.pathname.replace(/^\//, '')));
       } catch {
-        // Bad slug, missing or malformed about.json, or a cover outside the book — 404
+        // Malformed escape in the URL — 404
       }
+      if (coverAbsPath) return net.fetch(pathToFileURL(coverAbsPath).href);
 
       return new Response('Not found', { status: 404 });
     }

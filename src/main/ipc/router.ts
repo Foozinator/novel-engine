@@ -47,6 +47,11 @@ export class ChannelRouter implements IpcRouter {
     return this.routes.has(channel);
   }
 
+  /** How a channel was registered, or `undefined` for an unknown channel. */
+  kind(channel: string): RouteKind | undefined {
+    return this.routes.get(channel)?.kind;
+  }
+
   /** Run a channel's handler. Throws for an unknown channel. */
   dispatch(channel: string, ctx: CallContext, args: unknown[]): unknown {
     const route = this.routes.get(channel);

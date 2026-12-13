@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useProviderStore } from '../../stores/providerStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { ProviderConfig, ModelInfo, ProviderStatus } from '@domain/types';
+import { newId as makeId } from '../../utils/uuid';
 
 function StatusDot({ status }: { status: ProviderStatus | undefined }): React.ReactElement {
   const color =
@@ -351,7 +352,7 @@ function AddProviderForm({ onAdded }: { onAdded: () => void }): React.ReactEleme
     setAdding(true);
     setError('');
 
-    const newId = crypto.randomUUID();
+    const newId = makeId();
     const models: ModelInfo[] = modelLines
       .split('\n')
       .filter(l => l.trim())

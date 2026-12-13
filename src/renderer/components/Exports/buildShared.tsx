@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { BuildFormat, BuildResult } from '@domain/types';
 import { Icon } from '../common/Icon';
+import { getRuntime } from '../../runtime';
 
 // Build/export pieces shared with the legacy BuildView until SESSION-14
 // deleted it — now owned by the Exports view.
@@ -104,13 +105,15 @@ export function OutputFiles({
     <div className="mt-6">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Output Files</h3>
-        <button
-          onClick={handleOpenFolder}
-          className="rounded bg-zinc-100 dark:bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-zinc-100"
-          title="Open the dist folder in your file manager"
-        >
-          Open Folder
-        </button>
+        {getRuntime().openFolders && (
+          <button
+            onClick={handleOpenFolder}
+            className="rounded bg-zinc-100 dark:bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-zinc-900 dark:hover:text-zinc-100"
+            title="Open the dist folder in your file manager"
+          >
+            Open Folder
+          </button>
+        )}
       </div>
       <div className="space-y-2">
         {buildResult.formats.map((entry) => (
@@ -131,7 +134,7 @@ export function OutputFiles({
             </div>
             {entry.error ? (
               <span className="text-xs text-red-600 dark:text-red-400">{entry.error}</span>
-            ) : (
+            ) : !getRuntime().openFolders ? null : (
               <button
                 onClick={() => handleOpenFile(entry.format)}
                 className="rounded bg-zinc-100 dark:bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
@@ -245,7 +248,7 @@ export function useManuscriptBuild(activeSlug: string): {
     try {
       const savedPath = await window.novelEngine.build.exportZip(activeSlug);
       if (savedPath) {
-        setExportMessage(`Saved to ${savedPath}`);
+        setExportMessage(`${getRuntime().openFolders ? 'Saved to' : 'Downloaded'} ${savedPath}`);
         setTimeout(() => setExportMessage(null), 5000);
       }
     } catch (error) {

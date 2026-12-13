@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'react';
 import { useMotifLedgerStore } from '../../stores/motifLedgerStore';
+import { newId } from '../../utils/uuid';
 
 function generateId(): string {
-  return crypto.randomUUID();
+  return newId();
 }
 
 type EntryDraft = {
