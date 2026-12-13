@@ -4,6 +4,24 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-13] — One reply card at a revision queue gate (#197)
+
+### Summary
+
+At an approval or choice gate, Verity's reply showed twice: the saved message and the live streaming bubble, whose buffers stay filled until the author answers. The session panel now hides the live bubble while the viewed session is at a gate. This also removes the "Verity is working..." line that showed under a gate reopened by Resume.
+
+### Changed
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.tsx` — `SessionPanel` renders no `StreamingBubble` while `gateSessionId` is the viewed session.
+- `src/renderer/components/RevisionQueue/RevisionSessionPanel.test.tsx` — Runs chunk, gate, approve and next chunk through `useRevisionQueueEvents`, with and without thinking text.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None
+
+---
+
 ## [2026-12-13] — File dialogs reopen in their last folder (#44)
 
 ### Summary
