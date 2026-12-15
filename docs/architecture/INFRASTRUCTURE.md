@@ -199,7 +199,7 @@ Key behavior:
 - The process gets `codexRunEnv()`: only PATH (absolute entries), HOME/Windows basics, locale, `CODEX_HOME`, `CODEX_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, proxy and certificate variables, plus `GIT_DIR` set to a path that doesn't exist (a `.git` planted in a book is never read) and, on Windows, `NoDefaultCurrentDirectoryInExePath`
 - The executable comes from an absolute PATH entry (`findCodexOnPath`), never the book folder (Windows searches the working directory first)
 - A CLI whose `exec --help` lacks `--ignore-user-config` or `--ignore-rules` is refused with "too old to run agents safely" rather than run with a wider sandbox. The 0.27 `--add-dir` and `writable_roots` fallbacks were removed
-- Checked against codex-cli 0.177.4 (`CODEX_TESTED_VERSION`) with a scripted model server: planted config, MCP, skills and book `AGENTS.md` not loaded; other paths and environment keys invisible to commands; writes outside the scopes and to the protected paths refused; no network. Not run on Windows or macOS
+- Checked against codex-cli 0.177.4 (`CODEX_TESTED_VERSION`) with a scripted model server: planted config, MCP, skills and book `AGENTS.md` not loaded; other paths and environment keys invisible to commands; writes outside the scopes and to the protected paths refused; no network. Then a live turn through `CodexCliClient` with a free ChatGPT login (`gpt-5.6-luna`) gave the same results, with usage and `filesChanged` reported. Not run on Windows or macOS
 
 - Reads the temporary `--output-last-message` file on clean close when JSON stdout contained no assistant text, emits that fallback as `textDelta`, then deletes the temp directory
 - Writes the assembled prompt to stdin; no shell interpolation or interactive login/setup commands

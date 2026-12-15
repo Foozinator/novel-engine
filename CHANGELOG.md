@@ -8,7 +8,7 @@ All notable changes to Novel Engine Spur are documented here.
 
 ### Summary
 
-The Codex provider was switched off on 2026-11-22 until its sandbox and configuration had been reviewed the way the Claude CLI's were. It is on again. Agent runs now go through a permissions profile limited to the books, the series folder and the author profile, with no user config, no network for commands, no connectors, and an allow-listed environment, matching what the Claude agents get. Tried against codex-cli 0.177.4 with a scripted model server (no account, nothing billed): planted config, skills, MCP and book `AGENTS.md` aren't loaded; commands see only the permitted folders and no environment keys; writes outside the scopes and to a book's `drafts/`, `pipeline-log.jsonl` and `.git` fail; escalation is rejected. Not run with a signed-in account, on Windows or on macOS.
+The Codex provider was switched off on 2026-11-22 until its sandbox and configuration had been reviewed the way the Claude CLI's were. It is on again. Agent runs now go through a permissions profile limited to the books, the series folder and the author profile, with no user config, no network for commands, no connectors, and an allow-listed environment, matching what the Claude agents get. Tried against codex-cli 0.177.4 with a scripted model server (no account, nothing billed): planted config, skills, MCP and book `AGENTS.md` aren't loaded; commands see only the permitted folders and no environment keys; writes outside the scopes and to a book's `drafts/`, `pipeline-log.jsonl` and `.git` fail; escalation is rejected. Then one real agent turn with a signed-in free ChatGPT account (model `gpt-5.6-luna`): the book file was written and reported as changed, token usage came through, a file outside the books and the environment key were invisible, a write to `drafts/` failed, and there was no network. Not run on Windows or macOS.
 
 ### Added
 - `src/infrastructure/codex-cli/codexRun.ts` — Launch arguments, the `novel_engine` permissions profile, the environment allow-list, the PATH lookup that ignores relative entries, the Codex install roots the sandbox must read, and the check that a CLI has `--ignore-user-config` and `--ignore-rules`.
@@ -36,7 +36,7 @@ The Codex provider was switched off on 2026-11-22 until its sandbox and configur
 - Needs Codex CLI with `--ignore-user-config` and `--ignore-rules` (0.177.4 was tested). Older ones fail at the first agent message with "too old to run agents safely"; update with `npm install -g @openai/codex`.
 - Codex agents no longer see the user's `~/.codex` config, MCP servers or rules, or connectors tied to their ChatGPT account. A `CODEX_HOME/AGENTS.md` and skills the user wrote still load. The **Web Access** setting doesn't apply to Codex.
 - Commands a Codex agent runs can only use what `:minimal` and the Codex install provide, so tools in `~/.nvm`, `~/.pyenv` and the like aren't found.
-- Open: Windows (the sandbox profile, and the npm `codex.cmd` shim that `findCodexOnPath` doesn't find) and macOS.
+- Open: Windows (the sandbox profile, and the npm `codex.cmd` shim that `findCodexOnPath` doesn't find) and macOS. Other books in the books folder are readable and writable, as for the Claude agents.
 
 ---
 
