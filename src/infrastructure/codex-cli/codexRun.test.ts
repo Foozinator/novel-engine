@@ -10,6 +10,7 @@ import {
   codexRunEnv,
   findCodexOnPath,
   isHardenedCodex,
+  nativeCodexBehindShim,
   protectedBookPaths,
 } from './codexRun';
 
@@ -46,6 +47,14 @@ describe('buildCodexRunArgs', () => {
     for (const flag of ['--sandbox', '--add-dir', '--dangerously-bypass-approvals-and-sandbox', '--full-auto', '--trust']) {
       expect(args).not.toContain(flag);
     }
+  });
+
+  it('names the Windows sandbox on Windows only, never the unelevated one', () => {
+    const options = { model: 'm', cwd, booksDir, scopes: { writeRoots: [booksDir] } };
+    const windows = buildCodexRunArgs({ ...options, platform: 'win32' });
+    expect(windows).toEqual(expect.arrayContaining(['windows.sandbox="elevated"', 'features.prefer_mxc=true']));
+    expect(windows.join(' ')).not.toContain('unelevated');
+    expect(buildCodexRunArgs({ ...options, platform: 'linux' }).join(' ')).not.toContain('windows.sandbox');
   });
 
   it('gives commands the core environment without keys', () => {
@@ -130,6 +139,55 @@ describe('findCodexOnPath', () => {
 
   it('finds nothing on an empty path', () => {
     expect(findCodexOnPath('', 'linux')).toBeUndefined();
+  });
+});
+
+/** The files `npm install -g @openai/codex` leaves on Windows, with the platform package nested or hoisted. */
+function npmInstall(prefix: string, { nested, cpu = 'x86_64', name = 'x64' }: { nested: boolean; cpu?: string; name?: string }) {
+  const modules = path.join(prefix, 'node_modules');
+  const launcher = path.join(modules, '@openai', 'codex');
+  const platform = path.join(nested ? path.join(launcher, 'node_modules') : modules, '@openai', `codex-win32-${name}`);
+  const bin = path.join(platform, 'vendor', `${cpu}-pc-windows-msvc`, 'bin');
+  mkdirSync(path.join(launcher, 'bin'), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(launcher, 'package.json'), JSON.stringify({ name: '@openai/codex' }));
+  writeFileSync(path.join(platform, 'package.json'), JSON.stringify({ name: '@openai/codex' }));
+  writeFileSync(path.join(launcher, 'bin', 'codex.js'), '');
+  writeFileSync(path.join(bin, 'codex.exe'), '');
+  const shim = path.join(prefix, 'codex.cmd');
+  writeFileSync(shim, '@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+  return { shim, exe: path.join(bin, 'codex.exe'), scope: path.dirname(platform) };
+}
+
+describe('nativeCodexBehindShim', () => {
+  it('finds codex.exe in the nested or hoisted platform package', () => {
+    for (const nested of [true, false]) {
+      const { shim, exe } = npmInstall(path.join(dir, String(nested)), { nested });
+      expect(nativeCodexBehindShim(shim, 'x64')).toBe(realpathSync(exe));
+    }
+  });
+
+  it('finds the arm64 build', () => {
+    const { shim, exe } = npmInstall(dir, { nested: true, cpu: 'aarch64', name: 'arm64' });
+    expect(nativeCodexBehindShim(shim, 'arm64')).toBe(realpathSync(exe));
+  });
+
+  it('gives the sandbox the platform package to read', () => {
+    const { shim, scope } = npmInstall(dir, { nested: true });
+    expect(codexInstallRoots(nativeCodexBehindShim(shim, 'x64'))).toEqual([realpathSync(scope)]);
+  });
+
+  it('is undefined for a shim of something else or with nothing behind it', () => {
+    const other = path.join(dir, 'codex.cmd');
+    writeFileSync(other, '"%_prog%" "%dp0%\\node_modules\\other\\cli.js" %*');
+    expect(nativeCodexBehindShim(other, 'x64')).toBeUndefined();
+    writeFileSync(other, '"%_prog%" "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*');
+    expect(nativeCodexBehindShim(other, 'x64')).toBeUndefined();
+  });
+
+  it.runIf(process.platform === 'win32')('is what findCodexOnPath returns for an npm install', () => {
+    const { exe } = npmInstall(dir, { nested: true });
+    expect(findCodexOnPath(`.;${dir}`, 'win32', 'x64')).toBe(realpathSync(exe));
   });
 });
 

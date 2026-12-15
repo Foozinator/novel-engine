@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { OllamaCliRunner } from '@infra/ollama-cli';
+import { findCodexOnPath } from '@infra/codex-cli';
 import { OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID } from '@domain/constants';
 import type { ModelInfo } from '@domain/types';
 
@@ -50,7 +51,9 @@ export async function fetchCodexModels(
 }
 
 async function readCodexCatalog(): Promise<string> {
-  const { stdout } = await execFileAsync('codex', ['debug', 'models'], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  const executable = findCodexOnPath();
+  if (!executable) throw new Error('Codex CLI not found');
+  const { stdout } = await execFileAsync(executable, ['debug', 'models'], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
   return stdout;
 }
 

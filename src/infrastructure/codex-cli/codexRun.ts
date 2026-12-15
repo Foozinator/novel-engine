@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { DRAFTS_DIR, RUN_LOG_FILE } from '@domain/constants';
 
@@ -48,24 +49,64 @@ export function isHardenedCodex(helpText: string): boolean {
 /**
  * The Codex executable on an absolute PATH entry, or undefined. Not looked for
  * in the working directory, which on Windows is searched first by a bare name.
+ *
+ * On Windows an npm or pnpm install puts only a `codex.cmd` shim on PATH, which
+ * can't be spawned without a shell, so the native executable behind it is
+ * returned instead.
  */
 export function findCodexOnPath(
   searchPath: string = process.env.PATH ?? '',
   platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
 ): string | undefined {
   const windows = platform === 'win32';
-  const names = windows ? ['codex.exe', 'codex.com'] : ['codex'];
+  const names = windows ? ['codex.exe', 'codex.com', 'codex.cmd'] : ['codex'];
   for (const entry of searchPath.split(windows ? ';' : ':')) {
     const dir = entry.replace(/^["']|["']$/g, '');
     if (!(windows ? /^([A-Za-z]:[\\/]|\\\\)/.test(dir) : dir.startsWith('/'))) continue;
     for (const name of names) {
-      const candidate = (windows ? path.win32 : path.posix).join(dir, name);
+      const candidate = path.join(dir, name);
       try {
-        if (statSync(candidate).isFile()) return candidate;
+        if (!statSync(candidate).isFile()) continue;
       } catch {
-        // Not here.
+        continue; // Not here.
       }
+      if (!name.endsWith('.cmd')) return candidate;
+      const native = nativeCodexBehindShim(candidate, arch);
+      if (native) return native;
     }
+  }
+  return undefined;
+}
+
+/**
+ * The native `codex.exe` that an npm or pnpm `codex.cmd` shim ends up running:
+ * the shim names `bin/codex.js`, which starts the executable in the platform
+ * package (`@openai/codex-win32-<arch>`). Resolved the way codex.js does it.
+ */
+export function nativeCodexBehindShim(shim: string, arch: string = process.arch): string | undefined {
+  try {
+    const target = /"%~?dp0%?\\?([^"\r\n]*codex\.js)"/i.exec(readFileSync(shim, 'utf-8'))?.[1];
+    if (!target) return undefined;
+    const script = realpathSync(path.join(path.dirname(shim), ...target.split(/[\\/]+/)));
+    const packageRoot = path.dirname(path.dirname(script));
+    const require = createRequire(script);
+
+    const builds = [['x64', 'x86_64'], ['arm64', 'aarch64']];
+    // The installed build follows the Node that installed it, so try this machine's first.
+    builds.sort(([a]) => (a === arch ? -1 : 1));
+    for (const [name, cpu] of builds) {
+      let vendor: string;
+      try {
+        vendor = path.join(path.dirname(require.resolve(`@openai/codex-win32-${name}/package.json`)), 'vendor');
+      } catch {
+        vendor = path.join(packageRoot, 'vendor');
+      }
+      const exe = path.join(vendor, `${cpu}-pc-windows-msvc`, 'bin', 'codex.exe');
+      if (existsSync(exe)) return exe;
+    }
+  } catch {
+    // Unreadable shim or a missing script: not a Codex install we can use.
   }
   return undefined;
 }
@@ -137,8 +178,9 @@ export function buildCodexRunArgs(options: {
   cwd: string;
   booksDir: string;
   scopes: CodexRunScopes;
+  platform?: NodeJS.Platform;
 }): string[] {
-  const { model, cwd, booksDir, scopes } = options;
+  const { model, cwd, booksDir, scopes, platform = process.platform } = options;
   const args = [
     'exec',
     '--json',
@@ -160,6 +202,10 @@ export function buildCodexRunArgs(options: {
     // Web search is the model's own tool, not a command, so the profile's network rule doesn't touch it.
     '-c', 'web_search="live"',
   ];
+  // Which Windows sandbox to use is normally in config.toml, which isn't loaded.
+  // MXC where the device has it, else the elevated sandbox; never "unelevated",
+  // which can't deny reads. Set from Codex's documentation, not yet run on Windows.
+  if (platform === 'win32') args.push('-c', 'windows.sandbox="elevated"', '-c', 'features.prefer_mxc=true');
   for (const feature of CODEX_DISABLED_FEATURES) args.push('--disable', feature);
   return args;
 }

@@ -75,7 +75,12 @@ export class CodexCliClient implements IModelProvider {
   async isAvailable(): Promise<boolean> {
     if (this._available !== null) return this._available;
     try {
-      const { stdout, stderr } = await execFileAsync('codex', ['--version'], { timeout: 10_000 });
+      const executable = this.findExecutable();
+      if (!executable) {
+        this._available = false;
+        return false;
+      }
+      const { stdout, stderr } = await execFileAsync(executable, ['--version'], { timeout: 10_000 });
       this._available = `${stdout}${stderr}`.trim().length > 0;
       return this._available;
     } catch {
@@ -90,10 +95,10 @@ export class CodexCliClient implements IModelProvider {
   }
 
   /** Whether this CLI lists the flags agent runs rely on (see codexRun.ts). */
-  private async isHardenedCli(): Promise<boolean> {
+  private async isHardenedCli(executable: string): Promise<boolean> {
     if (this._hardened !== null) return this._hardened;
     try {
-      const { stdout, stderr } = await execFileAsync('codex', ['exec', '--help'], { timeout: 10_000 });
+      const { stdout, stderr } = await execFileAsync(executable, ['exec', '--help'], { timeout: 10_000 });
       this._hardened = isHardenedCodex(`${stdout}${stderr}`);
     } catch {
       this._hardened = false;
@@ -132,7 +137,7 @@ export class CodexCliClient implements IModelProvider {
 
     const executable = this.findExecutable();
     if (!executable) throw new Error(CODEX_NOT_FOUND_MESSAGE);
-    if (!(await this.isHardenedCli())) throw new Error(CODEX_TOO_OLD_MESSAGE);
+    if (!(await this.isHardenedCli(executable))) throw new Error(CODEX_TOO_OLD_MESSAGE);
 
     return {
       cwd,
