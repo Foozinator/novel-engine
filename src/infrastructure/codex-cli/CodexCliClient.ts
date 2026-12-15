@@ -13,13 +13,35 @@ import {
   CODEX_CLI_PROVIDER_ID,
   CODEX_STREAM_RETRY_DELAY_MS,
   CODEX_STREAM_RETRY_MAX,
+  isSafePathSegment,
 } from '@domain/constants';
 import { StreamSessionTracker } from '../claude-cli/StreamSessionTracker';
+import { buildCodexRunArgs, codexInstallRoots, codexRunEnv, findCodexOnPath, isHardenedCodex } from './codexRun';
 
 const execFileAsync = promisify(execFile);
 
 const CODEX_NOT_FOUND_MESSAGE =
   'Codex CLI not found. Install it and sign in before selecting the Codex provider.';
+
+const CODEX_TOO_OLD_MESSAGE =
+  'This Codex CLI is too old to run agents safely: it can\'t be told to ignore user configuration and rules. Update it (npm install -g @openai/codex) and try again.';
+
+/** Options for CodexCliClient beyond the books directory. */
+export type CodexCliClientOptions = {
+  /**
+   * Absolute paths, besides the books directory, that agent commands may
+   * write: the series bibles folder and the author profile.
+   */
+  extraWriteRoots?: string[];
+  /** Finds the Codex executable. Defaults to a search of PATH's absolute entries. */
+  findExecutable?: () => string | undefined;
+};
+
+/** True when `root` is `target` or contains it. Compares paths; links aren't resolved. */
+function isWithinDir(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
 
 const ABORT_KILL_GRACE_MS = 2000;
 const BATCH_FLUSH_INTERVAL_MS = 100;
@@ -39,7 +61,7 @@ export class CodexCliClient implements IModelProvider {
   ];
 
   private _available: boolean | null = null;
-  private _supportsAddDir: boolean | null = null;
+  private _hardened: boolean | null = null;
   private activeProcesses: Map<string, ChildProcess> = new Map();
   private streamBookMap: Map<string, string> = new Map();
   private abortedStreams: Set<string> = new Set();
@@ -47,6 +69,7 @@ export class CodexCliClient implements IModelProvider {
   constructor(
     private booksDir: string,
     private db: IDatabaseService,
+    private options: CodexCliClientOptions = {},
   ) {}
 
   async isAvailable(): Promise<boolean> {
@@ -63,52 +86,60 @@ export class CodexCliClient implements IModelProvider {
 
   invalidateAvailabilityCache(): void {
     this._available = null;
-    this._supportsAddDir = null;
+    this._hardened = null;
   }
 
-  private async supportsAddDir(): Promise<boolean> {
-    if (this._supportsAddDir !== null) return this._supportsAddDir;
+  /** Whether this CLI lists the flags agent runs rely on (see codexRun.ts). */
+  private async isHardenedCli(): Promise<boolean> {
+    if (this._hardened !== null) return this._hardened;
     try {
       const { stdout, stderr } = await execFileAsync('codex', ['exec', '--help'], { timeout: 10_000 });
-      this._supportsAddDir = `${stdout}${stderr}`.includes('--add-dir');
-      return this._supportsAddDir;
+      this._hardened = isHardenedCodex(`${stdout}${stderr}`);
     } catch {
-      this._supportsAddDir = false;
-      return false;
+      this._hardened = false;
     }
+    return this._hardened;
   }
 
+  private findExecutable(): string | undefined {
+    return (this.options.findExecutable ?? findCodexOnPath)();
+  }
+
+  /**
+   * Where the run happens. Like the Claude client: a book's folder, or the
+   * working directory the caller gave, which must be inside the books folder.
+   */
   private async buildWorkspacePlan(params: {
     bookSlug?: string;
     workingDir?: string;
   }): Promise<CodexWorkspacePlan> {
+    if (!params.workingDir && params.bookSlug && !isSafePathSegment(params.bookSlug)) {
+      throw new Error(`Invalid book slug: ${JSON.stringify(params.bookSlug)}`);
+    }
+
     const cwd = params.workingDir
       ? params.workingDir
       : params.bookSlug
         ? path.join(this.booksDir, params.bookSlug)
         : this.booksDir;
 
+    if (!isWithinDir(this.booksDir, cwd)) {
+      throw new Error(`Working directory is outside the books folder: ${cwd}`);
+    }
     if (!existsSync(cwd)) {
       throw new Error(`Codex CLI working directory does not exist: ${cwd}`);
     }
 
-    const supportsAddDir = await this.supportsAddDir();
-    const extraArgs: string[] = [];
+    const executable = this.findExecutable();
+    if (!executable) throw new Error(CODEX_NOT_FOUND_MESSAGE);
+    if (!(await this.isHardenedCli())) throw new Error(CODEX_TOO_OLD_MESSAGE);
 
-    if (supportsAddDir && cwd !== this.booksDir) {
-      extraArgs.push('--add-dir', this.booksDir);
-      return { cwd, argsCwd: cwd, extraArgs, mode: 'book-with-books-root' };
-    }
-
-    if (!supportsAddDir && cwd !== this.booksDir) {
-      // Older Codex CLIs (e.g. 0.27.0) lack --add-dir but honor config overrides.
-      // sandbox_workspace_write.writable_roots adds extra writable roots to the
-      // workspace-write sandbox (verified against codex debug seatbelt, 0.27.0).
-      extraArgs.push('-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(this.booksDir)}]`);
-      return { cwd, argsCwd: cwd, extraArgs, mode: 'book-with-books-root-config' };
-    }
-
-    return { cwd, argsCwd: cwd, extraArgs, mode: params.workingDir ? 'custom-working-dir' : 'books-root' };
+    return {
+      cwd,
+      executable,
+      readRoots: codexInstallRoots(executable),
+      mode: params.workingDir ? 'custom-working-dir' : params.bookSlug ? 'book' : 'books-root',
+    };
   }
 
   private snapshotWorkspace(root: string): Map<string, string> {
@@ -385,14 +416,15 @@ export class CodexCliClient implements IModelProvider {
     };
 
     const args = [
-      'exec',
-      '--json',
-      '--enable', 'standalone_web_search',
-      '--model', model,
-      '--sandbox', 'workspace-write',
-      '--skip-git-repo-check',
-      '--cd', workspacePlan.argsCwd,
-      ...workspacePlan.extraArgs,
+      ...buildCodexRunArgs({
+        model,
+        cwd: workspacePlan.cwd,
+        booksDir: this.booksDir,
+        scopes: {
+          writeRoots: [this.booksDir, ...(this.options.extraWriteRoots ?? [])],
+          readRoots: workspacePlan.readRoots,
+        },
+      }),
       '--output-last-message', outputLastMessagePath,
       '-',
     ];
@@ -403,9 +435,9 @@ export class CodexCliClient implements IModelProvider {
     );
 
     return new Promise<CodexAttemptOutcome>((resolve) => {
-      const child = spawn('codex', args, {
+      const child = spawn(workspacePlan.executable, args, {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env },
+        env: codexRunEnv(outputDir),
         cwd: workspacePlan.cwd,
       });
 
@@ -1083,13 +1115,9 @@ export class CodexCliClient implements IModelProvider {
       if (type.includes('error') || level.toLowerCase() === 'error') {
         return message ?? rawType;
       }
-      const item = candidate.item;
-      if (this.isRecord(item)) {
-        const itemType = this.getString(item, 'type') ?? '';
-        if (itemType.toLowerCase().includes('error')) {
-          return this.getString(item, 'message') ?? this.getString(item, 'text') ?? itemType;
-        }
-      }
+      // An `item.completed` of type "error" is a warning Codex 0.177 reports
+      // mid-run (for example "Model metadata not found"). A run that fails
+      // ends with a top-level `error` or `turn.failed` event instead.
     }
     return '';
   }
@@ -1192,9 +1220,10 @@ type CodexLineResult = {
 
 type CodexWorkspacePlan = {
   cwd: string;
-  argsCwd: string;
-  extraArgs: string[];
-  mode: 'book-with-books-root' | 'book-with-books-root-config' | 'custom-working-dir' | 'books-root';
+  executable: string;
+  /** Paths the sandbox must read to start a command (the Codex install). */
+  readRoots: string[];
+  mode: 'book' | 'custom-working-dir' | 'books-root';
 };
 
 type EventRecord = {

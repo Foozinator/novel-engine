@@ -482,11 +482,13 @@ export const LLAMA_SERVER_PROVIDER_ID: ProviderId = 'llama-server';
 export const CODEX_CLI_PROVIDER_ID: ProviderId = 'codex-cli';
 
 /**
- * Codex CLI provider switch. Off until its sandbox and the user-level Codex
- * configuration it loads have been reviewed the way the Claude CLI's were.
- * While off, the provider isn't registered and detection reports "not found".
+ * Codex CLI provider switch. It was off until Codex's sandbox and configuration
+ * were reviewed like the Claude CLI's. Agent runs now go through
+ * `src/infrastructure/codex-cli/codexRun.ts`: a permissions profile limited to
+ * the books, no user config, an allow-listed environment. While off, the
+ * provider isn't registered and detection reports "not found".
  */
-export const CODEX_CLI_ENABLED = false;
+export const CODEX_CLI_ENABLED = true;
 
 /**
  * Claude CLI alias for the current Fable model.

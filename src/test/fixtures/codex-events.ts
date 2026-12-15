@@ -72,3 +72,20 @@ export const configEcho: Json = { provider: 'openai', model: 'gpt-5.3-codex', sa
 export function ndjson(events: Json[]): string {
   return events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 }
+
+/**
+ * A transcript captured from `codex exec --json` on Codex CLI 0.177.4, with
+ * the shell command writing scene.md and a web search. This version emits
+ * `item.*` events with no envelope and writes files through the shell.
+ */
+export const CODEX_0_177_TRANSCRIPT: string[] = [
+  '{"type":"thread.started","thread_id":"thread-1"}',
+  '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `mock-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}',
+  '{"type":"turn.started"}',
+  '{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \'echo hello-scene > scene.md; cat scene.md\'","aggregated_output":"","exit_code":null,"status":"in_progress"}}',
+  '{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc \'echo hello-scene > scene.md; cat scene.md\'","aggregated_output":"hello-scene\\n","exit_code":0,"status":"completed"}}',
+  '{"type":"item.started","item":{"id":"item_2","type":"web_search","call_id":"item_2_0","query":"oxford comma","action":{"type":"search","query":"oxford comma"}}}',
+  '{"type":"item.completed","item":{"id":"item_2","type":"web_search","call_id":"item_2_0","query":"oxford comma","action":{"type":"search","query":"oxford comma"}}}',
+  '{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Wrote scene.md."}}',
+  '{"type":"turn.completed","usage":{"input_tokens":2,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}',
+];
