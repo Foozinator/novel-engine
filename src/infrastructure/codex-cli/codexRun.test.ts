@@ -130,11 +130,19 @@ describe('codexRunEnv', () => {
 });
 
 describe('findCodexOnPath', () => {
-  it('ignores relative entries, so a book folder never supplies the executable', () => {
+  // Real folders split on ':' only off Windows, where 'C:' would break them up.
+  it.skipIf(process.platform === 'win32')('ignores relative entries, so a book folder never supplies the executable', () => {
     const exe = path.join(dir, 'codex');
     writeFileSync(exe, '');
     expect(findCodexOnPath(`.:${dir}`, 'linux')).toBe(exe);
     expect(findCodexOnPath(`.:book/bin`, 'linux')).toBeUndefined();
+  });
+
+  it.runIf(process.platform === 'win32')('takes an exe from an absolute entry only, on Windows', () => {
+    const exe = path.join(dir, 'codex.exe');
+    writeFileSync(exe, '');
+    expect(findCodexOnPath(`.;${dir}`, 'win32')).toBe(exe);
+    expect(findCodexOnPath('.;book\\bin', 'win32')).toBeUndefined();
   });
 
   it('finds nothing on an empty path', () => {
