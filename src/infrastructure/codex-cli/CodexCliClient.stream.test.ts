@@ -15,6 +15,7 @@ import type { IDatabaseService } from '@domain/interfaces';
 import type { StreamEvent } from '@domain/types';
 import { makeFakeSpawn, type FakeSpawn } from '../../test/fakeProcess';
 import {
+  CODEX_0_177_TRANSCRIPT,
   agentDelta,
   agentMessage,
   configEcho,
@@ -72,8 +73,8 @@ beforeEach(async () => {
   await mkdir(bookDir, { recursive: true });
   fake = makeFakeSpawn();
   holder.spawn = fake.spawnMock as unknown as (...args: unknown[]) => unknown;
-  holder.execFile = vi.fn(async () => ({ stdout: '--add-dir', stderr: '' }));
-  client = new CodexCliClient(booksDir, { persistStreamEventBatch: vi.fn() } as unknown as IDatabaseService);
+  holder.execFile = vi.fn(async () => ({ stdout: '--ignore-user-config --ignore-rules', stderr: '' }));
+  client = new CodexCliClient(booksDir, { persistStreamEventBatch: vi.fn() } as unknown as IDatabaseService, { findExecutable: () => 'codex' });
   events = [];
 });
 
@@ -301,6 +302,26 @@ describe('output fallbacks on clean exit', () => {
     expect(text).toContain('- quiet-edit.md');
     expect(events.find((e) => e.type === 'done')).toMatchObject({
       filesTouched: { 'quiet-edit.md': 1 },
+    });
+  });
+
+  it('reads a transcript captured from Codex 0.177: shell write, web search, final message, usage', async () => {
+    const promise = send();
+    const child = await fake.waitForChild();
+
+    // The captured command wrote scene.md in the book.
+    await writeFile(path.join(bookDir, 'scene.md'), 'hello-scene\n', 'utf-8');
+
+    child.pushStdout(`${CODEX_0_177_TRANSCRIPT.join('\n')}\n`);
+    child.exit(0);
+    await promise;
+
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    expect(events.filter((e) => e.type === 'textDelta').map((e) => e.text).join('')).toBe('Wrote scene.md.');
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ inputTokens: 2, outputTokens: 2 });
+    expect(events.find((e) => e.type === 'filesChanged')).toMatchObject({ paths: ['scene.md'] });
+    expect(events.find((e) => e.type === 'toolUse')).toMatchObject({
+      tool: { toolName: 'WebSearch', filePath: 'oxford comma' },
     });
   });
 });

@@ -20,7 +20,7 @@ let service: SettingsService;
 
 beforeEach(async () => {
   userDataDir = await makeTempDir();
-  service = new SettingsService(userDataDir);
+  service = new SettingsService(userDataDir, () => '/opt/bin/codex');
   execFileMock.mockReset();
 });
 
@@ -127,6 +127,16 @@ describe('CLI detection', () => {
     execFileMock.mockResolvedValue({ stdout: '', stderr: 'codex 0.9.0' });
     expect(await service.detectCodexCli()).toBe(true);
     expect((await service.load()).hasCodexCli).toBe(true);
+  });
+
+  it('detectCodexCli runs the executable it found, and nothing when there is none', async () => {
+    execFileMock.mockResolvedValue({ stdout: 'codex-cli 1.0.0', stderr: '' });
+    await service.detectCodexCli();
+    expect(execFileMock).toHaveBeenCalledWith('/opt/bin/codex', ['--version'], expect.anything());
+
+    execFileMock.mockClear();
+    expect(await new SettingsService(userDataDir, () => undefined).detectCodexCli()).toBe(false);
+    expect(execFileMock).not.toHaveBeenCalled();
   });
 
   it('empty version output counts as not found', async () => {

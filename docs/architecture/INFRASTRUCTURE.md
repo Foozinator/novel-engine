@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-15 (#162, Codex)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -172,25 +172,39 @@ Key behavior:
 
 ### codex-cli/ — Codex CLI Provider
 
-Off in this build (`CODEX_CLI_ENABLED`): the code is kept and tested, but the provider isn't registered.
+On since #162 (`CODEX_CLI_ENABLED` stays as a switch). Agent runs are confined the way the Claude CLI's are; see "Agent runs" below.
 
 | File | Purpose |
 |------|---------|
-| `CodexCliClient.ts` | Implements `IModelProvider`. Spawns `codex exec --json` non-interactively, streams JSONL/text into `StreamEvent`s, tracks active child processes. |
+| `CodexCliClient.ts` | Implements `IModelProvider`. Spawns `codex exec --json` non-interactively, streams JSONL/text into `StreamEvent`s, tracks active child processes. Options: `extraWriteRoots`, `findExecutable`. |
+| `codexRun.ts` | How a run is launched: the argument list and permissions profile (`buildCodexRunArgs`, `buildFilesystemRules`), the environment allow-list (`codexRunEnv`), the executable lookup (`findCodexOnPath`, `codexInstallRoots`) and the capability check (`isHardenedCodex`). |
 | `index.ts` | Barrel export |
 
 Key behavior:
 - Exposes `providerId` as `'codex-cli'` and capabilities: `text-completion`, `streaming`, `tool-use`, `thinking`
 - `isAvailable()` caches a non-interactive `codex --version` check with a 10s timeout
 - Startup registration in `src/main/composition.ts` enables Codex when `CodexCliClient.isAvailable()` succeeds and persists `hasCodexCli`
-- Model discovery reads `~/.codex/models_cache.json` defensively, then falls back to built-in `gpt-5.3-codex`
-- Builds an explicit workspace plan before spawn: active-book `cwd` for book conversations, `booksDir` for root calls, or the caller-provided `workingDir`
-- Validates the planned working directory exists before spawning `codex`; missing paths emit an `error` stream event and abort launch
-- Spawns `codex exec --json --enable standalone_web_search --sandbox workspace-write --skip-git-repo-check --cd <workingDir> --output-last-message <tempFile>` and appends `--add-dir <booksDir>` only when `codex exec --help` reports support and the working directory is not already `booksDir`; the `--enable standalone_web_search` flag activates Codex's native `web_search` tool so Quill's Query Manager research flow works without configuration
-- Falls back to `-c 'sandbox_workspace_write.writable_roots=["<booksDir>"]'` for older Codex CLI installs without `--add-dir` (verified against codex-cli 0.27.0 via `codex debug seatbelt`), so the books root is always writable
+- Model discovery (`src/main/modelDiscovery.ts`) reads `models_cache.json` in `CODEX_HOME` (default `~/.codex`), else the catalog the installed CLI ships (`codex debug models`, no login needed), and skips models the catalog marks hidden. The built-in `gpt-5.3-codex` is used only when neither works, and the default model is the built-in one only while the CLI still lists it
+- Builds an explicit workspace plan before spawn: active-book `cwd` for book conversations, `booksDir` for root calls, or the caller-provided `workingDir`. Like the Claude client it refuses a slug that isn't one folder name and a working directory outside the books folder, and it checks the directory exists; each failure emits an `error` stream event and aborts launch
+
+#### Agent runs (#162)
+
+`codexRun.ts` builds the launch, so a run doesn't depend on how Codex is set up on the machine:
+- `--ignore-user-config --ignore-rules` and `-c project_doc_max_bytes=0`: no `config.toml`, execpolicy rules or `AGENTS.md` from a book. Project `.codex/config.toml` is never trusted (no `--trust`). The login still comes from `CODEX_HOME`. A `CODEX_HOME/AGENTS.md` and skills the user wrote are still loaded
+- `-c default_permissions="novel_engine"` with a `permissions.novel_engine` profile instead of `--sandbox`: `:minimal` and the Codex install (`@openai` folder or the binary) are readable; `booksDir`, `{userData}/series` and the author profile are writable (the Claude client's file scopes); nothing else exists inside the sandbox, so `CODEX_HOME` (the login) and the rest of the home folder are invisible to commands. Commands have no network (`network.enabled=false`). In a book run the book's `drafts/`, `pipeline-log.jsonl`, `.git`, `.codex`, `.claude` and `HEAD` are read-only (exact paths: a glob can only deny)
+- `-c approval_policy="never"`: a command asking for `require_escalated` is rejected, so nothing runs outside the sandbox
+- `shell_environment_policy.inherit="core"` with `ignore_default_excludes=false`: commands get HOME, PATH and the like, never keys or tokens
+- `--disable apps|plugins|hooks|browser_use|computer_use|in_app_browser`: no ChatGPT connectors, plugins, hooks or browser tools. An unknown flag makes the CLI exit with "Unknown feature flag", which the run reports
+- `-c web_search="live"` replaces `--enable standalone_web_search`. Search is the model's own tool, so the profile's network rule doesn't affect it. The **Web Access** setting (`allowWebFetch`) applies to Claude only
+- The process gets `codexRunEnv()`: only PATH (absolute entries), HOME/Windows basics, locale, `CODEX_HOME`, `CODEX_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, proxy and certificate variables, plus `GIT_DIR` set to a path that doesn't exist (a `.git` planted in a book is never read) and, on Windows, `NoDefaultCurrentDirectoryInExePath`
+- The executable comes from an absolute PATH entry (`findCodexOnPath`), never the book folder (Windows searches the working directory first). On Windows an npm or pnpm install puts only `codex.cmd` on PATH, so `nativeCodexBehindShim` returns the `codex.exe` behind it, resolved as `bin/codex.js` does. Detection, model discovery and runs all use this path
+- On Windows the launch adds `windows.sandbox="elevated"` and `features.prefer_mxc=true`, because the choice normally sits in `config.toml`. Taken from Codex's documentation; **not run on Windows**
+- A CLI whose `exec --help` lacks `--ignore-user-config` or `--ignore-rules` is refused with "too old to run agents safely" rather than run with a wider sandbox. The 0.27 `--add-dir` and `writable_roots` fallbacks were removed
+- Checked against codex-cli 0.177.4 (`CODEX_TESTED_VERSION`) with a scripted model server: planted config, MCP, skills and book `AGENTS.md` not loaded; other paths and environment keys invisible to commands; writes outside the scopes and to the protected paths refused; no network. Then a live turn through `CodexCliClient` with a free ChatGPT login (`gpt-5.6-luna`) gave the same results, with usage and `filesChanged` reported. Not run on Windows or macOS
+
 - Reads the temporary `--output-last-message` file on clean close when JSON stdout contained no assistant text, emits that fallback as `textDelta`, then deletes the temp directory
 - Writes the assembled prompt to stdin; no shell interpolation or interactive login/setup commands
-- Parses JSONL in `--json` mode; non-JSON stdout is captured as bounded diagnostics instead of assistant text
+- Parses JSONL in `--json` mode; non-JSON stdout is captured as bounded diagnostics instead of assistant text. An `item.completed` of type `error` (Codex 0.177's mid-run warnings, e.g. unknown model metadata) is not a failure
 - Unwraps the Codex 0.27.0 `{"id":"0","msg":{...}}` event envelope (also `event`/`data` keys) for text, status, usage, and error extraction; streams `agent_message`/`*_delta` text with a delta-duplicate guard; labels type-less config/prompt echo lines as `config-echo`/`prompt-echo`
 - Records mid-task `token_count` usage without ending the turn; `turn.completed` and `task_complete` are terminal and emit `done` (falling back to the last recorded `token_count` usage, then `CHARS_PER_TOKEN` estimates)
 - Codex JSON diagnostics include compact `eventTail` shape summaries for unknown events (for example `unknown{msg,data}`) and bounded `unknownJsonTail` raw snippets capped to the last five unknown JSON objects
