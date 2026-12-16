@@ -19,6 +19,7 @@ import {
 } from '@domain/constants';
 import { resolveThinkingBudget } from './thinkingBudget';
 import { pickStreamUsage } from './streamUsage';
+import { EMPTY_TOOL_REPORT, addEventToReport, addSuppliedFiles, hasToolReport } from '@domain/toolReport';
 
 /**
  * AuditService — Owns the chapter audit/fix subsystem.
@@ -130,6 +131,11 @@ export class AuditService implements IAuditService {
     try {
       let responseText = '';
       let thinkingText = '';
+      let toolReport = addSuppliedFiles(EMPTY_TOOL_REPORT, [
+        `chapters/${chapterSlug}/draft.md`,
+        ...(voiceProfile ? ['source/voice-profile.md'] : []),
+        ...(motifLedger ? ['source/motif-ledger.json'] : []),
+      ]);
       const sessionId = nanoid();
       const auditConversationId = `audit-${sessionId}`;
       if (!targetConversationId) {
@@ -153,6 +159,7 @@ export class AuditService implements IAuditService {
         sessionId,
         conversationId: auditConversationId,
         onEvent: (event: StreamEvent) => {
+          toolReport = addEventToReport(toolReport, event);
           if (event.type === 'textDelta') {
             responseText += event.text;
           } else if (event.type === 'thinkingDelta') {
@@ -191,6 +198,7 @@ export class AuditService implements IAuditService {
           role: 'assistant',
           content: summaryLine,
           thinking: thinkingText,
+          toolReport,
         });
       }
 
@@ -248,6 +256,7 @@ export class AuditService implements IAuditService {
 
     let responseBuffer = '';
     let thinkingBuffer = '';
+    let toolReport = EMPTY_TOOL_REPORT;
     const fixConversationId = `${conversationId}-fix`;
 
     const FIX_TIMEOUT_MS = 300_000; // 5 minutes — fix pass uses tool use
@@ -267,6 +276,7 @@ export class AuditService implements IAuditService {
       sessionId,
       conversationId: fixConversationId,
       onEvent: (event: StreamEvent) => {
+        toolReport = addEventToReport(toolReport, event);
         if (event.type === 'textDelta') {
           responseBuffer += event.text;
         } else if (event.type === 'thinkingDelta') {
@@ -280,6 +290,7 @@ export class AuditService implements IAuditService {
             role: 'assistant',
             content: responseBuffer || '[Fix pass completed]',
             thinking: thinkingBuffer,
+            ...(hasToolReport(toolReport) ? { toolReport } : {}),
           });
 
           this.usage.recordUsage({

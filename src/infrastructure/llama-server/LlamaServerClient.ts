@@ -60,6 +60,7 @@ const DEFAULT_MAX_TURNS = 30;
 export class LlamaServerClient implements IModelProvider {
   readonly providerId: ProviderId = LLAMA_SERVER_PROVIDER_ID;
 
+  readonly reportsFileReads = true;
   readonly capabilities: ProviderCapability[] = [
     'text-completion',
     'streaming',

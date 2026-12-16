@@ -15,6 +15,7 @@ import type {
 } from '@domain/types';
 import { AGENT_REGISTRY } from '@domain/constants';
 import { ContextBuilder } from './ContextBuilder';
+import { EMPTY_TOOL_REPORT, addEventToReport, hasToolReport } from '@domain/toolReport';
 
 type GenerationStep = {
   label: string;
@@ -186,6 +187,7 @@ export class SourceGenerationService implements ISourceGenerationService {
         // Accumulate the response
         let responseText = '';
         let thinkingText = '';
+        let toolReport = EMPTY_TOOL_REPORT;
         const sessionId = nanoid();
 
         const agentMeta = AGENT_REGISTRY[step.agentName];
@@ -203,6 +205,7 @@ export class SourceGenerationService implements ISourceGenerationService {
           sessionId,
           conversationId: conversation.id,
           onEvent: (event) => {
+            toolReport = addEventToReport(toolReport, event);
             if (event.type === 'textDelta') responseText += event.text;
             if (event.type === 'thinkingDelta') thinkingText += event.text;
             onStreamEvent(event);
@@ -216,6 +219,7 @@ export class SourceGenerationService implements ISourceGenerationService {
             role: 'assistant',
             content: responseText,
             thinking: thinkingText,
+            ...(hasToolReport(toolReport) ? { toolReport } : {}),
           });
         }
 

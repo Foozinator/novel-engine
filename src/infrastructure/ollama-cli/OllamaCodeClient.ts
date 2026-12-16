@@ -79,6 +79,7 @@ const MAX_CONSECUTIVE_EMPTY_TURNS = 3;
 export class OllamaCodeClient implements IModelProvider {
   readonly providerId: ProviderId = OLLAMA_CLI_PROVIDER_ID;
 
+  readonly reportsFileReads = true;
   readonly capabilities: ProviderCapability[] = [
     'text-completion',
     'streaming',
