@@ -1,6 +1,6 @@
 # Domain — Types, Interfaces, Constants
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-15 (#244)
 
 Everything in `src/domain/`. Pure TypeScript declarations — zero imports from other layers.
 
@@ -104,7 +104,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 |------|-------|---------|
 | `StreamBlockType` | `'thinking' \| 'text' \| 'tool_use' \| 'tool_result'` | Stream processing |
 | `ToolUseInfo` | `{ toolName, toolId, filePath?, status, target?, error?, refused?, parentToolId?, label?, outcome? }`. `parentToolId`: the Agent call a subagent's call belongs to | CliActivityPanel, `addToolToReport` |
-| `RunToolReport` | `{ failures: ToolFailure[], subagents: SubagentRun[] }`. `ToolFailure`: `{ toolId, toolName, target?, error?, refused, parentToolId? }`; `SubagentRun`: `{ toolId, label?, outcome? }`; `SubagentOutcome`: `'completed' \| 'failed' \| 'turn-limit'`. Built by the functions in `src/domain/toolReport.ts` | StreamManager, chatStore, ToolReport |
+| `RunToolReport` | `{ failures: ToolFailure[], subagents: SubagentRun[], files?: FileAccess[], readsUnreported? }`. `ToolFailure`: `{ toolId, toolName, target?, error?, refused, parentToolId? }`; `SubagentRun`: `{ toolId, label?, outcome? }`; `SubagentOutcome`: `'completed' \| 'failed' \| 'turn-limit'`; `FileAccess`: `{ toolId, kind: 'read' \| 'write' \| 'supplied', path }`; `FileUse` (display): `{ path, count, supplied }`. Built and summarized by the functions in `src/domain/toolReport.ts`, which also holds `toDisplayPath()` | StreamManager, chatStore, ToolReport, FileActivity, ProviderRegistry |
 | `ProgressStage` | `'idle' \| 'reading' \| 'thinking' \| 'drafting' \| 'editing' \| 'reviewing' \| 'complete'` | chatStore, UI indicators |
 | `FileTouchMap` | `Record<string, number>` (path → write count) | File change tracking |
 | `TimestampedToolUse` | `ToolUseInfo & { startedAt, endedAt?, durationMs? }` | CLI activity panel |
@@ -112,7 +112,7 @@ A book's pipeline history as an append-only event log, `pipeline-log.jsonl`. The
 | `PersistedStreamEvent` | `{ id, sessionId, conversationId, sequenceNumber, eventType, payload, timestamp }` | Stream event replay |
 | `StreamSessionRecord` | `{ id, conversationId, agentName, model, bookSlug, startedAt, endedAt, finalStage, filesTouched, interrupted }` | Orphan recovery |
 | `StreamEventSource` | `'chat' \| 'auto-draft' \| 'hot-take' \| 'adhoc-revision' \| 'revision' \| 'audit' \| 'fix' \| 'motif-audit' \| 'query'` | IPC source discriminator |
-| `StreamEvent` | Discriminated union (18 variants: `callStart`, `status`, `modelResolved` (`model` — the concrete model an alias resolved to), `cliSession` (`sessionId` — the Claude CLI session ID from the init event; consumed by `AutoTurnResumer` for `--resume`, not forwarded), `blockStart`, `thinkingDelta`, `textDelta`, `blockEnd`, `toolUse`, `filesChanged`, `done` (`StreamUsage` + `filesTouched`, +`isMaxTurns?`, +`model?` resolved model), `progressStage`, `thinkingSummary`, `toolDuration`, `warning`, `error` (+`isMaxTurns?`, +`usage?: StreamUsage` on a max-turns error), `multiCallProgress`, `maxTurnsResume`) | IPC streaming |
+| `StreamEvent` | Discriminated union (20 variants: `callStart`, `status`, `modelResolved` (`model` — the concrete model an alias resolved to), `cliSession` (`sessionId` — the Claude CLI session ID from the init event; consumed by `AutoTurnResumer` for `--resume`, not forwarded), `blockStart`, `thinkingDelta`, `textDelta`, `blockEnd`, `toolUse` (`ToolUseInfo`; `displayPath` is `filePath` shortened to the book or data folder), `filesSupplied` (`paths` the app put in the prompt), `readsUnreported`, `filesChanged`, `done` (`StreamUsage` + `filesTouched`, +`isMaxTurns?`, +`model?` resolved model), `progressStage`, `thinkingSummary`, `toolDuration`, `warning`, `error` (+`isMaxTurns?`, +`usage?: StreamUsage` on a max-turns error), `multiCallProgress`, `maxTurnsResume`) | IPC streaming |
 | `ActiveStreamInfo` | `{ conversationId, agentName, model, bookSlug, startedAt, sessionId, callId, progressStage, filesTouched, thinkingBuffer, textBuffer, toolReport? }` | Renderer refresh recovery |
 
 ### Model Providers
@@ -494,7 +494,7 @@ Implemented by: `ClaudeCodeClient` (`src/infrastructure/claude-cli/`)
 
 ### IModelProvider
 
-The core abstraction for all AI backends. Providers declare capabilities so services can adapt behavior.
+The core abstraction for all AI backends. Providers declare capabilities so services can adapt behavior. Optional `reportsFileReads` is true when Read calls arrive as `toolUse` events.
 
 | Method / Property | Signature | Returns |
 |-------------------|-----------|---------|

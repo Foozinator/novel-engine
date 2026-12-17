@@ -256,3 +256,52 @@ describe('delegates', () => {
     expect(registry.hasActiveProcessesForBook('idle-book')).toBe(false);
   });
 });
+
+describe('file paths and reads in tool events (#244)', () => {
+  async function send(provider: IModelProvider, filePaths: string[]): Promise<StreamEvent[]> {
+    const rooted = new ProviderRegistry({ update: settingsUpdate } as unknown as ISettingsService, {
+      booksDir: '/data/books',
+      dataDir: '/data',
+    });
+    vi.mocked(provider.sendMessage).mockImplementation(async ({ onEvent }) => {
+      for (const filePath of filePaths) {
+        onEvent({ type: 'toolUse', tool: { toolName: 'Read', toolId: filePath, filePath, status: 'complete' } });
+      }
+    });
+    rooted.registerProvider(provider, makeConfig('alpha'));
+
+    const events: StreamEvent[] = [];
+    await rooted.sendMessage({
+      model: 'alpha-model',
+      systemPrompt: '',
+      messages: [],
+      maxTokens: 1,
+      bookSlug: 'my-book',
+      onEvent: (e) => events.push(e),
+    });
+    return events;
+  }
+
+  it('shortens paths to the book, else to the data folder', async () => {
+    const events = await send({ ...makeProvider('alpha'), reportsFileReads: true }, [
+      '/data/books/my-book/source/pitch.md',
+      './source/pitch.md',
+      '/data/books/other/about.json',
+      '/data/series/saga/series-bible.md',
+      '/elsewhere/file.md',
+    ]);
+
+    expect(events.map((e) => (e.type === 'toolUse' ? e.tool.displayPath : e.type))).toEqual([
+      'source/pitch.md',
+      'source/pitch.md',
+      'books/other/about.json',
+      'series/saga/series-bible.md',
+      '/elsewhere/file.md',
+    ]);
+  });
+
+  it('flags a provider that does not report reads', async () => {
+    const events = await send(makeProvider('alpha'), []);
+    expect(events).toEqual([{ type: 'readsUnreported' }]);
+  });
+});

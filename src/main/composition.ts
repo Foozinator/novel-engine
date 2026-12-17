@@ -134,7 +134,7 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
   });
 
   // 3b. Initialize provider registry
-  const providerRegistry = new ProviderRegistry(settings);
+  const providerRegistry = new ProviderRegistry(settings, { booksDir, dataDir: userDataPath });
 
   // Register the built-in Claude CLI provider
   const appSettings = await settings.load();

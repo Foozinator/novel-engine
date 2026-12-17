@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-15 (#244)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -250,7 +250,7 @@ Key behavior:
 
 | File | Purpose |
 |------|---------|
-| `ProviderRegistry.ts` | Implements `IProviderRegistry`. Central hub for all model providers — registration, model routing (reverse index), config CRUD, persistence to settings. Protects built-in providers from deletion. |
+| `ProviderRegistry.ts` | Implements `IProviderRegistry`. Central hub for all model providers — registration, model routing (reverse index), config CRUD, persistence to settings. Protects built-in providers from deletion. `sendMessage()` adds `displayPath` to `toolUse` events (roots `{ booksDir, dataDir }` from the constructor) and emits `readsUnreported` for a provider without `reportsFileReads` (Claude CLI, Ollama and llama-server set it). |
 | `OpenAiCompatibleProvider.ts` | Implements `IModelProvider` for OpenAI Chat Completions-compatible APIs. SSE streaming via `fetch`, `AbortController` cancellation, estimated token counts. No tool-use. Runtime `updateApiKey()`/`updateBaseUrl()`. |
 | `index.ts` | Barrel export |
 
@@ -338,7 +338,7 @@ Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `
 | `role` | TEXT | NOT NULL, CHECK('user','assistant') | |
 | `content` | TEXT | NOT NULL | Message body |
 | `thinking` | TEXT | NOT NULL DEFAULT '' | Extended thinking content |
-| `tool_report` | TEXT | | `RunToolReport` as JSON (#144); NULL for clean runs |
+| `tool_report` | TEXT | | `RunToolReport` as JSON (#144, files used #244); NULL when a run used no tools or files worth listing |
 | `timestamp` | TEXT | NOT NULL | ISO 8601 |
 
 Index: `idx_messages_conversation_id` on `conversation_id`

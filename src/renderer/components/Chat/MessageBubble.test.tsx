@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useBookStore } from '../../stores/bookStore';
 import * as companion from '../Workbench/CompanionPane';
 import { MessageBubble } from './MessageBubble';
+import type { FileAccess, Message, RunToolReport } from '@domain/types';
 import { installNovelEngineMock, makeMessage } from '../../../test/novelEngineMock';
 
 beforeEach(() => {
@@ -50,33 +51,46 @@ describe('MessageBubble', () => {
     expect(screen.queryByText('Agent Thinking')).toBeNull();
   });
 
-  it('lists tool activity with a pluralised file count', () => {
-    render(
-      <MessageBubble
-        message={makeMessage({ role: 'assistant' })}
-        toolActivity={['chapters/01-a/draft.md', 'source/story-bible.md']}
-      />,
-    );
+  describe('files used (#244)', () => {
+    const report = (files: FileAccess[], extra: Partial<RunToolReport> = {}): Message =>
+      makeMessage({ role: 'assistant', toolReport: { failures: [], subagents: [], files, ...extra } });
+    const file = (toolId: string, kind: FileAccess['kind'], path: string): FileAccess => ({ toolId, kind, path });
 
-    expect(screen.getByText('2 files written')).toBeInTheDocument();
-    expect(screen.getByText('chapters/01-a/draft.md')).toBeInTheDocument();
-    expect(screen.getByText('source/story-bible.md')).toBeInTheDocument();
-  });
+    it('shows reads and writes on one collapsed line, grouped by folder', () => {
+      render(
+        <MessageBubble
+          message={report([
+            file('1', 'read', 'series/saga/series-bible.md'),
+            file('2', 'read', 'source/voice-profile.md'),
+            file('3', 'read', 'source/voice-profile.md'),
+            file('4', 'supplied', 'chapters/01-a/draft.md'),
+            file('5', 'write', 'chapters/02-b/draft.md'),
+            file('6', 'write', 'about.json'),
+          ])}
+        />,
+      );
 
-  it('uses the singular label for a single written file', () => {
-    render(
-      <MessageBubble
-        message={makeMessage({ role: 'assistant' })}
-        toolActivity={['source/pitch.md']}
-      />,
-    );
+      const summary = screen.getByText('Read 3 · Wrote 2');
+      expect(summary.closest('details')).not.toHaveAttribute('open');
+      const text = screen.getByTestId('file-activity').textContent;
+      expect(text).toContain('source/voice-profile.md×2');
+      expect(text).toContain('Chapters01-a/draft.mdsupplied');
+      expect(text).toContain('Seriessaga/series-bible.md');
+      expect(text).toContain('Otherabout.json');
+      // The tool-problem box is for failures, not ordinary reads.
+      expect(screen.queryByTestId('tool-report')).toBeNull();
+    });
 
-    expect(screen.getByText('1 file written')).toBeInTheDocument();
-  });
+    it('shows no row for a reply that used no files', () => {
+      render(<MessageBubble message={report([])} />);
+      expect(screen.queryByTestId('file-activity')).toBeNull();
+    });
 
-  it('hides the tool activity panel when there is none', () => {
-    render(<MessageBubble message={makeMessage({ role: 'assistant' })} toolActivity={[]} />);
-    expect(screen.queryByText(/files? written/)).toBeNull();
+    it('says so when the provider does not report reads', () => {
+      render(<MessageBubble message={report([file('1', 'write', 'source/pitch.md')], { readsUnreported: true })} />);
+      expect(screen.getByText('Wrote 1')).toBeInTheDocument();
+      expect(screen.getByText(/this provider doesn't report them/)).toBeInTheDocument();
+    });
   });
 
   describe('reply links (#117)', () => {

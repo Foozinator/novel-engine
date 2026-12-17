@@ -81,6 +81,7 @@ function isWithinDir(root: string, target: string): boolean {
 export class ClaudeCodeClient implements IClaudeClient, IModelProvider {
   readonly providerId: ProviderId = CLAUDE_CLI_PROVIDER_ID;
 
+  readonly reportsFileReads = true;
   readonly capabilities: ProviderCapability[] = [
     'text-completion',
     'tool-use',

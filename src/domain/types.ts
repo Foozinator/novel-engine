@@ -472,6 +472,7 @@ export type ToolUseInfo = {
   parentToolId?: string;   // set on calls made inside a subagent: the Agent call's toolId
   label?: string;          // Agent calls: the subagent's task description
   outcome?: SubagentOutcome; // Agent calls: how the subagent ended
+  displayPath?: string;    // filePath relative to the book or data folder, for showing the author
 };
 
 export type SubagentOutcome = 'completed' | 'failed' | 'turn-limit';
@@ -491,10 +492,29 @@ export type SubagentRun = {
   outcome?: SubagentOutcome;  // absent when the CLI never reported one
 };
 
-/** Failed and refused tool calls of one run, and the subagents it started. */
+/** `supplied`: the app put the file's contents in the prompt itself. */
+export type FileAccessKind = 'read' | 'write' | 'supplied';
+
+/** One successful file read or write of a run. */
+export type FileAccess = {
+  toolId: string;
+  kind: FileAccessKind;
+  path: string;  // relative to the book or data folder
+};
+
+/** A file of a run, listed once however often the run used it. */
+export type FileUse = {
+  path: string;
+  count: number;      // Read or Write/Edit calls; 0 for a file that was only supplied
+  supplied: boolean;
+};
+
+/** Failed and refused tool calls of one run, the subagents it started and the files it used. */
 export type RunToolReport = {
   failures: ToolFailure[];
   subagents: SubagentRun[];
+  files?: FileAccess[];
+  readsUnreported?: boolean;  // the provider doesn't report which files it read
 };
 
 // === Progress Stage ===
@@ -640,6 +660,8 @@ export type StreamEvent =
   | { type: 'textDelta'; text: string }
   | { type: 'blockEnd'; blockType: StreamBlockType }
   | { type: 'toolUse'; tool: ToolUseInfo }
+  | { type: 'filesSupplied'; paths: string[] }   // book files the app put in the prompt
+  | { type: 'readsUnreported' }                  // this provider doesn't say which files it read
   | { type: 'filesChanged'; paths: string[] }
   | { type: 'modelResolved'; model: string }
   | { type: 'cliSession'; sessionId: string }
