@@ -4,12 +4,16 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CODEX_DISABLED_FEATURES,
+  CODEX_MIN_VERSION,
+  MAX_FILESYSTEM_RULES_LENGTH,
   buildCodexRunArgs,
   buildFilesystemRules,
   codexInstallRoots,
   codexRunEnv,
   findCodexOnPath,
   isHardenedCodex,
+  isSupportedCodexVersion,
+  parseCodexVersion,
   nativeCodexBehindShim,
   protectedBookPaths,
 } from './codexRun';
@@ -27,6 +31,29 @@ describe('isHardenedCodex', () => {
     expect(isHardenedCodex('--ignore-user-config --ignore-rules')).toBe(true);
     expect(isHardenedCodex('--ignore-user-config')).toBe(false);
     expect(isHardenedCodex('--add-dir <dir>')).toBe(false);
+  });
+});
+
+describe('isSupportedCodexVersion', () => {
+  it('reads the version from `codex --version` output', () => {
+    expect(parseCodexVersion('codex-cli 0.177.4')).toEqual([0, 177, 4]);
+    expect(parseCodexVersion('codex 0.29.0\n')).toEqual([0, 29, 0]);
+    expect(parseCodexVersion('codex dev build')).toBeUndefined();
+  });
+
+  it('accepts the minimum and anything newer, and refuses older', () => {
+    expect(isSupportedCodexVersion(`codex-cli ${CODEX_MIN_VERSION}`)).toBe(true);
+    expect(isSupportedCodexVersion('codex-cli 0.177.5')).toBe(true);
+    expect(isSupportedCodexVersion('codex-cli 0.178.0-alpha.1')).toBe(true);
+    expect(isSupportedCodexVersion('codex-cli 1.0.0')).toBe(true);
+    expect(isSupportedCodexVersion('codex-cli 0.177.3')).toBe(false);
+    expect(isSupportedCodexVersion('codex-cli 0.114.0')).toBe(false);
+    expect(isSupportedCodexVersion('codex 0.29.0')).toBe(false);
+  });
+
+  it('refuses output that names no version', () => {
+    expect(isSupportedCodexVersion('')).toBe(false);
+    expect(isSupportedCodexVersion('codex dev build')).toBe(false);
   });
 });
 
@@ -79,13 +106,73 @@ describe('buildFilesystemRules', () => {
   });
 
   it('makes the run log, drafts and config folders of the run\'s book read-only', () => {
-    const booksDir = '/data/books';
-    const cwd = '/data/books/my-book';
+    const booksDir = path.join(dir, 'books');
+    const cwd = path.join(booksDir, 'my-book');
+    mkdirSync(cwd, { recursive: true });
     const rules = buildFilesystemRules(cwd, booksDir, { writeRoots: [booksDir] });
     for (const name of ['drafts', 'pipeline-log.jsonl', '.git', '.codex', '.claude', 'HEAD']) {
       expect(rules).toContain(`${JSON.stringify(path.join(cwd, name))}="read"`);
     }
-    expect(protectedBookPaths(booksDir, booksDir)).toEqual([]);
+  });
+
+  describe('protecting every book', () => {
+    const PROTECTED = ['drafts', 'pipeline-log.jsonl', '.git', '.codex', '.claude', 'HEAD'];
+    let booksDir: string;
+    beforeEach(() => {
+      booksDir = path.join(dir, 'books');
+      for (const slug of ['alpha', 'beta', '__pitch-room__']) mkdirSync(path.join(booksDir, slug), { recursive: true });
+      writeFileSync(path.join(booksDir, 'stray-file.md'), 'x');
+    });
+
+    it('covers every book when the run is in one of them', () => {
+      const paths = protectedBookPaths(path.join(booksDir, 'alpha'), booksDir);
+      for (const slug of ['alpha', 'beta']) {
+        for (const name of PROTECTED) expect(paths).toContain(path.join(booksDir, slug, name));
+      }
+    });
+
+    it('covers every book when the run is in a folder inside one, or at the books folder', () => {
+      for (const cwd of [path.join(booksDir, 'alpha', 'chapters'), booksDir]) {
+        const paths = protectedBookPaths(cwd, booksDir);
+        expect(paths).toContain(path.join(booksDir, 'alpha', 'drafts'));
+        expect(paths).toContain(path.join(booksDir, 'beta', 'pipeline-log.jsonl'));
+      }
+    });
+
+    it('leaves the Pitch Room\'s working area and loose files alone', () => {
+      const paths = protectedBookPaths(path.join(booksDir, '__pitch-room__', 'drafts', 'abc'), booksDir);
+      expect(paths.some((p) => p.includes('__pitch-room__'))).toBe(false);
+      expect(paths.some((p) => p.includes('stray-file'))).toBe(false);
+      expect(paths).toContain(path.join(booksDir, 'alpha', 'drafts'));
+    });
+
+    it('is empty when the books folder does not exist yet', () => {
+      expect(protectedBookPaths(path.join(dir, 'nope', 'a'), path.join(dir, 'nope'))).toEqual([]);
+    });
+
+    it('keeps only the app\'s own files for the other books when asked, and all of them for the run\'s own', () => {
+      const paths = protectedBookPaths(path.join(booksDir, 'alpha'), booksDir, true);
+      for (const name of PROTECTED) expect(paths).toContain(path.join(booksDir, 'alpha', name));
+      expect(paths).toContain(path.join(booksDir, 'beta', 'drafts'));
+      expect(paths).toContain(path.join(booksDir, 'beta', 'pipeline-log.jsonl'));
+      expect(paths).not.toContain(path.join(booksDir, 'beta', '.git'));
+    });
+
+    it('drops to the app\'s own files when the full set would not fit, and refuses when even that does not', () => {
+      const crowded = path.join(dir, 'crowded');
+      const slugs = (count: number) => Array.from({ length: count }, (_, i) => `book-${String(i).padStart(4, '0')}-${'x'.repeat(20)}`);
+      for (const slug of slugs(80)) mkdirSync(path.join(crowded, slug), { recursive: true });
+      const cwd = path.join(crowded, slugs(1)[0]);
+
+      const rules = buildFilesystemRules(cwd, crowded, { writeRoots: [crowded] });
+      expect(rules.length).toBeLessThanOrEqual(MAX_FILESYSTEM_RULES_LENGTH);
+      expect(rules).toContain(`${JSON.stringify(path.join(crowded, slugs(80)[79], 'drafts'))}="read"`);
+      expect(rules).not.toContain(`${JSON.stringify(path.join(crowded, slugs(80)[79], '.git'))}`);
+      expect(rules).toContain(`${JSON.stringify(path.join(cwd, '.git'))}="read"`);
+
+      for (const slug of slugs(300)) mkdirSync(path.join(crowded, slug), { recursive: true });
+      expect(() => buildFilesystemRules(cwd, crowded, { writeRoots: [crowded] })).toThrow(/Too many books/);
+    });
   });
 
   it('escapes Windows paths as TOML strings', () => {

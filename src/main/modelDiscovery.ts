@@ -31,12 +31,14 @@ export async function fetchCodexModels(
     try {
       const parsed: unknown = JSON.parse(await source());
       const catalog = parseCodexCatalog(parsed);
-      const ids = new Set<string>(catalog.map((model) => model.id));
-      if (ids.size === 0) collectCodexModelIds(parsed, ids, 0);
+      const ids = new Set<string>((catalog ?? []).map((model) => model.id));
+      // Only a file that isn't a catalog is scanned for model-looking strings. A
+      // catalog whose models are all hidden offers none, not the hidden ones.
+      if (catalog === undefined) collectCodexModelIds(parsed, ids, 0);
       const discovered = normalizeCodexModels([...ids].map((id) => ({
         id,
-        label: catalog.find((model) => model.id === id)?.label ?? prettifyModelLabel(id),
-        description: catalog.find((model) => model.id === id)?.description ?? `Codex model — ${id}`,
+        label: catalog?.find((model) => model.id === id)?.label ?? prettifyModelLabel(id),
+        description: catalog?.find((model) => model.id === id)?.description ?? `Codex model — ${id}`,
         providerId: CODEX_CLI_PROVIDER_ID,
         supportsThinking: true,
         supportsToolUse: true,
@@ -57,11 +59,15 @@ async function readCodexCatalog(): Promise<string> {
   return stdout;
 }
 
-/** `{ models: [{ slug, display_name, description, visibility }] }`, the shape of both the cache and the catalog. */
-function parseCodexCatalog(value: unknown): { id: string; label?: string; description?: string }[] {
-  if (value === null || typeof value !== 'object') return [];
+/**
+ * `{ models: [{ slug, display_name, description, visibility }] }`, the shape of
+ * both the cache and the catalog, without the hidden models. Undefined when
+ * `value` isn't that shape; an empty list when it is and offers nothing.
+ */
+function parseCodexCatalog(value: unknown): { id: string; label?: string; description?: string }[] | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
   const models = (value as { models?: unknown }).models;
-  if (!Array.isArray(models)) return [];
+  if (!Array.isArray(models)) return undefined;
   const result: { id: string; label?: string; description?: string }[] = [];
   for (const entry of models) {
     if (entry === null || typeof entry !== 'object') continue;

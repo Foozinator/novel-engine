@@ -31,10 +31,10 @@ let fake: FakeSpawn;
 let client: CodexCliClient;
 let events: StreamEvent[];
 
-/** execFile fake: --version answers, `exec --help` prints the given text. */
-function wireExecFile(helpText: string): void {
+/** execFile fake: --version answers with the given text, `exec --help` prints the given help. */
+function wireExecFile(helpText: string, versionText = 'codex-cli 0.177.4'): void {
   holder.execFile = vi.fn(async (_cmd: string, args: string[]) => {
-    if (args[0] === '--version') return { stdout: 'codex 0.29.0', stderr: '' };
+    if (args[0] === '--version') return { stdout: versionText, stderr: '' };
     return { stdout: helpText, stderr: '' };
   });
 }
@@ -129,14 +129,15 @@ describe('argv assembly + workspace sandbox planning', () => {
     vi.unstubAllEnvs();
   });
 
-  it('run without a book targets the books root and protects no book paths', async () => {
+  it('run without a book targets the books root and still protects every book\'s paths', async () => {
     const promise = send({ bookSlug: undefined, conversationId: 'conv-2' });
     await fake.waitForChild();
 
     const { args, options } = fake.lastCall();
     expect(options.cwd).toBe(booksDir);
     const rules = args.find((a) => a.startsWith('permissions.novel_engine.filesystem='))!;
-    expect(rules).not.toContain('drafts');
+    expect(rules).toContain(`${JSON.stringify(path.join(bookDir, 'drafts'))}="read"`);
+    expect(rules).toContain(`${JSON.stringify(path.join(bookDir, 'pipeline-log.jsonl'))}="read"`);
 
     await finishCleanly(promise);
   });
@@ -174,6 +175,43 @@ describe('argv assembly + workspace sandbox planning', () => {
 
     expect(fake.children.length).toBe(0);
     expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('too old') });
+  });
+
+  it('refuses a Codex CLI older than the version the permissions profile was checked on, even with the flags', async () => {
+    wireExecFile(HARDENED_HELP, 'codex-cli 0.176.9');
+
+    await expect(send()).rejects.toThrow(/too old to run agents safely.*0\.177\.4/);
+
+    expect(fake.children.length).toBe(0);
+    expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('0.177.4') });
+  });
+
+  it('accepts a newer Codex CLI', async () => {
+    wireExecFile(HARDENED_HELP, 'codex-cli 0.200.0');
+    const promise = send();
+    await fake.waitForChild();
+    await finishCleanly(promise);
+  });
+
+  it('refuses a Codex CLI whose version it cannot read', async () => {
+    wireExecFile(HARDENED_HELP, 'codex-cli (dev build)');
+
+    await expect(send()).rejects.toThrow(/Couldn't read this Codex CLI's version/);
+    expect(fake.children.length).toBe(0);
+  });
+
+  it('protects the run log and drafts of the other books too, not only the run\'s own', async () => {
+    const otherBook = path.join(booksDir, 'other-book');
+    await mkdir(otherBook, { recursive: true });
+    const promise = send();
+    await fake.waitForChild();
+
+    const rules = fake.lastCall().args.find((a) => a.startsWith('permissions.novel_engine.filesystem='))!;
+    for (const name of ['drafts', 'pipeline-log.jsonl', '.git']) {
+      expect(rules).toContain(`${JSON.stringify(path.join(otherBook, name))}="read"`);
+      expect(rules).toContain(`${JSON.stringify(path.join(bookDir, name))}="read"`);
+    }
+    await finishCleanly(promise);
   });
 
   it('reports Codex as not installed when no executable is found', async () => {

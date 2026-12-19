@@ -41,6 +41,18 @@ describe('fetchCodexModels', () => {
     expect(readCatalog).not.toHaveBeenCalled();
   });
 
+  it('offers nothing from a catalog whose models are all hidden, rather than listing the hidden ones', async () => {
+    const allHidden = JSON.stringify({ models: [{ slug: 'codex-auto-review', display_name: 'Auto Review', visibility: 'hide' }] });
+    const models = await fetchCodexModels(fallback, async () => allHidden);
+    expect(models.map((m) => m.id)).toEqual(['old-fallback']);
+  });
+
+  it('still reads model ids from a cache that is not in the catalog shape', async () => {
+    writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ available: [{ id: 'gpt-odd-shape' }] }));
+    const models = await fetchCodexModels(fallback, async () => catalog);
+    expect(models.map((m) => m.id)).toEqual(['gpt-odd-shape']);
+  });
+
   it('falls back to the built-in list when neither source works', async () => {
     const models = await fetchCodexModels(fallback, async () => { throw new Error('codex not installed'); });
     expect(models.map((m) => m.id)).toEqual(['old-fallback']);

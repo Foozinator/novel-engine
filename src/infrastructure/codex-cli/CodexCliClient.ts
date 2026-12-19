@@ -16,15 +16,31 @@ import {
   isSafePathSegment,
 } from '@domain/constants';
 import { StreamSessionTracker } from '../claude-cli/StreamSessionTracker';
-import { buildCodexRunArgs, codexInstallRoots, codexRunEnv, findCodexOnPath, isHardenedCodex } from './codexRun';
+import {
+  buildCodexRunArgs,
+  CODEX_MIN_VERSION,
+  codexInstallRoots,
+  codexRunEnv,
+  findCodexOnPath,
+  isHardenedCodex,
+  isSupportedCodexVersion,
+} from './codexRun';
 
 const execFileAsync = promisify(execFile);
 
 const CODEX_NOT_FOUND_MESSAGE =
   'Codex CLI not found. Install it and sign in before selecting the Codex provider.';
 
+const CODEX_UPDATE_HINT = 'Update it (npm install -g @openai/codex) and try again.';
+
+const CODEX_NO_IGNORE_FLAGS_MESSAGE =
+  `This Codex CLI is too old to run agents safely: it can't be told to ignore user configuration and rules. ${CODEX_UPDATE_HINT}`;
+
 const CODEX_TOO_OLD_MESSAGE =
-  'This Codex CLI is too old to run agents safely: it can\'t be told to ignore user configuration and rules. Update it (npm install -g @openai/codex) and try again.';
+  `This Codex CLI is too old to run agents safely: Novel Engine needs version ${CODEX_MIN_VERSION} or newer. ${CODEX_UPDATE_HINT}`;
+
+const CODEX_VERSION_UNREADABLE_MESSAGE =
+  `Couldn't read this Codex CLI's version, so it can't be checked for running agents safely (needs ${CODEX_MIN_VERSION} or newer). ${CODEX_UPDATE_HINT}`;
 
 /** Options for CodexCliClient beyond the books directory. */
 export type CodexCliClientOptions = {
@@ -61,7 +77,8 @@ export class CodexCliClient implements IModelProvider {
   ];
 
   private _available: boolean | null = null;
-  private _hardened: boolean | null = null;
+  /** Why this CLI can't run agents, '' when it can; null until checked. */
+  private _cliProblem: string | null = null;
   private activeProcesses: Map<string, ChildProcess> = new Map();
   private streamBookMap: Map<string, string> = new Map();
   private abortedStreams: Set<string> = new Set();
@@ -91,19 +108,31 @@ export class CodexCliClient implements IModelProvider {
 
   invalidateAvailabilityCache(): void {
     this._available = null;
-    this._hardened = null;
+    this._cliProblem = null;
   }
 
-  /** Whether this CLI lists the flags agent runs rely on (see codexRun.ts). */
-  private async isHardenedCli(executable: string): Promise<boolean> {
-    if (this._hardened !== null) return this._hardened;
+  /**
+   * Why this CLI can't run agents safely, or '' when it can: it must be at
+   * least CODEX_MIN_VERSION (the permissions profile is only known to work from
+   * there) and list the flags agent runs rely on (see codexRun.ts).
+   */
+  private async cliProblem(executable: string): Promise<string> {
+    if (this._cliProblem !== null) return this._cliProblem;
     try {
-      const { stdout, stderr } = await execFileAsync(executable, ['exec', '--help'], { timeout: 10_000 });
-      this._hardened = isHardenedCodex(`${stdout}${stderr}`);
+      const version = await execFileAsync(executable, ['--version'], { timeout: 10_000 });
+      const versionText = `${version.stdout}${version.stderr}`;
+      if (!/\d+\.\d+\.\d+/.test(versionText)) {
+        this._cliProblem = CODEX_VERSION_UNREADABLE_MESSAGE;
+      } else if (!isSupportedCodexVersion(versionText)) {
+        this._cliProblem = CODEX_TOO_OLD_MESSAGE;
+      } else {
+        const help = await execFileAsync(executable, ['exec', '--help'], { timeout: 10_000 });
+        this._cliProblem = isHardenedCodex(`${help.stdout}${help.stderr}`) ? '' : CODEX_NO_IGNORE_FLAGS_MESSAGE;
+      }
     } catch {
-      this._hardened = false;
+      this._cliProblem = CODEX_VERSION_UNREADABLE_MESSAGE;
     }
-    return this._hardened;
+    return this._cliProblem;
   }
 
   private findExecutable(): string | undefined {
@@ -137,7 +166,8 @@ export class CodexCliClient implements IModelProvider {
 
     const executable = this.findExecutable();
     if (!executable) throw new Error(CODEX_NOT_FOUND_MESSAGE);
-    if (!(await this.isHardenedCli(executable))) throw new Error(CODEX_TOO_OLD_MESSAGE);
+    const problem = await this.cliProblem(executable);
+    if (problem) throw new Error(problem);
 
     return {
       cwd,

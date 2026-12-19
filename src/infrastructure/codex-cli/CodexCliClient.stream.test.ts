@@ -73,7 +73,11 @@ beforeEach(async () => {
   await mkdir(bookDir, { recursive: true });
   fake = makeFakeSpawn();
   holder.spawn = fake.spawnMock as unknown as (...args: unknown[]) => unknown;
-  holder.execFile = vi.fn(async () => ({ stdout: '--ignore-user-config --ignore-rules', stderr: '' }));
+  holder.execFile = vi.fn(async (_cmd: string, args: string[]) => (
+    args[0] === '--version'
+      ? { stdout: 'codex-cli 0.177.4', stderr: '' }
+      : { stdout: '--ignore-user-config --ignore-rules', stderr: '' }
+  ));
   client = new CodexCliClient(booksDir, { persistStreamEventBatch: vi.fn() } as unknown as IDatabaseService, { findExecutable: () => 'codex' });
   events = [];
 });

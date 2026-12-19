@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { DRAFTS_DIR, RUN_LOG_FILE } from '@domain/constants';
+import { DRAFTS_DIR, PITCH_ROOM_SLUG, RUN_LOG_FILE } from '@domain/constants';
 
 /**
  * How Novel Engine runs `codex exec`, so an agent run doesn't depend on how
@@ -16,8 +16,9 @@ import { DRAFTS_DIR, RUN_LOG_FILE } from '@domain/constants';
  * - Environment: the CLI gets an allow-listed environment and the commands it
  *   runs get Codex's "core" set (no keys or tokens).
  *
- * All of this needs a Codex CLI that has the flags checked by `isHardenedCodex`.
- * Older ones are refused rather than run with a wider sandbox.
+ * All of this needs a Codex CLI that is at least `CODEX_MIN_VERSION` and has
+ * the flags checked by `isHardenedCodex`. Older ones are refused rather than
+ * run with a wider sandbox.
  */
 
 /** Name of the permissions profile NE defines for its runs. */
@@ -29,8 +30,14 @@ export const CODEX_PROFILE = 'novel_engine';
  */
 export const CODEX_REQUIRED_FLAGS = ['--ignore-user-config', '--ignore-rules'] as const;
 
-/** The Codex CLI version the settings below were checked against. */
-export const CODEX_TESTED_VERSION = '0.177.4';
+/**
+ * The oldest Codex CLI NE runs agents on: the version the settings below were
+ * checked against. The flags in CODEX_REQUIRED_FLAGS arrived earlier than the
+ * permissions-profile behaviour NE relies on, so the flags alone don't say a
+ * CLI honours the profile. Raise this when a newer version is verified to be
+ * needed; lower it only after checking the older one.
+ */
+export const CODEX_MIN_VERSION = '0.177.4';
 
 /**
  * Features switched off for agent runs: connectors that come with a ChatGPT
@@ -44,6 +51,27 @@ export const CODEX_DISABLED_FEATURES = [
 /** True when `exec --help` output lists every flag in CODEX_REQUIRED_FLAGS. */
 export function isHardenedCodex(helpText: string): boolean {
   return CODEX_REQUIRED_FLAGS.every((flag) => helpText.includes(flag));
+}
+
+/** `[major, minor, patch]` from `codex --version` output such as "codex-cli 0.177.4", or undefined. */
+export function parseCodexVersion(text: string): [number, number, number] | undefined {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
+/**
+ * True when `versionText` (the output of `codex --version`) names a version of
+ * at least CODEX_MIN_VERSION. A pre-release suffix is ignored. Output that
+ * names no version is not accepted.
+ */
+export function isSupportedCodexVersion(versionText: string): boolean {
+  const version = parseCodexVersion(versionText);
+  const min = parseCodexVersion(CODEX_MIN_VERSION)!;
+  if (!version) return false;
+  for (let i = 0; i < 3; i++) {
+    if (version[i] !== min[i]) return version[i] > min[i];
+  }
+  return true;
 }
 
 /**
@@ -152,24 +180,70 @@ export type CodexRunScopes = {
 };
 
 /**
- * Paths in the run's own book that agents don't write: the app's run log and
- * draft snapshots, and the folders git and Codex read configuration from.
- * Exact paths, because a glob in a permissions profile can only deny.
+ * What agents must not write inside any book: the app's run log and draft
+ * snapshots, and the folders git and Codex read configuration from. A file
+ * planted there would be trusted by the app or by a later run in that book.
  */
-export function protectedBookPaths(cwd: string, booksDir: string): string[] {
-  if (path.resolve(cwd) === path.resolve(booksDir)) return [];
-  return [DRAFTS_DIR, RUN_LOG_FILE, '.git', '.codex', '.claude', 'HEAD'].map((name) => path.join(cwd, name));
+const PROTECTED_BOOK_ENTRIES = [DRAFTS_DIR, RUN_LOG_FILE, '.git', '.codex', '.claude', 'HEAD'];
+
+/** The part of PROTECTED_BOOK_ENTRIES the app itself writes. Kept for every book even when the full set doesn't fit. */
+const APP_DATA_ENTRIES = [DRAFTS_DIR, RUN_LOG_FILE];
+
+/**
+ * Longest `permissions.<profile>.filesystem` value NE will put on a command
+ * line. Windows caps the whole line at 32,767 characters.
+ */
+export const MAX_FILESYSTEM_RULES_LENGTH = 24_000;
+
+/** The books in the books folder: its subfolders, except the Pitch Room's working area. */
+function listBookDirs(booksDir: string): string[] {
+  try {
+    return readdirSync(booksDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== PITCH_ROOM_SLUG)
+      .map((entry) => path.join(booksDir, entry.name));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err; // Can't tell which books exist: don't run with some unprotected.
+  }
+}
+
+/**
+ * Exact paths, because a glob in a permissions profile can only deny. Every
+ * book in the books folder is covered, not only the one the run is in: the
+ * write scope is the whole folder, and a run in one book could otherwise
+ * rewrite another's run log or drafts. A book created during the run isn't
+ * covered until the next one. `appDataOnly` keeps just the app's own files
+ * (`drafts/`, the run log) for every book except the run's own, for when the
+ * full set would make the command line too long.
+ */
+export function protectedBookPaths(cwd: string, booksDir: string, appDataOnly = false): string[] {
+  const relative = path.relative(booksDir, cwd);
+  const ownBook = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+    ? path.join(booksDir, relative.split(/[\\/]/)[0])
+    : undefined;
+  return listBookDirs(booksDir).flatMap((dir) =>
+    (appDataOnly && dir !== ownBook ? APP_DATA_ENTRIES : PROTECTED_BOOK_ENTRIES).map((name) => path.join(dir, name)),
+  );
 }
 
 /** The `-c` value that defines the profile's filesystem table. */
 export function buildFilesystemRules(cwd: string, booksDir: string, scopes: CodexRunScopes): string {
-  const entries: [string, 'read' | 'write'][] = [
-    [':minimal', 'read'],
-    ...(scopes.readRoots ?? []).map((root): [string, 'read'] => [root, 'read']),
-    ...scopes.writeRoots.map((root): [string, 'write'] => [root, 'write']),
-    ...protectedBookPaths(cwd, booksDir).map((p): [string, 'read'] => [p, 'read']),
-  ];
-  return `{${entries.map(([key, access]) => `${tomlString(key)}=${tomlString(access)}`).join(', ')}}`;
+  const render = (appDataOnly: boolean): string => {
+    const entries: [string, 'read' | 'write'][] = [
+      [':minimal', 'read'],
+      ...(scopes.readRoots ?? []).map((root): [string, 'read'] => [root, 'read']),
+      ...scopes.writeRoots.map((root): [string, 'write'] => [root, 'write']),
+      ...protectedBookPaths(cwd, booksDir, appDataOnly).map((p): [string, 'read'] => [p, 'read']),
+    ];
+    return `{${entries.map(([key, access]) => `${tomlString(key)}=${tomlString(access)}`).join(', ')}}`;
+  };
+  const full = render(false);
+  if (full.length <= MAX_FILESYSTEM_RULES_LENGTH) return full;
+  const reduced = render(true);
+  if (reduced.length > MAX_FILESYSTEM_RULES_LENGTH) {
+    throw new Error('Too many books to confine a Codex run: the sandbox rules would not fit on a command line.');
+  }
+  return reduced;
 }
 
 /** Everything between `codex` and the output flags for one agent run. */
