@@ -154,6 +154,8 @@ With `duckdns`, Let's Encrypt checks a DNS record that Caddy sets through DuckDN
 9. **Switch to the real certificate.** Delete the `SPUR_ACME_CA` line from `.env` and run `docker compose up -d`. Read the log again for the same line.
 10. **Open `https://<name>.duckdns.org`** from a laptop and from the tablet. There should be no certificate warning. Paste the access token from `docker compose logs spur`.
 
+    The server prints the token **once**, the first time it starts. If you have recreated the containers since (the `up` in step 9 does that), the log no longer shows it. Make a new one with the `--reset-token` commands in [Install](#4-start). Better, run `docker compose logs spur | grep -A2 'Access token'` right after step 8 and keep the token somewhere private.
+
 Caddy renews the certificate by itself. It stores the certificate in the `caddy-data` volume, so recreating the containers doesn't ask Let's Encrypt for a new one.
 
 ### With your own certificate
