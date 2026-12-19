@@ -68,6 +68,7 @@ async function main(): Promise<void> {
       guideSourcePath: config.guideSourcePath,
       host,
       events: clients,
+      claudeOnly: config.claudeOnly,
     });
   } catch (err) {
     if (err instanceof MigrationBackupError) throw new ConfigError(`Cannot start: ${err.message}`);

@@ -35,6 +35,7 @@ export function createServerApp(config: ServerConfig, router: ChannelRouter, boo
     uploadsDir: files.uploadsDir,
     importDir: config.importDir,
     allowWebFetch: config.allowWebFetch,
+    claudeOnly: config.claudeOnly,
   });
   const rpc = new RpcServer({ router, guard, files, clients, isSessionActive: (key) => auth.isKeyActive(key) });
   const server = createHttpServer({ config, auth, throttle: new LoginThrottle(), files, rpc, clients, booksDir });

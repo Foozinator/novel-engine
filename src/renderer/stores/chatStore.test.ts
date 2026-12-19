@@ -289,7 +289,7 @@ describe('chatStore', () => {
       expect(useChatStore.getState().streamBuffer).toBe('right');
     });
 
-    it('done reloads messages + usage and maps tool activity to the last assistant message', async () => {
+    it('done reloads messages + usage and clears the live tool report', async () => {
       useChatStore.getState().initStreamListener();
       useChatStore.setState({
         isStreaming: true,
@@ -308,7 +308,9 @@ describe('chatStore', () => {
         tool: { toolName: 'Write', toolId: 't1', filePath: 'chapters/01-one/draft.md', status: 'complete' },
         callId: 'call-1',
       });
-      expect(useChatStore.getState().toolActivity).toEqual(['chapters/01-one/draft.md']);
+      expect(useChatStore.getState().toolReport.files).toEqual([
+        { toolId: 't1', kind: 'write', path: 'chapters/01-one/draft.md' },
+      ]);
 
       emit({
         type: 'done',
@@ -323,8 +325,7 @@ describe('chatStore', () => {
       const state = useChatStore.getState();
       expect(state.messages.map((m) => m.id)).toEqual(['msg-user', 'msg-final']);
       expect(state.conversationUsage).toHaveLength(1);
-      expect(state.messageToolActivity['msg-final']).toEqual(['chapters/01-one/draft.md']);
-      expect(state.toolActivity).toEqual([]);
+      expect(state.toolReport.files).toBeUndefined();
       expect(state.streamBuffer).toBe('');
       expect(state._activeCallId).toBeNull();
     });

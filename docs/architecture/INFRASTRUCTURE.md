@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-15 (#162, Codex)
+> Last updated: 2026-12-19 (#74, #162, #244)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -264,7 +264,7 @@ Key behavior:
 
 | File | Purpose |
 |------|---------|
-| `ProviderRegistry.ts` | Implements `IProviderRegistry`. Central hub for all model providers — registration, model routing (reverse index), config CRUD, persistence to settings. Protects built-in providers from deletion. |
+| `ProviderRegistry.ts` | Implements `IProviderRegistry`. Central hub for all model providers — registration, model routing (reverse index), config CRUD, persistence to settings. Protects built-in providers from deletion. `sendMessage()` adds `displayPath` to `toolUse` events (roots `{ booksDir, dataDir }` from the constructor) and emits `readsUnreported` for a provider without `reportsFileReads` (Claude CLI, Ollama and llama-server set it). |
 | `OpenAiCompatibleProvider.ts` | Implements `IModelProvider` for OpenAI Chat Completions-compatible APIs. SSE streaming via `fetch`, `AbortController` cancellation, estimated token counts. No tool-use. Runtime `updateApiKey()`/`updateBaseUrl()`. |
 | `index.ts` | Barrel export |
 
@@ -284,6 +284,8 @@ Key behavior:
 |------|---------|
 | `index.ts` | `resolvePandocPath(resourcesPath)` — resolves Pandoc binary path based on platform and packaged vs dev mode. |
 
+`scripts/download-pandoc.js` fetches the binary for the build machine and checks the archive's SHA-256 against a value in the script. A version bump needs new checksums.
+
 ### series/ — Series Management
 
 | File | Purpose |
@@ -301,6 +303,10 @@ Key behavior:
 - `totalWordCount` in summaries is always 0 (renderer computes from bookStore)
 
 ---
+
+### Container Claude CLI (#74)
+
+In the image, `claude` on PATH is `docker/claude`, a bash wrapper around the pinned native binary (`/opt/claude/claude`). It keeps only the variables the CLI needs (PATH, HOME, locale, `CLAUDE_CODE_*`, `GIT_DIR`, proxy variables and a few more) and sets `CLAUDE_CODE_OAUTH_TOKEN` from `/run/secrets/claude_token`. `docker/managed-settings.json` is installed as the CLI's managed settings.
 
 ### Server state folder (headless server, #73)
 
@@ -352,7 +358,7 @@ Migration v7 (#87) adds `run_id TEXT` to `conversations` (additive; idempotent `
 | `role` | TEXT | NOT NULL, CHECK('user','assistant') | |
 | `content` | TEXT | NOT NULL | Message body |
 | `thinking` | TEXT | NOT NULL DEFAULT '' | Extended thinking content |
-| `tool_report` | TEXT | | `RunToolReport` as JSON (#144); NULL for clean runs |
+| `tool_report` | TEXT | | `RunToolReport` as JSON (#144, files used #244); NULL when a run used no tools or files worth listing |
 | `timestamp` | TEXT | NOT NULL | ISO 8601 |
 
 Index: `idx_messages_conversation_id` on `conversation_id`

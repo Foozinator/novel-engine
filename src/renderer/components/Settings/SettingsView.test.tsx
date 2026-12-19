@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ModelInfo, ProviderId } from '@domain/types';
 import { SettingsView } from './SettingsView';
+import { DESKTOP_RUNTIME } from '../../runtime';
 import pkg from '../../../../package.json';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useProviderStore } from '../../stores/providerStore';
@@ -33,6 +34,22 @@ function renderSettings(opts: { bridge?: BridgeOverrides; stores?: StoreSeed } =
 }
 
 describe('SettingsView', () => {
+  it('offers only the Claude CLI where the server has no other provider', () => {
+    window.__spurRuntime = { ...DESKTOP_RUNTIME, kind: 'browser', otherProviders: false };
+    try {
+      renderSettings();
+      fireEvent.click(screen.getByRole('button', { name: /Providers/ }));
+
+      expect(screen.getByText('This server supports the Claude CLI only.')).toBeInTheDocument();
+      expect(screen.getByText('Claude CLI')).toBeInTheDocument();
+      expect(screen.queryByText('Codex CLI')).not.toBeInTheDocument();
+      expect(screen.queryByText('Ollama CLI')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Add Provider/ })).not.toBeInTheDocument();
+    } finally {
+      delete window.__spurRuntime;
+    }
+  });
+
   it('opens on the Writing tab and warns when no models are available', async () => {
     renderSettings({ bridge: { models: { getAvailable: vi.fn(async () => []) } } });
 

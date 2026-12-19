@@ -10,36 +10,43 @@
  */
 
 const https = require('https');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execSync, execFileSync } = require('child_process');
 
+// A new version needs the SHA-256 of each archive below (`sha256sum` on the release downloads).
 const PANDOC_VERSION = '3.6.4';
 
 const DOWNLOADS = {
   'darwin-arm64': {
     url: `https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-arm64-macOS.zip`,
+    sha256: '88af17f1885afacb25f70ce4c8c44428feb6da860b6cf690e30da77998456c7f',
     extract: 'zip',
     binary: 'pandoc',
   },
   'darwin-x64': {
     url: `https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-x86_64-macOS.zip`,
+    sha256: '35789fb4afc61266b954035059820dd546b10d8f05fef36a8deadffaedffc2b8',
     extract: 'zip',
     binary: 'pandoc',
   },
   'win32-x64': {
     url: `https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-windows-x86_64.zip`,
+    sha256: 'a9e5feb3d56d2fb0e3e765d1c33b8ee6b72e6963d7de31504edeec8cd1be34b1',
     extract: 'zip',
     binary: 'pandoc.exe',
   },
   'linux-x64': {
     url: `https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz`,
+    sha256: '5def6e1ff535e397becce292ee97767a947306150b9fb1488003b67ac3417c5e',
     extract: 'tar',
     binary: 'pandoc',
   },
   'linux-arm64': {
     url: `https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-arm64.tar.gz`,
+    sha256: 'ad5cf63fe0420388d9ec513f02d03e061477b786d11a328164dce8ad7387b8bd',
     extract: 'tar',
     binary: 'pandoc',
   },
@@ -159,6 +166,12 @@ async function main() {
     console.log('Downloading Pandoc...');
     await download(config.url, archivePath);
     console.log(`  Archive saved to: ${archivePath}`);
+
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex');
+    if (digest !== config.sha256) {
+      throw new Error(`Checksum mismatch for ${config.url}: expected ${config.sha256}, got ${digest}`);
+    }
+    console.log('  Checksum verified');
 
     // Step 2: Extract the archive
     console.log('Extracting...');

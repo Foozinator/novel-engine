@@ -55,4 +55,9 @@ describe('loadConfig', () => {
     expect(c.importDir).toBe(path.resolve('/mnt/import'));
     expect(() => loadConfig({ ...base, SPUR_IMPORT_DIR: 'rel' }, '/app')).toThrow(/SPUR_IMPORT_DIR/);
   });
+
+  it('limits providers to the Claude CLI only when asked', () => {
+    expect(loadConfig(base, '/app').claudeOnly).toBe(false);
+    expect(loadConfig({ ...base, SPUR_CLAUDE_ONLY: 'true' }, '/app').claudeOnly).toBe(true);
+  });
 });

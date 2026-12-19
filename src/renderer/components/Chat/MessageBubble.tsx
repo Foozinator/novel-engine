@@ -6,15 +6,15 @@ import { useBookStore } from '../../stores/bookStore';
 import type { Conversation, Message } from '@domain/types';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolReport } from './ToolReport';
+import { FileActivity } from './FileActivity';
 import { CHARS_PER_TOKEN } from '@domain/constants';
 
 type MessageBubbleProps = {
   message: Message;
-  toolActivity?: string[];  // file paths written during this message's generation
   conversationOverride?: Conversation;  // used by modal to bypass chatStore
 };
 
-export const MessageBubble = memo(function MessageBubble({ message, toolActivity, conversationOverride }: MessageBubbleProps): React.ReactElement {
+export const MessageBubble = memo(function MessageBubble({ message, conversationOverride }: MessageBubbleProps): React.ReactElement {
   const isUser = message.role === 'user';
   const hasThinking = message.thinking.length > 0;
 
@@ -59,21 +59,7 @@ export const MessageBubble = memo(function MessageBubble({ message, toolActivity
           />
         </div>
         {message.toolReport && <ToolReport report={message.toolReport} />}
-        {toolActivity && toolActivity.length > 0 && (
-          <div className="mt-2 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-100/50 dark:bg-zinc-900/50 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-              <span>💾</span>
-              <span>{toolActivity.length} file{toolActivity.length !== 1 ? 's' : ''} written</span>
-            </div>
-            <div className="mt-1 space-y-0.5">
-              {toolActivity.map((filePath) => (
-                <div key={filePath} className="text-xs text-zinc-400 dark:text-zinc-600 font-mono">
-                  {filePath}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {message.toolReport && <FileActivity report={message.toolReport} />}
       </div>
     </div>
   );

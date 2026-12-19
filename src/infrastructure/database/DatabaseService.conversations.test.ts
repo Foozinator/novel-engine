@@ -92,6 +92,8 @@ describe('messages', () => {
     const toolReport = {
       failures: [{ toolId: 't', toolName: 'Edit', error: 'String to replace not found', refused: false }],
       subagents: [],
+      files: [{ toolId: 'r', kind: 'read' as const, path: 'source/voice-profile.md' }],
+      readsUnreported: true,
     };
 
     db.saveMessage({ conversationId: conv.id, role: 'assistant', content: 'a', thinking: '', toolReport });

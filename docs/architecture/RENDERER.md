@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-13 (#87, PR 5)
+> Last updated: 2026-12-19 (#74, #244)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`, which is the Electron preload on desktop and the web bridge (`bridge/web.ts`) in a browser served by the headless server (#73). `main.tsx` installs the web bridge when `window.novelEngine` is missing, then imports `App`, so no module reads the runtime before it is set.
 
@@ -484,6 +484,7 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
 | `chapterJob` | `true` | `usePhaseAction`, `chapterJobStore` ("Draft next chapter"). The desktop runtime has `false` and keeps Auto Draft |
 | `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
+| `otherProviders` | `false` with `SPUR_CLAUDE_ONLY` (container, #74) | Settings → Providers (Claude CLI only, no Model Providers list), onboarding's backend and summary steps. The desktop has `true` |
 
 ### bridge/web.ts
 
@@ -612,6 +613,7 @@ Importing the module sets marked's options once: `gfm`, `breaks`, `async: false`
 | `ChatInput.tsx` | Message input with quick actions and thinking budget controls. Optional `prefill: { text, nonce }` prop fills and focuses the textarea on each new nonce (same path as a quick-action pick) |
 | `MessageBubble.tsx` | Single message with copy/save-to-file buttons |
 | `ToolReport.tsx` | Failed calls, permission denials and subagent outcomes under a reply (`MessageBubble`, `StreamingMessage`) |
+| `FileActivity.tsx` | Collapsed **Read n · Wrote n** list under a reply, grouped by folder, from `message.toolReport.files` (`MessageBubble`) |
 | `MessageList.tsx` | Scrollable message history with auto-scroll |
 | `StreamingMessage.tsx` | Live-updating message during CLI stream |
 | `ThinkingBlock.tsx` | Collapsible thinking block display |

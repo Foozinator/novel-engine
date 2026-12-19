@@ -54,23 +54,31 @@ describe('MessageList', () => {
     expect(bubbles[1].className).toContain('justify-start'); // assistant second
   });
 
-  it('attaches tool activity to the matching message id', () => {
+  it('lists the files saved with each message', () => {
     renderApp(<MessageList />, {
       stores: [
         [
           useChatStore,
           {
             messages: [
-              makeMessage({ id: 'm1', role: 'assistant', content: 'Wrote the chapter' }),
+              makeMessage({
+                id: 'm1',
+                role: 'assistant',
+                content: 'Wrote the chapter',
+                toolReport: {
+                  failures: [],
+                  subagents: [],
+                  files: [{ toolId: 't', kind: 'write', path: 'chapters/01-a/draft.md' }],
+                },
+              }),
             ],
-            messageToolActivity: { m1: ['chapters/01-a/draft.md'] },
           },
         ],
       ],
     });
 
-    expect(screen.getByText('1 file written')).toBeInTheDocument();
-    expect(screen.getByText('chapters/01-a/draft.md')).toBeInTheDocument();
+    expect(screen.getByText('Wrote 1')).toBeInTheDocument();
+    expect(screen.getByTitle('chapters/01-a/draft.md')).toBeInTheDocument();
   });
 
   it('shows the streaming message while the store is streaming', () => {

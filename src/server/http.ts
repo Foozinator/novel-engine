@@ -109,6 +109,7 @@ export function browserRuntime(config: ServerConfig): Runtime {
     autoDraft: false,
     chapterJob: true,
     webFetchLocked: config.allowWebFetch,
+    otherProviders: !config.claudeOnly,
     dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
   };
 }

@@ -1,0 +1,16 @@
+{
+  "env": {
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  },
+  "permissions": {
+    "deny": ["Bash", "PowerShell", "Monitor", "Skill"],
+    "disableBypassPermissionsMode": "disable"
+  },
+  "disableAllHooks": true,
+  "enableAllProjectMcpServers": false,
+  "allowedMcpServers": [{ "serverName": "book" }],
+  "strictKnownMarketplaces": []
+}

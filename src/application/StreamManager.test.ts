@@ -236,3 +236,38 @@ describe('tool report', () => {
     expect(db.getMessages(conversationId)[0].toolReport).toBeUndefined();
   });
 });
+
+describe('files used (#244)', () => {
+  const tool = (toolId: string, toolName: string, path: string, status: 'started' | 'complete' | 'error'): StreamEvent => ({
+    type: 'toolUse',
+    tool: { toolId, toolName, filePath: `/data/books/test-book/${path}`, displayPath: path, status },
+  });
+
+  it('saves successful reads and writes with the message, and leaves failed reads out', () => {
+    const stream = start();
+    stream.onEvent(tool('1', 'Read', 'source/voice-profile.md', 'started'));
+    stream.onEvent(tool('1', 'Read', 'source/voice-profile.md', 'complete'));
+    // The same call reported twice counts once.
+    stream.onEvent(tool('1', 'Read', 'source/voice-profile.md', 'complete'));
+    stream.onEvent(tool('2', 'Read', 'source/missing.md', 'error'));
+    stream.onEvent(tool('3', 'Edit', 'chapters/01-a/draft.md', 'complete'));
+    stream.onEvent({ type: 'filesSupplied', paths: ['source/scene-outline.md'] });
+    expect(manager.getActiveStream()?.toolReport?.files).toHaveLength(3);
+    stream.onEvent(doneEvent());
+
+    const [message] = db.getMessages(conversationId);
+    expect(message.toolReport?.files).toEqual([
+      { toolId: '1', kind: 'read', path: 'source/voice-profile.md' },
+      { toolId: '3', kind: 'write', path: 'chapters/01-a/draft.md' },
+      { toolId: 'supplied:source/scene-outline.md', kind: 'supplied', path: 'source/scene-outline.md' },
+    ]);
+  });
+
+  it('saves that the provider does not report reads', () => {
+    const stream = start();
+    stream.onEvent({ type: 'readsUnreported' });
+    stream.onEvent(doneEvent());
+
+    expect(db.getMessages(conversationId)[0].toolReport?.readsUnreported).toBe(true);
+  });
+});

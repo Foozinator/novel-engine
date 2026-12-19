@@ -12,6 +12,7 @@ import type {
   ResolvedModelSelection,
   StreamEvent,
 } from '@domain/types';
+import { toDisplayPath } from '@domain/toolReport';
 
 /**
  * Central registry for all model providers.
@@ -33,7 +34,11 @@ export class ProviderRegistry implements IProviderRegistry {
   /** The ID of the default (fallback) provider. */
   private defaultProviderId: ProviderId | null = null;
 
-  constructor(private settings: ISettingsService) {}
+  constructor(
+    private settings: ISettingsService,
+    /** Roots that file paths in tool events are shortened against. */
+    private roots?: { booksDir: string; dataDir: string },
+  ) {}
 
   registerProvider(provider: IModelProvider, config: ProviderConfig): void {
     this.providers.set(provider.providerId, provider);
@@ -318,7 +323,19 @@ export class ProviderRegistry implements IProviderRegistry {
         message: `Selected model ${params.model} is unavailable. Using ${resolved.model} instead.`,
       });
     }
-    return provider.sendMessage({ ...params, model: resolved.model });
+    // Every caller's replies list the files they used, so the paths are
+    // shortened here, once, for all of them.
+    const onEvent = (event: StreamEvent): void => {
+      if (this.roots && event.type === 'toolUse' && event.tool.filePath) {
+        const { bookSlug, workingDir } = params;
+        const displayPath = toDisplayPath(event.tool.filePath, { ...this.roots, bookSlug, workingDir });
+        params.onEvent({ ...event, tool: { ...event.tool, displayPath } });
+        return;
+      }
+      params.onEvent(event);
+    };
+    if (!provider.reportsFileReads) onEvent({ type: 'readsUnreported' });
+    return provider.sendMessage({ ...params, model: resolved.model, onEvent });
   }
 
   abortStream(conversationId: string): void {

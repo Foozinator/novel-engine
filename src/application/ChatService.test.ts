@@ -568,4 +568,18 @@ describe('deepDive', () => {
     expect(saved[0].role).toBe('user');
     expect(saved[0].content).toContain('Chapter Deep Dive Request');
   });
+
+  it('lists the files it pasted into the prompt as supplied (#244)', async () => {
+    h = makeHarness({ fsFiles: { 'chapters/03-turning/draft.md': 'The chapter prose body.' } });
+    h.provider.scriptNext([
+      { type: 'textDelta', text: 'Assessment.' },
+      { type: 'done', inputTokens: 1, outputTokens: 1, thinkingTokens: 0, filesTouched: {} },
+    ]);
+
+    const { conversationId } = await h.chat.deepDive({ bookSlug: 'test-book', chapterSlug: '03-turning', onEvent: () => {} });
+
+    expect(h.db.getMessages(conversationId).at(-1)?.toolReport?.files).toEqual([
+      { toolId: 'supplied:chapters/03-turning/draft.md', kind: 'supplied', path: 'chapters/03-turning/draft.md' },
+    ]);
+  });
 });

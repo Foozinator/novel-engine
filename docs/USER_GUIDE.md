@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-15 (#162)
+> Last updated: 2026-12-19 (#74, #162, #244)
 
 ---
 
@@ -165,6 +165,7 @@ The Workspace is where you work with the agents. It has three parts: the pipelin
 - Press **Enter** to send and **Shift+Enter** for a new line.
 - **Long reads run in steps.** Choosing one of the full-pass actions (Read the manuscript, Full assessment, Copy edit, Create revision plan, Plan copy fixes) as the first message in a pipeline conversation with Ghostlight, Lumen, Sable or Forge runs as a series of smaller calls: read the manuscript in batches, then write the report. Text you add after the action's prompt goes to every step as a note from you. Any other first message (Plan from my feedback, Pacing & scenes, Character arcs, Build style sheet, or anything you type) is ordinary chat, and the agent sees your text. Later messages are ordinary chat too.
 - **Stopping an agent**: open the activity drawer (status bar) and stop the call there.
+- **What the agent read and wrote**: a line under the reply, such as **Read 7 · Wrote 2**. Click it to see the files by folder. A file read more than once shows a count, such as ×2. **supplied** means the app put the file's text in the message itself, as the chapter deep dive and chapter auto-audit do. The list is kept with the reply. A reply that used no files has no line, and replies from before this feature have none. Searches aren't listed. Claude CLI, Ollama and llama-server report reads; other providers show a note instead. Your author profile and this guide are given to some agents without being listed.
 - **When something didn't work**: a box under the reply counts the tool calls that failed or were refused. Click a failed one to read the error. **Permission denials** lists what was refused and how often. Work handed to a subagent is listed with whether it finished, failed or stopped at its turn limit. The activity drawer shows the same as it happens. This works with Claude CLI; other providers don't report failures.
 - If the app closed while an agent was working, a bar says the previous session was interrupted. Check what the agent finished, then ask it to continue.
 
@@ -590,7 +591,7 @@ Report bugs at **https://github.com/Foozinator/novel-engine/issues**. Include wh
 
 ## 20. Using Spur in a Browser
 
-Spur can also run on a server and open in a web browser. Whoever runs the server sets it up (see `docs/SERVER.md` in the app's folder). You get the same books and agents, with these differences:
+Spur can also run on a server and open in a web browser. Whoever runs the server sets it up (see `docs/CONTAINER.md` in the app's folder for the Docker version, or `docs/SERVER.md`). You get the same books and agents, with these differences:
 
 - **Signing in.** Paste the access token the server printed the first time it started. If you lose it, the person running the server can make a new one, which signs everyone out.
 - **Files.** Pickers for importing a manuscript or choosing a cover become uploads. Exports and **Export All Books to ZIP** download to your browser instead of saving to a folder, so there are no **Open Folder** buttons.
@@ -599,4 +600,5 @@ Spur can also run on a server and open in a web browser. Whoever runs the server
 - **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
 - **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
 - **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.
+- **Claude only, in the container.** The Docker version uses the Claude CLI and no other provider, so **Settings → Providers** has no **Model Providers** list. It signs in with a token the person running it made for it, which lasts a year. For now it opens only on the machine it runs on.
 - **Signing in again.** If you open Spur from a link in another site, such as an email, you may see the sign-in page once. Reload the address and you're in.

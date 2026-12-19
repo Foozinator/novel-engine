@@ -17,7 +17,7 @@ import type {
   Run,
   RunLog,
 } from '@domain/types';
-import { EMPTY_TOOL_REPORT, addToolToReport, hasToolReport } from '@domain/toolReport';
+import { EMPTY_TOOL_REPORT, addEventToReport, hasToolReport } from '@domain/toolReport';
 import type {
   IRevisionQueueService,
   IFileSystemService,
@@ -936,10 +936,8 @@ export class RevisionQueueService implements IRevisionQueueService {
           onEvent: (event: StreamEvent) => {
             this.emit({ type: 'session:streamEvent', sessionId: session.id, event, conversationId: session.conversationId ?? undefined });
 
+            toolReport = addEventToReport(toolReport, event);
             switch (event.type) {
-              case 'toolUse':
-                toolReport = addToolToReport(toolReport, event.tool);
-                break;
               case 'textDelta':
                 responseBuffer += event.text;
                 session.response += event.text;

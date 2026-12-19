@@ -1,5 +1,5 @@
 import type { RunToolReport, SubagentRun, ToolFailure } from '@domain/types';
-import { formatToolSummary, groupRefusals, hasToolReport, repeatedlyRefusedTools } from '@domain/toolReport';
+import { formatToolSummary, groupRefusals, hasToolProblems, repeatedlyRefusedTools } from '@domain/toolReport';
 
 const OUTCOME_LABELS: Record<NonNullable<SubagentRun['outcome']>, string> = {
   completed: 'finished',
@@ -32,7 +32,7 @@ function FailedCall({ failure }: { failure: ToolFailure }): React.ReactElement {
  * calls by tool and target, and each subagent with its own failures under it.
  */
 export function ToolReport({ report }: { report: RunToolReport }): React.ReactElement | null {
-  if (!hasToolReport(report)) return null;
+  if (!hasToolProblems(report)) return null;
 
   const failed = report.failures.filter((f) => !f.refused);
   const subagentIds = new Set(report.subagents.map((s) => s.toolId));
