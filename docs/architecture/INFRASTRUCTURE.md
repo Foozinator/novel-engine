@@ -1,6 +1,6 @@
 # Infrastructure — Implementations
 
-> Last updated: 2026-12-15 (#244)
+> Last updated: 2026-12-19 (#74, #244)
 
 Everything in `src/infrastructure/`. Implements domain interfaces using Node.js builtins and npm packages.
 
@@ -270,6 +270,8 @@ Key behavior:
 |------|---------|
 | `index.ts` | `resolvePandocPath(resourcesPath)` — resolves Pandoc binary path based on platform and packaged vs dev mode. |
 
+`scripts/download-pandoc.js` fetches the binary for the build machine and checks the archive's SHA-256 against a value in the script. A version bump needs new checksums.
+
 ### series/ — Series Management
 
 | File | Purpose |
@@ -287,6 +289,10 @@ Key behavior:
 - `totalWordCount` in summaries is always 0 (renderer computes from bookStore)
 
 ---
+
+### Container Claude CLI (#74)
+
+In the image, `claude` on PATH is `docker/claude`, a bash wrapper around the pinned native binary (`/opt/claude/claude`). It keeps only the variables the CLI needs (PATH, HOME, locale, `CLAUDE_CODE_*`, `GIT_DIR`, proxy variables and a few more) and sets `CLAUDE_CODE_OAUTH_TOKEN` from `/run/secrets/claude_token`. `docker/managed-settings.json` is installed as the CLI's managed settings.
 
 ### Server state folder (headless server, #73)
 

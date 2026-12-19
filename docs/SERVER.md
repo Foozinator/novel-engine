@@ -2,7 +2,9 @@
 
 Novel Engine Spur can serve its interface to a web browser instead of opening a desktop window. The same books, agents and exports are behind it. The desktop app is unchanged.
 
-**Status.** This is the first part of the server (#73). It is meant for a browser on the same machine (`http://localhost`). Reaching it from another device needs HTTPS, which is #94, and the container image is #74. The server refuses to start with a plain-HTTP address that isn't `localhost`.
+**Status.** The server is meant for a browser on the same machine. Reaching it from another device is #94. The server refuses to start with a plain-HTTP address that isn't `localhost`.
+
+**In a container.** [CONTAINER.md](CONTAINER.md) runs this server with Docker, with HTTPS and a restricted network. The rest of this page is for running it directly.
 
 ## What you need
 
@@ -36,6 +38,7 @@ All settings are environment variables.
 | `SPUR_ALLOW_WEB_FETCH` | `false` | Whether agents may open web pages. Fixed by the server; the Settings checkbox is read-only |
 | `SPUR_IMPORT_DIR` | none | A folder the browser may import a Novel Engine data folder from. Without it, data-folder import is off |
 | `SPUR_MAX_UPLOAD_MB` | `100` | Largest upload |
+| `SPUR_CLAUDE_ONLY` | `false` | Offer the Claude CLI as the only provider. The container image turns it on |
 | `SPUR_APP_ROOT` | current folder | The checkout that holds `agents/`, `resources/`, `docs/` and `.vite/web/` |
 
 ## What is different in a browser

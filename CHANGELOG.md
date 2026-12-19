@@ -38,6 +38,40 @@ The issue says multi-call runs get files directly from the app. `MultiCallOrches
 
 ---
 
+## [2026-12-13] — Container image for the headless server (#74)
+
+### Summary
+
+`docker compose up --build` now runs the browser version of Spur on an x64 Linux host: the server with a pinned Claude CLI and Pandoc, an outbound proxy that is its only way out, and Caddy for HTTPS on `https://localhost:8443`. Reaching it from other devices is #94. Checked with `docker/smoke.sh` and a fake token; no agent call with a real token yet.
+
+### Added
+- `Dockerfile`, `.dockerignore`, `compose.yaml`, `.env.example` — `app` and `egress` images. Base images pinned by digest, Claude CLI 2.1.330 by checksum. Non-root, read-only, no capabilities. Needs Docker 28.
+- `docker/claude` — The `claude` command in the image: allow-listed environment, token read from the secret file.
+- `docker/managed-settings.json` — Read-only CLI policy.
+- `docker/Caddyfile` — HTTPS with Caddy's local authority, on 127.0.0.1.
+- `docker/smoke.sh`, `smoke-client.js`, `net-check.js` — Container smoke test.
+- `.github/workflows/container.yml` — Runs it on pull requests that touch what the image is made of. Pushes no image.
+- `src/server/egress/` (`main.ts`, `policy.ts`, `proxy.ts`), `vite.egress.config.ts` — CONNECT-only allow-list proxy.
+- `docs/CONTAINER.md` — Install, Claude login, page fetching, backup, upgrade, moving books.
+- `.gitattributes` — `docker/**` keeps LF.
+- Tests: `policy.test.ts`, `proxy.test.ts`, `claudeWrapper.test.ts`; more cases in the guard, config, Settings and onboarding tests.
+
+### Changed
+- `src/server/config.ts`, `app.ts`, `main.ts`, `http.ts`, `channelGuard.ts` — `SPUR_CLAUDE_ONLY`.
+- `src/main/composition.ts` — `claudeOnly` registers no provider but the Claude CLI.
+- `src/renderer/runtime.ts`, `SettingsView.tsx`, `OnboardingWizard.tsx` — Other providers are hidden when the server has none.
+- `scripts/download-pandoc.js` — Verifies each Pandoc archive's SHA-256. This applies to desktop builds too.
+- `package.json` — `build:server` also builds the proxy.
+- `vitest.config.ts`, `.gitignore`, `docs/SERVER.md`, `docs/USER_GUIDE.md`, `docs/architecture/*.md` — Follow-on updates.
+
+### Architecture Impact
+- New entry point and bundle: `src/server/egress/main.ts` → `.vite/egress/main.cjs`. No new dependencies or IPC channels.
+
+### Migration Notes
+- None. The desktop app is unchanged.
+
+---
+
 ## [2026-12-13] — Draft snapshots (#87, PR 5)
 
 ### Summary

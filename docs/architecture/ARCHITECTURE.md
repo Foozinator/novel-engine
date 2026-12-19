@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-15 (#244)
+> Last updated: 2026-12-19 (#74, #244)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -185,7 +185,11 @@ src/
 │   ├── channelGuard.ts                      # Per-channel rules before the router sees a call
 │   ├── WebHost.ts                           # HostAdapter for a browser: uploads for pickers, downloads for save dialogs
 │   ├── ClientRegistry.ts                    # Open sockets; the EventSink for composeApp
-│   └── FileStore.ts                         # Uploads and downloads in the state folder, by ID
+│   ├── FileStore.ts                         # Uploads and downloads in the state folder, by ID
+│   └── egress/                              # The container's outbound proxy (#74), built alone to .vite/egress/
+│       ├── main.ts                          # Entry: reads SPUR_ALLOW_WEB_FETCH and SPUR_EGRESS_BLOCK, listens
+│       ├── policy.ts                        # Allow list, port 443, resolved-address check (IPv4 only)
+│       └── proxy.ts                         # CONNECT-only proxy that dials the checked address
 │
 │
 └── renderer/                                # LAYER 5: React UI
@@ -270,7 +274,7 @@ src/server/main.ts
 └── createServerApp(config, router, booksDir)
     ├── AuthStore(stateDir) + LoginThrottle
     ├── FileStore(stateDir)
-    ├── createGuard({ uploadsDir, importDir, allowWebFetch })
+    ├── createGuard({ uploadsDir, importDir, allowWebFetch, claudeOnly })
     ├── RpcServer(router, guard, files, clients)
     └── createHttpServer(config, auth, throttle, files, rpc, booksDir)
 ```
@@ -468,6 +472,19 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 - An uncaught exception shuts the server down cleanly (lock and services released) and exits non-zero, for a supervisor to restart
 - One author: the active book is per data folder, so browser tabs share it. A book runs one chapter job at a time, and a job will not start while an agent is working on the book
 
+**Container (#74, `Dockerfile`, `compose.yaml`, `docker/`; operator guide `docs/CONTAINER.md`):**
+
+```
+browser → caddy (HTTPS, 127.0.0.1 only) → spur → egress → api.anthropic.com
+```
+
+- `spur` is only on an internal network with `gateway_mode_ipv4=isolated`: no route to the host, the LAN or the internet. `egress` is its one way out: CONNECT to port 443, allow-listed to `api.anthropic.com`, or any public host with `SPUR_ALLOW_WEB_FETCH`. Names are resolved by the proxy, every address must be public, and it dials a checked address. IPv4 only
+- Non-root, read-only root filesystem, all capabilities dropped (Caddy keeps `NET_BIND_SERVICE`), `no-new-privileges`, memory and process limits
+- The Claude token is a mounted secret file. `docker/claude` (the `claude` on PATH) reads it, and starts the CLI with an allow-listed environment. The server's own environment holds no credential
+- `docker/managed-settings.json` → `/etc/claude-code/`: no shell or skills, no bypass mode, no hooks, only the app's `book` MCP server, no plugin marketplaces; updates and telemetry off
+- `SPUR_CLAUDE_ONLY`: `composeApp` registers no other provider, and `channelGuard.ts` refuses `providers:add|update|remove`
+- Volumes: `/data` (data folder), `/claude-state` (`CLAUDE_CONFIG_DIR`), `/state` (login hash, uploads), `/import` (read-only)
+
 ### Data Folder
 
 `{userData}` below is the **data folder**. All app data derives from it. `src/main/electron/main.ts` resolves it before `app.whenReady()` with `resolveDataDir()` (`src/main/dataLocation.ts`) and calls `app.setPath('userData', …)` when it differs from Electron's default. Priority:
@@ -555,8 +572,9 @@ The fork ships as **Novel Engine Spur** (`APP_NAME` in `src/domain/constants.ts`
 | Command | What runs | Where |
 |---------|-----------|-------|
 | `npm test` | Vitest unit tests: `node` project for `src/{domain,infrastructure,application,main,preload,server,bridge}`, `jsdom` project for `src/renderer` | `src/**/*.test.{ts,tsx}` |
-| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`) and the server (`.vite/server/main.cjs`); runs the server (`node .vite/server/main.cjs`; better-sqlite3 13 is N-API, so no rebuild step) | `vite.web.config.ts`, `vite.server.config.ts` |
+| `npm run build:server` / `npm run serve` | Builds the web renderer (`.vite/web/`), the server (`.vite/server/main.cjs`) and the outbound proxy (`.vite/egress/main.cjs`); runs the server (`node .vite/server/main.cjs`; better-sqlite3 13 is N-API, so no rebuild step) | `vite.web.config.ts`, `vite.server.config.ts`, `vite.egress.config.ts` |
 | `npm run test:coverage` | Same, with coverage thresholds | `vitest.config.ts` |
+| `docker/smoke.sh` | Builds and starts the containers (project `spur-smoke`, fake token): network rules, hardening, login, DOCX/EPUB, data after a recreate. CI: `.github/workflows/container.yml` on pull requests | `docker/` |
 | `npm run test:e2e` | `pretest:e2e` packages the app (`electron-forge package`), then Playwright launches the packaged binary under `out/` | `e2e/*.spec.ts`, `playwright.config.ts` |
 
 E2E rules (`e2e/launch.ts`):

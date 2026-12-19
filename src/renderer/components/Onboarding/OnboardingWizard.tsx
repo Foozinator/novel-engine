@@ -4,6 +4,7 @@ import { useBookStore } from '../../stores/bookStore';
 import { useViewStore } from '../../stores/viewStore';
 import { useTourStore } from '../../stores/tourStore';
 import { findTitleConflictMessage } from '../../utils/bookTitle';
+import { getRuntime } from '../../runtime';
 
 type Step = 'welcome' | 'claude-setup' | 'model-select' | 'author-profile' | 'ready';
 
@@ -56,6 +57,9 @@ function ClaudeSetupStep({ onNext }: { onNext: () => void }): React.ReactElement
   const [status, setStatus] = useState<CliStatus>('idle');
   const { detectClaudeCli, detectCodexCli } = useSettingsStore();
 
+  // The container (#74) has the Claude CLI and nothing else to install or sign in to.
+  const otherProviders = getRuntime().otherProviders;
+
   const handleCheck = useCallback(async () => {
     setStatus('checking');
     const [hasClaude, hasCodex] = await Promise.all([detectClaudeCli(), detectCodexCli()]);
@@ -65,39 +69,48 @@ function ClaudeSetupStep({ onNext }: { onNext: () => void }): React.ReactElement
   return (
     <div className="flex flex-col items-center">
       <h2 className="mb-2 text-2xl font-bold text-zinc-900 dark:text-zinc-100">Connect an AI backend</h2>
-      <p className="mb-6 max-w-md text-center text-sm text-zinc-500 dark:text-zinc-400">
-        Novel Engine Spur can use Claude CLI, Codex CLI, Ollama, or llama-server. Install and authenticate at least one local CLI provider now, or skip and configure providers later in Settings.
-      </p>
+      {otherProviders ? (
+        <>
+          <p className="mb-6 max-w-md text-center text-sm text-zinc-500 dark:text-zinc-400">
+            Novel Engine Spur can use Claude CLI, Codex CLI, Ollama, or llama-server. Install and authenticate at least one local CLI provider now, or skip and configure providers later in Settings.
+          </p>
 
-      <div className="mb-6 w-full space-y-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200/50 dark:bg-zinc-800/50 p-4">
-        <div className="flex items-start gap-3">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300">
-            1
-          </span>
-          <div>
-            <p className="text-sm text-zinc-700 dark:text-zinc-300">Install a supported CLI:</p>
-            <code className="mt-1 block rounded bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-300">
-              npm install -g @anthropic-ai/claude-code
-            </code>
-            <code className="mt-1 block rounded bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-300">
-              npm install -g @openai/codex
-            </code>
+          <div className="mb-6 w-full space-y-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200/50 dark:bg-zinc-800/50 p-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                1
+              </span>
+              <div>
+                <p className="text-sm text-zinc-700 dark:text-zinc-300">Install a supported CLI:</p>
+                <code className="mt-1 block rounded bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-300">
+                  npm install -g @anthropic-ai/claude-code
+                </code>
+                <code className="mt-1 block rounded bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-700 dark:text-zinc-300">
+                  npm install -g @openai/codex
+                </code>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                2
+              </span>
+              <div>
+                <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                  Authenticate in your terminal with the provider's login command, such as{' '}
+                  <code className="rounded bg-zinc-50 dark:bg-zinc-900 px-1.5 py-0.5 text-xs">claude login</code>{' '}
+                  or{' '}
+                  <code className="rounded bg-zinc-50 dark:bg-zinc-900 px-1.5 py-0.5 text-xs">codex login</code>.
+                </p>
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300">
-            2
-          </span>
-          <div>
-            <p className="text-sm text-zinc-700 dark:text-zinc-300">
-              Authenticate in your terminal with the provider's login command, such as{' '}
-              <code className="rounded bg-zinc-50 dark:bg-zinc-900 px-1.5 py-0.5 text-xs">claude login</code>{' '}
-              or{' '}
-              <code className="rounded bg-zinc-50 dark:bg-zinc-900 px-1.5 py-0.5 text-xs">codex login</code>.
-            </p>
-          </div>
-        </div>
-      </div>
+        </>
+      ) : (
+        <p className="mb-6 max-w-md text-center text-sm text-zinc-500 dark:text-zinc-400">
+          This server uses the Claude CLI with the token the operator set up for it. Check that it
+          is there, then carry on.
+        </p>
+      )}
 
       {(status === 'not-found' || status === 'idle') && (
         <button
@@ -123,7 +136,9 @@ function ClaudeSetupStep({ onNext }: { onNext: () => void }): React.ReactElement
       {status === 'not-found' && (
         <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2">
           <p className="text-sm text-red-600 dark:text-red-400">
-            No local CLI provider was found. You can continue now and configure Claude CLI, Codex CLI, Ollama, or llama-server later in Settings.
+            {otherProviders
+              ? 'No local CLI provider was found. You can continue now and configure Claude CLI, Codex CLI, Ollama, or llama-server later in Settings.'
+              : 'The Claude CLI was not found on the server. Check the container image.'}
           </p>
         </div>
       )}
@@ -353,22 +368,24 @@ function ReadyStep({
             )}
           </span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">Codex CLI</span>
-          <span className="flex items-center gap-1.5 text-sm">
-            {hasCodexCli ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-green-500" />
-                <span className="text-green-600 dark:text-green-400">Connected</span>
-              </>
-            ) : (
-              <>
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                <span className="text-red-600 dark:text-red-400">Not connected</span>
-              </>
-            )}
-          </span>
-        </div>
+        {getRuntime().otherProviders && (
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">Codex CLI</span>
+            <span className="flex items-center gap-1.5 text-sm">
+              {hasCodexCli ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-green-500" />
+                  <span className="text-green-600 dark:text-green-400">Connected</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  <span className="text-red-600 dark:text-red-400">Not connected</span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="text-sm text-zinc-500 dark:text-zinc-400">Model</span>
           <span className="text-sm text-zinc-800 dark:text-zinc-200">{modelLabel}</span>

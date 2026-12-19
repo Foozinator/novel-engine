@@ -1,6 +1,6 @@
 # Renderer — Stores, Components, Views
 
-> Last updated: 2026-12-15 (#244)
+> Last updated: 2026-12-19 (#74, #244)
 
 Everything in `src/renderer/`. React + Zustand UI layer. Talks to backend only through `window.novelEngine`, which is the Electron preload on desktop and the web bridge (`bridge/web.ts`) in a browser served by the headless server (#73). `main.tsx` installs the web bridge when `window.novelEngine` is missing, then imports `App`, so no module reads the runtime before it is set.
 
@@ -484,6 +484,7 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
 | `chapterJob` | `true` | `usePhaseAction`, `chapterJobStore` ("Draft next chapter"). The desktop runtime has `false` and keeps Auto Draft |
 | `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
+| `otherProviders` | `false` with `SPUR_CLAUDE_ONLY` (container, #74) | Settings → Providers (Claude CLI only, no Model Providers list), onboarding's backend and summary steps. The desktop has `true` |
 
 ### bridge/web.ts
 

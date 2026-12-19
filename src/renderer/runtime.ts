@@ -24,6 +24,8 @@ export interface Runtime {
   chapterJob: boolean;
   /** Set when the server fixes the web access setting. `null` means the user controls it. */
   webFetchLocked: boolean | null;
+  /** Providers besides the Claude CLI. Off in the container (#74). */
+  otherProviders: boolean;
   /** The name of the environment variable that fixes the data folder, for the Settings note. */
   dataDirEnv: string;
 }
@@ -37,6 +39,7 @@ export const DESKTOP_RUNTIME: Runtime = {
   autoDraft: true,
   chapterJob: false,
   webFetchLocked: null,
+  otherProviders: true,
   dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
 };
 

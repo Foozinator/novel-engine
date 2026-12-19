@@ -74,6 +74,8 @@ function BuiltInCliStatusSection(): React.ReactElement {
     }
   }, [loadSettings, loadProviders]);
 
+  const otherProviders = getRuntime().otherProviders;
+
   const rows = [
     {
       id: 'claude' as const,
@@ -104,9 +106,13 @@ function BuiltInCliStatusSection(): React.ReactElement {
   return (
     <section className="space-y-3">
       <SectionHeading>Built-in CLI Status</SectionHeading>
-      <HelpText>Re-check local command-line providers. Ollama models appear after `ollama pull model-name` and are discovered from `ollama list`; provider cards test remote endpoints.</HelpText>
+      <HelpText>
+        {otherProviders
+          ? 'Re-check local command-line providers. Ollama models appear after `ollama pull model-name` and are discovered from `ollama list`; provider cards test remote endpoints.'
+          : 'This server supports the Claude CLI only.'}
+      </HelpText>
       <div className="space-y-2">
-        {rows.map((row) => (
+        {rows.filter((row) => otherProviders || row.id === 'claude').map((row) => (
           <div key={row.id} className="flex items-center gap-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-3 py-2">
             <span className={`h-3 w-3 rounded-full ${row.connected ? 'bg-green-500' : 'bg-red-500'}`} />
             <div>
@@ -1271,8 +1277,12 @@ export function SettingsView(): React.ReactElement {
           {activeTab === 'providers' && (
             <>
               <BuiltInCliStatusSection />
-              <SectionDivider />
-              <ProviderSection />
+              {getRuntime().otherProviders && (
+                <>
+                  <SectionDivider />
+                  <ProviderSection />
+                </>
+              )}
             </>
           )}
 

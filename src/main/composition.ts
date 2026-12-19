@@ -81,6 +81,11 @@ export interface CompositionOptions {
   guideSourcePath: string;
   host: HostAdapter;
   events: EventSink;
+  /**
+   * Register the Claude CLI and no other provider. The container (#74) has no
+   * route to any other, so nothing should be probed or called.
+   */
+  claudeOnly?: boolean;
 }
 
 export interface Composition {
@@ -95,7 +100,7 @@ export interface Composition {
 }
 
 export async function composeApp(options: CompositionOptions): Promise<Composition> {
-  const { userDataPath, resourcesPath, agentsSourceDir, guideSourcePath, host, events } = options;
+  const { userDataPath, resourcesPath, agentsSourceDir, guideSourcePath, host, events, claudeOnly = false } = options;
 
   // 1a. Bootstrap (first run only)
   if (await needsBootstrap(userDataPath)) {
@@ -144,104 +149,108 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
     claudeConfig ?? BUILT_IN_PROVIDER_CONFIGS[0],
   );
 
-  // Register the built-in Codex CLI provider when it is switched on (see
-  // CODEX_CLI_ENABLED). While it's off, saved Codex models fall back to the
-  // default provider through resolveModelSelection().
-  if (CODEX_CLI_ENABLED) {
-    // Register the built-in Codex CLI provider (always registered so the user
-    // can see and configure it even if the CLI is not installed yet)
-    const savedCodexConfig = appSettings.providers.find(p => p.id === CODEX_CLI_PROVIDER_ID);
-    const codexClient = new CodexCliClient(booksDir, db);
-    const codexBaseConfig = savedCodexConfig
-      ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === CODEX_CLI_PROVIDER_ID)!;
+  if (claudeOnly) {
+    await settings.update({ hasCodexCli: false, hasOllamaCli: false });
+  } else {
+    // Register the built-in Codex CLI provider when it is switched on (see
+    // CODEX_CLI_ENABLED). While it's off, saved Codex models fall back to the
+    // default provider through resolveModelSelection().
+    if (CODEX_CLI_ENABLED) {
+      // Register the built-in Codex CLI provider (always registered so the user
+      // can see and configure it even if the CLI is not installed yet)
+      const savedCodexConfig = appSettings.providers.find(p => p.id === CODEX_CLI_PROVIDER_ID);
+      const codexClient = new CodexCliClient(booksDir, db);
+      const codexBaseConfig = savedCodexConfig
+        ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === CODEX_CLI_PROVIDER_ID)!;
 
-    const codexAvailable = await codexClient.isAvailable();
-    const codexModels = codexAvailable
-      ? await fetchCodexModels(codexBaseConfig.models)
-      : normalizeCodexModels(codexBaseConfig.models);
-    await settings.update({ hasCodexCli: codexAvailable });
-    if (codexAvailable) {
-      console.log(`[startup] Codex CLI detected — ${codexModels.length} model(s) available`);
+      const codexAvailable = await codexClient.isAvailable();
+      const codexModels = codexAvailable
+        ? await fetchCodexModels(codexBaseConfig.models)
+        : normalizeCodexModels(codexBaseConfig.models);
+      await settings.update({ hasCodexCli: codexAvailable });
+      if (codexAvailable) {
+        console.log(`[startup] Codex CLI detected — ${codexModels.length} model(s) available`);
+      } else {
+        console.log('[startup] Codex CLI not found — provider registered for configuration');
+      }
+
+      providerRegistry.registerProvider(codexClient, {
+        ...codexBaseConfig,
+        enabled: codexAvailable,
+        models: codexModels,
+        defaultModel: codexBaseConfig.defaultModel ?? codexModels[0]?.id,
+      });
     } else {
-      console.log('[startup] Codex CLI not found — provider registered for configuration');
+      await settings.update({ hasCodexCli: false });
+      console.log('[startup] Codex CLI provider is turned off in this build');
     }
 
-    providerRegistry.registerProvider(codexClient, {
-      ...codexBaseConfig,
-      enabled: codexAvailable,
-      models: codexModels,
-      defaultModel: codexBaseConfig.defaultModel ?? codexModels[0]?.id,
+    // Register the built-in Ollama CLI provider (always registered so the user
+    // can configure the endpoint in Settings even if Ollama isn't reachable yet)
+    const savedOllamaConfig = appSettings.providers.find(p => p.id === OLLAMA_CLI_PROVIDER_ID);
+    const ollamaCliRunner = new OllamaCliRunner();
+    const ollamaClient = new OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner);
+    const ollamaBaseConfig = savedOllamaConfig
+      ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === OLLAMA_CLI_PROVIDER_ID)!;
+
+    const ollamaCliAvailable = await ollamaCliRunner.detect();
+    const ollamaAvailable = await ollamaClient.isAvailable();
+    let ollamaModels: ModelInfo[] = [];
+    await settings.update({ hasOllamaCli: ollamaCliAvailable });
+    if (ollamaAvailable) {
+      ollamaModels = await fetchOllamaModels(ollamaClient.getBaseUrl(), ollamaCliRunner);
+      console.log(`[startup] Ollama detected at ${ollamaClient.getBaseUrl()} — ${ollamaModels.length} model(s) available`);
+    } else {
+      console.log(`[startup] Ollama not reachable at ${ollamaClient.getBaseUrl()} — provider registered for configuration`);
+    }
+
+    providerRegistry.registerProvider(ollamaClient, {
+      ...ollamaBaseConfig,
+      enabled: ollamaAvailable,
+      models: ollamaModels,
+      defaultModel: ollamaModels[0]?.id,
     });
-  } else {
-    await settings.update({ hasCodexCli: false });
-    console.log('[startup] Codex CLI provider is turned off in this build');
-  }
 
-  // Register the built-in Ollama CLI provider (always registered so the user
-  // can configure the endpoint in Settings even if Ollama isn't reachable yet)
-  const savedOllamaConfig = appSettings.providers.find(p => p.id === OLLAMA_CLI_PROVIDER_ID);
-  const ollamaCliRunner = new OllamaCliRunner();
-  const ollamaClient = new OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner);
-  const ollamaBaseConfig = savedOllamaConfig
-    ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === OLLAMA_CLI_PROVIDER_ID)!;
+    // Register the built-in llama-server provider (always registered so the user
+    // can configure the endpoint in Settings even if llama-server isn't running yet)
+    const savedLlamaConfig = appSettings.providers.find(p => p.id === LLAMA_SERVER_PROVIDER_ID);
+    const llamaClient = new LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl);
+    const llamaBaseConfig = savedLlamaConfig
+      ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === LLAMA_SERVER_PROVIDER_ID)!;
 
-  const ollamaCliAvailable = await ollamaCliRunner.detect();
-  const ollamaAvailable = await ollamaClient.isAvailable();
-  let ollamaModels: ModelInfo[] = [];
-  await settings.update({ hasOllamaCli: ollamaCliAvailable });
-  if (ollamaAvailable) {
-    ollamaModels = await fetchOllamaModels(ollamaClient.getBaseUrl(), ollamaCliRunner);
-    console.log(`[startup] Ollama detected at ${ollamaClient.getBaseUrl()} — ${ollamaModels.length} model(s) available`);
-  } else {
-    console.log(`[startup] Ollama not reachable at ${ollamaClient.getBaseUrl()} — provider registered for configuration`);
-  }
+    const llamaAvailable = await llamaClient.isAvailable();
+    let llamaModels: ModelInfo[] = [];
+    if (llamaAvailable) {
+      llamaModels = await fetchLlamaServerModels(llamaClient.getBaseUrl());
+      console.log(`[startup] llama-server detected at ${llamaClient.getBaseUrl()} — ${llamaModels.length} model(s) available`);
+    } else {
+      console.log(`[startup] llama-server not reachable at ${llamaClient.getBaseUrl()} — provider registered for configuration`);
+    }
 
-  providerRegistry.registerProvider(ollamaClient, {
-    ...ollamaBaseConfig,
-    enabled: ollamaAvailable,
-    models: ollamaModels,
-    defaultModel: ollamaModels[0]?.id,
-  });
+    providerRegistry.registerProvider(llamaClient, {
+      ...llamaBaseConfig,
+      enabled: llamaAvailable,
+      models: llamaModels,
+      defaultModel: llamaModels[0]?.id,
+    });
 
-  // Register the built-in llama-server provider (always registered so the user
-  // can configure the endpoint in Settings even if llama-server isn't running yet)
-  const savedLlamaConfig = appSettings.providers.find(p => p.id === LLAMA_SERVER_PROVIDER_ID);
-  const llamaClient = new LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl);
-  const llamaBaseConfig = savedLlamaConfig
-    ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === LLAMA_SERVER_PROVIDER_ID)!;
+    // Initialize user-configured providers from settings
+    for (const config of appSettings.providers) {
+      if (config.id === 'claude-cli') continue;
+      if (config.id === CODEX_CLI_PROVIDER_ID) continue; // already registered above
+      if (config.id === OLLAMA_CLI_PROVIDER_ID) continue; // already registered above
+      if (config.id === LLAMA_SERVER_PROVIDER_ID) continue; // already registered above
+      if (!config.enabled) continue;
 
-  const llamaAvailable = await llamaClient.isAvailable();
-  let llamaModels: ModelInfo[] = [];
-  if (llamaAvailable) {
-    llamaModels = await fetchLlamaServerModels(llamaClient.getBaseUrl());
-    console.log(`[startup] llama-server detected at ${llamaClient.getBaseUrl()} — ${llamaModels.length} model(s) available`);
-  } else {
-    console.log(`[startup] llama-server not reachable at ${llamaClient.getBaseUrl()} — provider registered for configuration`);
-  }
-
-  providerRegistry.registerProvider(llamaClient, {
-    ...llamaBaseConfig,
-    enabled: llamaAvailable,
-    models: llamaModels,
-    defaultModel: llamaModels[0]?.id,
-  });
-
-  // Initialize user-configured providers from settings
-  for (const config of appSettings.providers) {
-    if (config.id === 'claude-cli') continue;
-    if (config.id === CODEX_CLI_PROVIDER_ID) continue; // already registered above
-    if (config.id === OLLAMA_CLI_PROVIDER_ID) continue; // already registered above
-    if (config.id === LLAMA_SERVER_PROVIDER_ID) continue; // already registered above
-    if (!config.enabled) continue;
-
-    if (config.type === 'openai-compatible') {
-      const provider = new OpenAiCompatibleProvider(
-        config.id,
-        config.baseUrl ?? 'http://localhost:11434',
-        config.apiKey ?? '',
-        config.capabilities,
-      );
-      providerRegistry.registerProvider(provider, config);
+      if (config.type === 'openai-compatible') {
+        const provider = new OpenAiCompatibleProvider(
+          config.id,
+          config.baseUrl ?? 'http://localhost:11434',
+          config.apiKey ?? '',
+          config.capabilities,
+        );
+        providerRegistry.registerProvider(provider, config);
+      }
     }
   }
 

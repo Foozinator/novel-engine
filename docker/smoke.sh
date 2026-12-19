@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Builds the images, starts them and checks the container setup (#74). Needs
+# Docker 28+, curl and python3 on the host. It uses its own compose project
+# (spur-smoke) with a fake Claude token, and removes it with its volumes.
+# No model is called. Run from the repository root: docker/smoke.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+tmp=$(mktemp -d)
+listener=""
+export SPUR_TOKEN_PATH="$tmp/claude-token" SPUR_HTTPS_PORT="${SMOKE_HTTPS_PORT:-18443}"
+export SPUR_ALLOW_WEB_FETCH=false SPUR_EGRESS_BLOCK="" SPUR_IMPORT_PATH=import SPUR_MEMORY_LIMIT=2g
+printf 'sk-ant-oat01-not-a-real-token\n' > "$SPUR_TOKEN_PATH"
+chmod 444 "$SPUR_TOKEN_PATH"
+
+# --env-file /dev/null: this installation's .env must not steer the test.
+compose() { docker compose --env-file /dev/null -p spur-smoke "$@"; }
+in_spur() { compose exec -T spur "$@"; }
+step() { printf '\n== %s\n' "$*"; }
+fail() { echo "  FAIL: $*" >&2; exit 1; }
+
+cleanup() {
+  status=$?
+  [ -n "$listener" ] && kill "$listener" 2>/dev/null
+  [ "$status" -ne 0 ] && compose logs --tail 50 >&2
+  compose down -v --remove-orphans >/dev/null 2>&1
+  rm -rf "$tmp"
+  exit "$status"
+}
+trap cleanup EXIT
+
+step 'build and start'
+compose down -v --remove-orphans >/dev/null 2>&1
+compose up -d --build --wait
+
+token=$(compose logs --no-log-prefix spur | grep -A2 'Access token' | tail -n 1 | tr -d '[:space:]')
+[ -n "$token" ] || fail 'no access token in the log'
+origin="https://localhost:$SPUR_HTTPS_PORT"
+
+step 'HTTPS and login through Caddy'
+for _ in $(seq 30); do
+  compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$tmp/root.crt" >/dev/null 2>&1 &&
+    curl -fsS --cacert "$tmp/root.crt" -o /dev/null "$origin/login" 2>/dev/null && break
+  sleep 1
+done
+code=$(curl -sS --cacert "$tmp/root.crt" -o /dev/null -w '%{http_code}' "$origin/")
+[ "$code" = 303 ] || fail "without a login, / answered $code"
+echo '  ok: nothing but the login page without a token'
+curl -sS --cacert "$tmp/root.crt" -D "$tmp/headers" -o /dev/null -c "$tmp/jar" \
+  -H "Origin: $origin" --data-urlencode "token=$token" "$origin/login"
+grep -qi '^set-cookie: __Host-.*Secure' "$tmp/headers" || fail 'no secure session cookie'
+code=$(curl -sS --cacert "$tmp/root.crt" -b "$tmp/jar" -o /dev/null -w '%{http_code}' "$origin/")
+[ "$code" = 200 ] || fail "signed in, / answered $code"
+echo '  ok: signed in over HTTPS'
+
+step 'hardening'
+[ "$(in_spur id -u)" = 1000 ] || fail 'not running as uid 1000'
+in_spur touch /app/probe 2>/dev/null && fail 'the root filesystem is writable'
+in_spur grep -q '^CapEff:\s*0*$' /proc/self/status || fail 'the app has capabilities'
+in_spur sh -c "tr '\0' '\n' < /proc/1/environ" | grep -q OAUTH_TOKEN && fail 'the server environment holds the token'
+echo '  ok: non-root, read-only, no capabilities, token not in the server environment'
+in_spur node -e "JSON.parse(require('fs').readFileSync('/etc/claude-code/managed-settings.json','utf8'))" ||
+  fail 'the CLI cannot read its policy file'
+echo '  ok: the CLI policy file is readable'
+in_spur claude --version
+in_spur resources/pandoc/pandoc-linux-x64 --version | head -n 1
+cli_env=$(compose exec -T -e SPUR_CLAUDE_BIN=/usr/bin/env -e SOMETHING_ELSE=1 spur claude)
+grep -q '^CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-not-a-real-token$' <<<"$cli_env" || fail 'the CLI did not get the token'
+grep -qE '^(SOMETHING_ELSE|SPUR_|NOVEL_ENGINE_)' <<<"$cli_env" && fail 'the CLI got variables it should not have'
+echo '  ok: the CLI gets the token and a short list of variables'
+
+step 'book, DOCX and EPUB'
+compose exec -T -e ORIGIN="$origin" -e TOKEN="$token" -e PHASE=create spur node - < docker/smoke-client.js
+
+step 'network, page fetching off'
+# A real listener on the host, so "cannot connect" means blocked and not just closed.
+mkdir "$tmp/empty"
+host_port="${SMOKE_HOST_PORT:-18999}"
+(cd "$tmp/empty" && exec python3 -I -m http.server "$host_port" --bind 0.0.0.0 >/dev/null 2>&1) &
+listener=$!
+host_ip=$(hostname -I | awk '{print $1}')
+bridge_ip=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+curl -fs --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "http://$host_ip:$host_port/" || fail "the test listener did not start on $host_ip:$host_port"
+echo "  ok: the host itself can reach $host_ip:$host_port"
+net_check() { compose exec -T spur node - "$@" < docker/net-check.js; }
+always_blocked=(
+  "direct:$host_ip:$host_port" "direct:$bridge_ip:$host_port" direct:host.docker.internal:80
+  direct:1.1.1.1:443 direct:example.com:443
+  "proxy-refused:$host_ip:443" "proxy-refused:$bridge_ip:443" proxy-refused:127.0.0.1:443
+  proxy-refused:spur:443 proxy-refused:api.anthropic.com:80
+)
+net_check "${always_blocked[@]}" proxy-refused:example.com:443 proxy-allowed:api.anthropic.com:443
+
+step 'network, page fetching on'
+SPUR_ALLOW_WEB_FETCH=true compose up -d --wait
+export SPUR_ALLOW_WEB_FETCH=true
+net_check "${always_blocked[@]}" proxy-allowed:example.com:443 proxy-allowed:api.anthropic.com:443
+export SPUR_ALLOW_WEB_FETCH=false
+
+step 'recreate the containers'
+compose up -d --build --force-recreate --wait
+compose exec -T -e ORIGIN="$origin" -e TOKEN="$token" -e PHASE=check spur node - < docker/smoke-client.js
+echo '  ok: the access token still works'
+
+step 'passed'
