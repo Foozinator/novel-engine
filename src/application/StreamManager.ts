@@ -1,7 +1,7 @@
 import type { IDatabaseService, IUsageService } from '@domain/interfaces';
 import type { ActiveStreamInfo, AgentName, FileTouchMap, ProgressStage, RunToolReport, StreamEvent } from '@domain/types';
 import { pickStreamUsage } from './streamUsage';
-import { EMPTY_TOOL_REPORT, addToolToReport, hasToolReport } from '@domain/toolReport';
+import { EMPTY_TOOL_REPORT, addEventToReport, hasToolReport } from '@domain/toolReport';
 
 /**
  * Parameters needed to start a managed stream.
@@ -129,8 +129,8 @@ export class StreamManager {
       } else if (event.type === 'thinkingDelta') {
         thinkingBuffer += event.text;
         if (stream) stream.thinkingBuffer = thinkingBuffer;
-      } else if (event.type === 'toolUse') {
-        toolReport = addToolToReport(toolReport, event.tool);
+      } else if (event.type === 'toolUse' || event.type === 'filesSupplied' || event.type === 'readsUnreported') {
+        toolReport = addEventToReport(toolReport, event);
         if (stream) stream.toolReport = toolReport;
       } else if (event.type === 'filesChanged' && trackFilesChanged) {
         // Accumulate rather than replace — multiple filesChanged events may fire

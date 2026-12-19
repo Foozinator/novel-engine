@@ -1005,6 +1005,14 @@ export class ChatService implements IChatService {
       });
 
       onEvent({ type: 'status', message: randomWaitingStatus() });
+      stream.onEvent({
+        type: 'filesSupplied',
+        paths: [
+          ...(chapterContent ? [`chapters/${chapterSlug}/draft.md`] : []),
+          ...(notesContent ? [`chapters/${chapterSlug}/notes.md`] : []),
+          ...(sceneOutline ? ['source/scene-outline.md'] : []),
+        ],
+      });
 
       await this.providers.sendMessage({
         model: appSettings.model,

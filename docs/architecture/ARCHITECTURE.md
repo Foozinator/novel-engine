@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-13 (#74)
+> Last updated: 2026-12-19 (#74, #244)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -235,7 +235,7 @@ src/
     │   ├── Onboarding/                      # OnboardingWizard
     │   ├── Settings/                        # SettingsView
     │   ├── Sidebar/                         # BookPanel, PipelineTracker, ImportChoiceModal, action buttons
-    │   ├── Chat/                            # ChatView, MessageBubble, ToolReport, ThinkingBlock, ChatInput, etc.
+    │   ├── Chat/                            # ChatView, MessageBubble, ToolReport, FileActivity, ThinkingBlock, ChatInput, etc.
     │   ├── Files/                           # FilesView (5-tab), FileBrowser, FileEditor
     │   ├── Build/                           # BuildView
     │   ├── PitchRoom/                       # PitchRoomView
@@ -289,7 +289,7 @@ CodexCliClient(booksDir, db)               # only when CODEX_CLI_ENABLED (off)
 OllamaCliRunner()
 OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner)
 LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl)
-ProviderRegistry(settings)
+ProviderRegistry(settings, { booksDir, dataDir })
 AutoTurnResumer(providerRegistry)  ← wraps ProviderRegistry; all services receive the wrapper
 
 UsageService

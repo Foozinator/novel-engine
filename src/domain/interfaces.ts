@@ -429,6 +429,8 @@ export interface IModelProvider {
 
   /** What this provider can do. Checked by services to gate features. */
   readonly capabilities: ProviderCapability[];
+  /** True when its Read calls arrive as `toolUse` events. Unset: replies say reads aren't listed. */
+  readonly reportsFileReads?: boolean;
 
   /**
    * Send a message and stream the response via onEvent callbacks.

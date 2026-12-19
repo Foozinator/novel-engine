@@ -125,6 +125,11 @@ describe('auditChapter', () => {
     const contents = db.getMessages(conversation.id).map((m) => m.content);
     expect(contents[0]).toBe('[Auto-audit: 02-two]');
     expect(contents[1]).toBe('[Audit complete: 1 violation — moderate]');
+    expect(db.getMessages(conversation.id)[1].toolReport?.files?.map((f) => `${f.kind} ${f.path}`)).toEqual([
+      'supplied chapters/02-two/draft.md',
+      'supplied source/voice-profile.md',
+      'supplied source/motif-ledger.json',
+    ]);
   });
 
   it('returns null for a missing draft, a missing auditor prompt, or malformed JSON', async () => {

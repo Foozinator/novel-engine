@@ -4,6 +4,40 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-15] — Show which files an agent read (#244)
+
+### Summary
+
+Each reply now lists the files it read and wrote, collapsed under the message as **Read n · Wrote n** and grouped by folder. The list is saved in `messages.tool_report`, so it survives restarts and conversation switches; before, the written list lived only in renderer state. Live-tested on a throwaway book with one Claude CLI call (Haiku): paths came out relative, the series bible was listed, a failed read was left out, and the list was still there after a restart.
+
+The issue says multi-call runs get files directly from the app. `MultiCallOrchestrator` doesn't put file contents into prompts; its agents use Read, so each step's reply lists its own reads. *supplied* marks the two places that do paste book files in: the chapter deep dive and the chapter auto-audit.
+
+### Added
+- `src/renderer/components/Chat/FileActivity.tsx` — The list under a reply.
+
+### Changed
+- `src/domain/types.ts` — `FileAccess`, `FileUse`; `RunToolReport.files` and `readsUnreported`; `ToolUseInfo.displayPath`; `StreamEvent` variants `filesSupplied` and `readsUnreported`.
+- `src/domain/toolReport.ts` — Records successful Read, Write and Edit calls. Added `addEventToReport()`, `addSuppliedFiles()`, `summarizeFiles()`, `toDisplayPath()`, `hasToolProblems()`.
+- `src/domain/interfaces.ts` — `IModelProvider.reportsFileReads`, set by the Claude CLI, Ollama and llama-server clients.
+- `src/infrastructure/providers/ProviderRegistry.ts` — Shortens tool file paths, and flags providers that don't report reads.
+- `src/application/StreamManager.ts`, `RevisionQueueService.ts`, `AuditService.ts`, `SourceGenerationService.ts` — Save the files with the reply.
+- `src/application/ChatService.ts` — Deep dive records its pasted files as supplied.
+- `src/main/composition.ts` — Gives `ProviderRegistry` the books and data folders.
+- `src/renderer/components/Chat/MessageBubble.tsx`, `MessageList.tsx`, `ToolReport.tsx` — Show the saved list; the failure box stays hidden for runs without failures.
+- `docs/USER_GUIDE.md` — Describes the list.
+
+### Removed
+- `src/renderer/stores/chatStore.ts` — `toolActivity` and `messageToolActivity`, replaced by the saved report.
+
+### Architecture Impact
+- `ProviderRegistry` now takes `{ booksDir, dataDir }`.
+- No new IPC channels or stores.
+
+### Migration Notes
+- None. No schema change. Replies saved before this have no file list.
+
+---
+
 ## [2026-12-13] — Container image for the headless server (#74)
 
 ### Summary

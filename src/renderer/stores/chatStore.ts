@@ -112,10 +112,8 @@ type ChatState = {
   conversationUsage: UsageRecord[] | null;
 
   // Tool activity tracking
-  toolActivity: string[];                     // file paths written during current streaming response
-  toolReport: RunToolReport;                  // failed and refused calls of the current streaming response
+  toolReport: RunToolReport;                  // tool calls of the current streaming response
   lastChangedFiles: string[];                 // files changed in the last completed interaction
-  messageToolActivity: Record<string, string[]>;  // maps message IDs to files written during generation
 
   // New tracking fields
   progressStage: ProgressStage;
@@ -162,10 +160,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   warningMessage: '',
   multiCallProgress: null,
   conversationUsage: null,
-  toolActivity: [],
   toolReport: EMPTY_TOOL_REPORT,
   lastChangedFiles: [],
-  messageToolActivity: {},
   progressStage: 'idle',
   thinkingSummary: '',
   toolTimings: [],
@@ -263,7 +259,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       statusMessage: randomRespondingStatus(),
       warningMessage: '',
       multiCallProgress: null,
-      toolActivity: [],
       toolReport: EMPTY_TOOL_REPORT,
       _activeCallId: callId,
       _streamOrigin: 'self',
@@ -299,7 +294,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         isThinking: false,
         streamBuffer: '',
         thinkingBuffer: '',
-        toolActivity: [],
         toolReport: EMPTY_TOOL_REPORT,
         _activeCallId: null,
         _streamOrigin: null,
@@ -339,7 +333,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamBuffer: '',
       thinkingBuffer: '',
       statusMessage: randomRespondingStatus(),
-      toolActivity: [],
       toolReport: EMPTY_TOOL_REPORT,
       progressStage: 'idle' as ProgressStage,
       thinkingSummary: '',
@@ -392,10 +385,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamBuffer: '',
       thinkingBuffer: '',
       conversationUsage: null,
-      toolActivity: [],
       toolReport: EMPTY_TOOL_REPORT,
       lastChangedFiles: [],
-      messageToolActivity: {},
       progressStage: 'idle',
       thinkingSummary: '',
       toolTimings: [],
@@ -493,9 +484,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const toolReport = addToolToReport(s.toolReport, tool);
         return toolReport === s.toolReport ? s : { toolReport };
       });
-      if (tool.status === 'complete' && tool.filePath && (tool.toolName === 'Write' || tool.toolName === 'Edit')) {
-        useChatStore.setState((s) => ({ toolActivity: [...s.toolActivity, tool.filePath!] }));
-      }
     },
     onProgressStage: (stage) => useChatStore.setState({ progressStage: stage }),
     onThinkingSummary: (summary) => useChatStore.setState({ thinkingSummary: summary.text }),
@@ -507,12 +495,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     onDone: () => {
       clearRecoveryPoll();
       stopDeltaFlushTimer();
-      const { activeConversation, toolActivity } = useChatStore.getState();
+      const { activeConversation } = useChatStore.getState();
       const doneConversationId = activeConversation?.id ?? null;
 
       if (doneConversationId) {
-        const currentToolActivity = toolActivity;
-
         Promise.all([
           window.novelEngine.chat.getMessages(doneConversationId),
           window.novelEngine.usage.byConversation(doneConversationId),
@@ -520,13 +506,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const stillActive = useChatStore.getState().activeConversation?.id === doneConversationId;
           if (!stillActive) return;
 
-          const lastAssistantMessage = messages.filter((m) => m.role === 'assistant').pop();
-          const updatedToolActivity: Record<string, string[]> = {};
-          if (lastAssistantMessage && currentToolActivity.length > 0) {
-            updatedToolActivity[lastAssistantMessage.id] = currentToolActivity;
-          }
-
-          useChatStore.setState((state) => ({
+          useChatStore.setState({
             messages,
             conversationUsage: usage,
             isStreaming: false,
@@ -535,8 +515,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
             thinkingBuffer: '',
             statusMessage: '',
             multiCallProgress: null,
-            messageToolActivity: { ...state.messageToolActivity, ...updatedToolActivity },
-            toolActivity: [],
             toolReport: EMPTY_TOOL_REPORT,
             lastChangedFiles: [],
             progressStage: 'idle',
@@ -544,11 +522,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
             toolTimings: [],
             _activeCallId: null,
             _streamOrigin: null,
-          }));
+          });
         }).catch((error) => {
           console.error('Failed to reload messages after done:', error);
           if (useChatStore.getState().activeConversation?.id === doneConversationId) {
-            const { streamBuffer, thinkingBuffer } = useChatStore.getState();
+            const { streamBuffer, thinkingBuffer, toolReport } = useChatStore.getState();
             const fallbackMessages: Message[] = [];
             if (streamBuffer || thinkingBuffer) {
               fallbackMessages.push({
@@ -556,6 +534,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 role: 'assistant' as const,
                 content: streamBuffer,
                 thinking: thinkingBuffer,
+                ...(hasToolReport(toolReport) ? { toolReport } : {}),
                 conversationId: doneConversationId,
                 timestamp: new Date().toISOString(),
               });
@@ -569,7 +548,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               streamBuffer: '',
               thinkingBuffer: '',
               statusMessage: '',
-              toolActivity: [],
               toolReport: EMPTY_TOOL_REPORT,
               lastChangedFiles: [],
               progressStage: 'idle',
@@ -587,7 +565,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           streamBuffer: '',
           thinkingBuffer: '',
           statusMessage: '',
-          toolActivity: [],
           toolReport: EMPTY_TOOL_REPORT,
           lastChangedFiles: [],
           progressStage: 'idle',
@@ -620,7 +597,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           streamBuffer: '',
           thinkingBuffer: '',
           statusMessage: '',
-          toolActivity: [],
           toolReport: EMPTY_TOOL_REPORT,
           _activeCallId: null,
           _streamOrigin: null,
@@ -782,7 +758,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   streamBuffer: '',
                   thinkingBuffer: '',
                   statusMessage: '',
-                  toolActivity: [],
                   toolReport: EMPTY_TOOL_REPORT,
                   lastChangedFiles: [],
                   progressStage: 'idle',

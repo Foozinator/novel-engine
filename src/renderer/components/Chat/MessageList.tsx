@@ -9,7 +9,6 @@ export function MessageList({ hideStreaming = false }: { hideStreaming?: boolean
   // re-render every MessageBubble on every streaming delta.
   const messages = useChatStore((s) => s.messages);
   const isStreaming = useChatStore((s) => s.isStreaming);
-  const messageToolActivity = useChatStore((s) => s.messageToolActivity);
   const activeConversationId = useChatStore((s) => s.activeConversation?.id ?? null);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,11 +88,7 @@ export function MessageList({ hideStreaming = false }: { hideStreaming?: boolean
   return (
     <div ref={containerRef} className="flex-1 overflow-y-auto py-4">
       {messages.map((message) => (
-        <MessageBubble
-          key={message.id}
-          message={message}
-          toolActivity={messageToolActivity[message.id]}
-        />
+        <MessageBubble key={message.id} message={message} />
       ))}
 
       {!hideStreaming && <StreamingMessage />}
