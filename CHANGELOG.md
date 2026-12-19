@@ -38,6 +38,7 @@ The Codex provider was switched off on 2026-11-22 until its sandbox and configur
 - Needs Codex CLI 0.177.4 or newer (the version tested) with `--ignore-user-config` and `--ignore-rules`. Older ones fail at the first agent message with "too old to run agents safely"; update with `npm install -g @openai/codex`.
 - Codex agents no longer see the user's `~/.codex` config, MCP servers or rules, or connectors tied to their ChatGPT account. A `CODEX_HOME/AGENTS.md` and skills the user wrote still load. The **Web Access** setting doesn't apply to Codex.
 - Commands a Codex agent runs can only use what `:minimal` and the Codex install provide, so tools in `~/.nvm`, `~/.pyenv` and the like aren't found.
+- Desktop app only: the container image sets `SPUR_CLAUDE_ONLY=true`, so it registers no Codex provider.
 - Open: the Windows sandbox hasn't been run. Don't rely on it around private files until a Codex agent has been shown to fail to read a file outside the books folder. MXC needs a recent Windows 11; otherwise the elevated sandbox needs a one-time administrator setup. macOS is also untried. Other books in the books folder are readable and writable, as for the Claude agents, except for their `drafts/`, run log and config folders. A book created during a run isn't covered until the next one.
 
 ---

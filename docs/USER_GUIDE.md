@@ -221,7 +221,7 @@ Wrangler works in the background (it reads Forge's plan into revision queue sess
 
 Agents can read and write files only in the `books` folder, the `series` folder and the author profile. They can search the web. With the Claude CLI they can also open web pages, unless you turn that off in **Settings → Writing → Web Access**.
 
-The Codex CLI agents work in the same folders, and nothing else on your computer is visible to them. They can run commands inside those folders, but the commands have no network and can't change the `drafts` folder or run log of any book. A book you create while an agent is running is covered from the next agent call. They don't load your own Codex settings, rules or connectors, and **Web Access** doesn't apply to them.
+The Codex CLI agents work in the same folders, and nothing else on your computer is visible to them. They can run commands inside those folders, but the commands have no network and can't change the `drafts` folder or run log of any book. A book you create while an agent is running is covered from the next agent call. They don't load your own Codex settings, rules or connectors, and **Web Access** doesn't apply to them. This has been checked on Linux only. On Windows and macOS it rests on Codex's own documentation, so don't rely on it there to keep an agent away from private files. The Docker version doesn't offer Codex (see section 20).
 
 ---
 
