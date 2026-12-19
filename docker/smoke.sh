@@ -2,7 +2,7 @@
 # Builds the images, starts them and checks the container setup (#74). Needs
 # Docker 28+, curl and python3 on the host. It uses its own compose project
 # (spur-smoke) with a fake Claude token, and removes it with its volumes.
-# No model is called. Run from the repository root: docker/smoke.sh
+# No model is called. Needs openssl and ss too. Run from the repository root: docker/smoke.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -101,5 +101,40 @@ step 'recreate the containers'
 compose up -d --build --force-recreate --wait
 compose exec -T -e ORIGIN="$origin" -e TOKEN="$token" -e PHASE=check spur node - < docker/smoke-client.js
 echo '  ok: the access token still works'
+
+step 'own hostname on its own address, certificate from files'
+# What the home-network setup does (#94), with a made-up name, a loopback address
+# and a self-signed certificate. The DuckDNS mode needs an account and is not run here.
+lan_name=spur.test lan_ip=127.0.0.2
+mkdir -m 755 "$tmp/certs"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$lan_name" -addext "subjectAltName=DNS:$lan_name" \
+  -keyout "$tmp/certs/privkey.pem" -out "$tmp/certs/fullchain.pem" 2>/dev/null
+chmod 644 "$tmp/certs/privkey.pem" "$tmp/certs/fullchain.pem"
+lan() { SPUR_TLS=files SPUR_HOSTNAME=$lan_name SPUR_LAN_ADDRESS=$lan_ip SPUR_CERT_DIR="$tmp/certs" compose "$@"; }
+lan up -d --wait
+lan_origin="https://$lan_name:$SPUR_HTTPS_PORT"
+curl_lan() { curl -sS --resolve "$lan_name:$SPUR_HTTPS_PORT:$lan_ip" --cacert "$tmp/certs/fullchain.pem" "$@"; }
+curl_lan -o "$tmp/login.html" "$lan_origin/login"
+grep -qi '<form' "$tmp/login.html" || fail "no login form on $lan_origin"
+echo "  ok: $lan_origin serves the login page with the supplied certificate"
+# Caddy answers only for the configured name: any other name gets an empty page.
+curl_lan -o "$tmp/other.html" -H 'Host: localhost' "$lan_origin/login"
+grep -qi '<form' "$tmp/other.html" && fail 'a request for another host name got the login page'
+echo '  ok: another host name gets nothing'
+curl_lan -o /dev/null -c "$tmp/lan-jar" -H "Origin: $lan_origin" --data-urlencode "token=$token" "$lan_origin/login"
+code=$(curl_lan -b "$tmp/lan-jar" -o /dev/null -w '%{http_code}' "$lan_origin/")
+[ "$code" = 200 ] || fail "signed in on the new name, / answered $code"
+echo '  ok: signed in on the new name'
+bound=$(lan port caddy 443)
+[ "$bound" = "$lan_ip:$SPUR_HTTPS_PORT" ] || fail "caddy is published on $bound, not $lan_ip:$SPUR_HTTPS_PORT"
+others=$(lan ps --format '{{.Service}}={{.Ports}}' | grep -v '^caddy=' | grep -F -- '->' || true)
+[ -z "$others" ] || fail "something besides caddy publishes a port: $others"
+echo "  ok: only caddy publishes a port, on $bound"
+listening=$(ss -Hltn "sport = :$SPUR_HTTPS_PORT" | awk '{print $4}')
+[ "$listening" = "$lan_ip:$SPUR_HTTPS_PORT" ] || fail "the host listens on: $listening"
+echo '  ok: nothing listens on IPv6 or on another address'
+
+step 'back to the defaults'
+compose up -d --wait
 
 step 'passed'

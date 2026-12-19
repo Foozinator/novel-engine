@@ -2,7 +2,7 @@
 
 This runs the browser version of Novel Engine Spur (see [SERVER.md](SERVER.md)) in Docker on a Linux machine.
 
-**What this version does not do yet.** It answers only on the machine it runs on, at `https://localhost:8443`, with a certificate your browser doesn't trust by default. Opening it from another computer or a tablet is planned in [#94](https://github.com/Foozinator/novel-engine/issues/94).
+**Two ways to use it.** Out of the box it answers only on the machine it runs on, at `https://localhost:8443`. To open it from a laptop or an Android tablet on your home network, follow [Reaching Spur from other devices](#reaching-spur-from-other-devices). It is never reachable from outside your network, and this guide doesn't set that up.
 
 ## What you need
 
@@ -17,7 +17,7 @@ This runs the browser version of Novel Engine Spur (see [SERVER.md](SERVER.md)) 
 |-----------|------------|-------------------|
 | `spur` | The server, the Claude CLI and Pandoc | Only the two containers below. No route to the host, your network or the internet |
 | `egress` | A small outbound proxy | `api.anthropic.com` over HTTPS. Public HTTPS sites too, if you turn page fetching on |
-| `caddy` | HTTPS in front of the server | Publishes one port, on this machine only |
+| `caddy` | HTTPS in front of the server | Publishes one HTTPS port, on one IPv4 address: this machine's by default, or your home-network address |
 
 All three run with a read-only root filesystem, no Linux capabilities (Caddy keeps the one that lets it use port 443) and restart when the machine boots. `spur` runs as an ordinary user. Your home folder, Claude settings, SSH keys and the Docker socket are not mounted.
 
@@ -76,9 +76,9 @@ docker compose up -d --build
 docker compose logs spur
 ```
 
-The log shows the **access token** once. Open `https://localhost:8443`, accept the certificate warning, and paste it.
+The log shows the **access token** once. Open `https://localhost:8443`, accept the certificate warning, and paste it. (For other devices, do the next section first.)
 
-To get rid of the warning, save the certificate authority Caddy made and add it to your browser's trusted authorities:
+To get rid of the warning on this machine, save the certificate authority Caddy made and add it to your browser's trusted authorities:
 
 ```
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./spur-root.crt
@@ -93,6 +93,109 @@ docker compose stop spur
 docker compose run --rm spur node .vite/server/main.cjs --reset-token
 docker compose up -d
 ```
+
+## Reaching Spur from other devices
+
+Browsers only run Spur over HTTPS, and the login shouldn't cross your network in clear text. So other devices need a certificate they trust, for a name that points at this machine. There are three ways to get one. Set `SPUR_TLS` in `.env` to choose:
+
+| `SPUR_TLS` | Certificate | On each device |
+|------------|-------------|----------------|
+| `duckdns` | A public one from Let's Encrypt for a free DuckDNS name. **Recommended** | Nothing to install |
+| `files` | One you bring: your own domain, with a certificate from any source | Nothing to install |
+| `internal` (default) | Made by Caddy's own authority | Install and trust that authority on every device. A trusted authority can vouch for any website, so use a browser profile you use only for Spur where the browser allows one. Chrome on Android can only trust it system-wide |
+
+With `duckdns`, Let's Encrypt checks a DNS record that Caddy sets through DuckDNS, so no port is opened to the internet. The name points at this machine's **private** address, so it works only inside your network. Anyone can see the name in public certificate logs, so choose a random one. That keeps your name and your books out of the log, but doesn't make the name secret: the login is the protection.
+
+### Before you start
+
+1. **Give this machine a fixed address.** In your router, reserve one private IPv4 address for it (a DHCP reservation, for example `192.168.1.50`). Spur listens on that address only.
+2. **Pick the port.** Use 443 so addresses need no port number, and make sure nothing else on this machine uses 443 on that address: `ss -ltn 'sport = :443'`.
+
+### With DuckDNS
+
+1. **Make the account.** Go to <https://www.duckdns.org> and sign in with one of the providers it lists. There is nothing to pay and no card to give.
+2. **Add a name.** Type a random name, such as the output of `tr -dc a-z0-9 </dev/urandom | head -c 12`, with no words that relate to you or your books. Click **add domain**.
+3. **Point it at this machine, not at your home.** DuckDNS fills in the public address of the connection you used. In the row for your name, replace it with the reserved private address and click **update ip**. Never install a DuckDNS updater, and never leave the address blank: either would publish your home's public address.
+4. **Copy your token.** It is the long code near the top of the DuckDNS page. It controls all your DuckDNS names, so treat it like a password.
+5. **Check that the name resolves to the private address**:
+
+   ```
+   dig +short <name>.duckdns.org
+   ```
+
+   It should print your private address. If it prints nothing, your router or DNS filter is probably blocking private answers for public names ("DNS rebinding protection"). Add `duckdns.org` or your name to its exceptions, then check again. Android's Private DNS setting may need the same.
+6. **Store the token in a file**, like the Claude token, without a trailing newline:
+
+   ```
+   printf '%s' 'PASTE-THE-TOKEN' > secrets/duckdns-token
+   chmod 444 secrets/duckdns-token
+   ```
+
+7. **Set `.env`** (copy `.env.example` first if you haven't):
+
+   ```
+   SPUR_TLS=duckdns
+   SPUR_HOSTNAME=<name>.duckdns.org
+   SPUR_LAN_ADDRESS=<the reserved private address>
+   SPUR_HTTPS_PORT=443
+   SPUR_DUCKDNS_TOKEN_PATH=./secrets/duckdns-token
+   SPUR_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
+   ```
+
+   The last line uses Let's Encrypt's test service. A mistake then can't lock you out of the real one, which allows only a few failures per hour and a few certificates per week. Its certificates aren't trusted, so this run only shows that issuing works.
+8. **Start and read the log:**
+
+   ```
+   docker compose up -d --build
+   docker compose logs -f caddy
+   ```
+
+   Look for `certificate obtained successfully`. The first time can take a minute or two. Press Ctrl-C to stop following.
+9. **Switch to the real certificate.** Delete the `SPUR_ACME_CA` line from `.env` and run `docker compose up -d`. Read the log again for the same line.
+10. **Open `https://<name>.duckdns.org`** from a laptop and from the tablet. There should be no certificate warning. Paste the access token from `docker compose logs spur`.
+
+Caddy renews the certificate by itself. It stores the certificate in the `caddy-data` volume, so recreating the containers doesn't ask Let's Encrypt for a new one.
+
+### With your own certificate
+
+Put `fullchain.pem` and `privkey.pem` in a folder inside `secrets/` (for example `secrets/certs`) and make both readable (`chmod 644`). Set:
+
+```
+SPUR_TLS=files
+SPUR_HOSTNAME=<your name>
+SPUR_LAN_ADDRESS=<the reserved private address>
+SPUR_HTTPS_PORT=443
+SPUR_CERT_DIR=./secrets/certs
+```
+
+Run `docker compose up -d --build`. Caddy reads the files at start, so after you renew them, run `docker compose restart caddy`. A name with no public DNS record needs a record in your own DNS or in each device's hosts file.
+
+### With Caddy's own authority
+
+Set `SPUR_TLS=internal`, `SPUR_HOSTNAME`, `SPUR_LAN_ADDRESS` and `SPUR_HTTPS_PORT` as above, with a name your devices can resolve (a record on your router, or a hosts-file line on each device). Save the authority's certificate with the `docker compose cp` command in [Install](#4-start) and install it on each device. Never copy the `.key` file beside it. The authority lives in the `caddy-data` volume. If you delete that volume, you get a new authority and every device must trust it again.
+
+### Check it
+
+Run these from this machine, then from another device on your network.
+
+- `ss -ltn 'sport = :443'` lists **only** your private address. If it shows `0.0.0.0` or `[::]`, something is published wider than it should be: check `SPUR_LAN_ADDRESS` in `.env`.
+- `docker compose ps` shows a published port only for `caddy`. The app's own port 8420 is never published.
+- From a device on your network, `https://<name>` opens the login page, and `http://<this machine's address>:8420` doesn't open.
+- From outside your network (for example a phone on mobile data, with Wi-Fi off), `https://<name>` does not connect. If it does, your router forwards the port to this machine: remove that rule.
+- Reboot this machine once and check that Spur comes back. Spur binds to the reserved address, and the bind fails if the address isn't up when Docker starts. If it didn't come back, run `docker compose up -d` and make the reservation more reliable.
+
+Two things about this machine's own firewall:
+
+- **Docker bypasses `ufw` and similar host firewalls** for published ports. Binding to one private address is the protection, not the firewall.
+- **IPv6.** Spur publishes no IPv6 port, but other services on this machine may be reachable from the internet over IPv6 if your router allows it. That is outside Spur, but worth a look.
+
+### Optional, unsupported: reaching it from away
+
+Spur does not set up access from outside your network, and this has not been tested. If you add a private gateway yourself, a few suggestions:
+
+- Prefer a private overlay such as Tailscale (use **Serve**, which stays inside your tailnet, never **Funnel**, which publishes to the internet) or another VPN, over opening a port on your router. Port forwarding puts your login page on the internet, and this setup is made for a home network.
+- The gateway's name is a different host from `SPUR_HOSTNAME`. The server refuses requests for names it doesn't know, so add the gateway's origin (for example `https://spur.tailnet-name.ts.net`) to `SPUR_EXTRA_ORIGINS` in `.env`. The gateway must also reach Caddy under `SPUR_HOSTNAME`, because Caddy answers only for that name.
+- Anyone who reaches the login page can try to guess the access token, so keep it private.
 
 ## Claude login
 
@@ -123,7 +226,7 @@ Everything in [SERVER.md](SERVER.md) applies. In the container, the Claude CLI i
 | `spur_data` | Books, database, agent prompts, settings |
 | `spur_claude-state` | The Claude CLI's session files |
 | `spur_state` | The hash of your access token, and sign-ins |
-| `spur_caddy-data`, `spur_caddy-config` | Certificates and the local certificate authority |
+| `spur_caddy-data`, `spur_caddy-config` | Certificates, and the local certificate authority if you use `internal` |
 
 They survive `docker compose up --build`, recreating containers and reboots. **`docker compose down -v` deletes them all.**
 
@@ -139,7 +242,7 @@ docker compose run --rm --no-deps -T --entrypoint tar spur -C / -czf - data clau
 docker compose up -d
 ```
 
-The file holds your books and agent session transcripts. Keep it somewhere private and on another disk. Keep a copy of `.env` too. The Claude token is not in the backup: make a new one if you lose it.
+The file holds your books and agent session transcripts. Keep it somewhere private and on another disk. Keep a copy of `.env` too. The Claude token and the DuckDNS token are not in the backup: make a new Claude token if you lose it, and copy the DuckDNS one from the DuckDNS page. The Caddy volumes aren't in it either. With `duckdns` or `files`, Caddy gets a certificate again. With `internal`, a restored installation has a new authority that devices must trust again.
 
 To restore into a new installation (`down -v` removes what is there now):
 
@@ -180,7 +283,11 @@ Chosen books arrive with their chats and history. Agent prompts and settings are
 | `bind source path does not exist` | No `secrets/claude-token` yet (step 2) |
 | Agent calls fail with `401` or "authenticate" | The token is wrong, expired or revoked. Replace it |
 | `port is already allocated` | Set `SPUR_HTTPS_PORT` in `.env` |
-| `Forbidden` in the browser | Open exactly `https://localhost:<port>`, not `127.0.0.1` or the machine's name |
+| `Forbidden` in the browser | Open exactly `https://<SPUR_HOSTNAME>:<port>` (no port when it is 443), not the machine's address or another name |
+| `address already in use` or `cannot assign requested address` for caddy | Something else uses that address and port, or `SPUR_LAN_ADDRESS` isn't an address of this machine, or isn't up yet |
+| No `certificate obtained` in the Caddy log, errors from DuckDNS or Let's Encrypt | Wrong or unreadable DuckDNS token (`chmod 444`), a name that isn't `.duckdns.org`, or a router that blocks the lookups |
+| The browser says the certificate is not trusted | `SPUR_ACME_CA` is still set to the test service, or with `internal` the device hasn't trusted the authority |
+| The name doesn't resolve on a device, or resolves to your public address | DNS rebinding protection (see above), or the DuckDNS address was not changed to the private one |
 
 `docker compose logs egress` lists every connection the proxy refused.
 

@@ -2,7 +2,7 @@
 
 Novel Engine Spur can serve its interface to a web browser instead of opening a desktop window. The same books, agents and exports are behind it. The desktop app is unchanged.
 
-**Status.** The server is meant for a browser on the same machine. Reaching it from another device is #94. The server refuses to start with a plain-HTTP address that isn't `localhost`.
+**Status.** Run directly, the server is meant for a browser on the same machine. For other devices on your home network, use the container ([CONTAINER.md](CONTAINER.md)): it adds HTTPS. The server refuses to start with a plain-HTTP address that isn't `localhost`.
 
 **In a container.** [CONTAINER.md](CONTAINER.md) runs this server with Docker, with HTTPS and a restricted network. The rest of this page is for running it directly.
 

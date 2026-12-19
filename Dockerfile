@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# Novel Engine Spur in a container (#74). Two images come out of this file:
-# `app` (the headless server and the Claude CLI) and `egress` (the outbound
-# proxy). Everything from outside is pinned. See docs/CONTAINER.md.
+# Novel Engine Spur in a container (#74). Three images come out of this file:
+# `app` (the headless server and the Claude CLI), `egress` (the outbound proxy)
+# and `caddy` (HTTPS, with the DuckDNS module for #94). Everything from outside
+# is pinned. See docs/CONTAINER.md.
 
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
@@ -12,6 +13,13 @@ ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f
 # before using it on real books.
 ARG CLAUDE_VERSION=2.1.330
 ARG CLAUDE_SHA256=f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb
+
+# Caddy with the DuckDNS DNS-challenge module. To bump either, change the tag and
+# digests together (docker buildx imagetools inspect caddy:<version>[-builder]).
+ARG CADDY_VERSION=2.11.9
+ARG CADDY_BUILDER=caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb
+ARG CADDY_IMAGE=caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+ARG CADDY_DUCKDNS=v0.5.0
 
 FROM ${NODE_IMAGE} AS base
 ARG TARGETARCH
@@ -40,6 +48,14 @@ ARG CLAUDE_VERSION
 ARG CLAUDE_SHA256
 ADD --checksum=sha256:${CLAUDE_SHA256} --chmod=755 \
   https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude /claude
+
+FROM ${CADDY_BUILDER} AS caddy-build
+ARG CADDY_VERSION
+ARG CADDY_DUCKDNS
+RUN xcaddy build v${CADDY_VERSION} --with github.com/caddy-dns/duckdns@${CADDY_DUCKDNS} --output /caddy
+
+FROM ${CADDY_IMAGE} AS caddy
+COPY --from=caddy-build /caddy /usr/bin/caddy
 
 FROM base AS egress
 COPY --from=build /src/.vite/egress/main.cjs /app/egress.cjs

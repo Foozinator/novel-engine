@@ -1,0 +1,13 @@
+# A certificate you supply (#94). SPUR_TLS=files.
+# Put fullchain.pem and privkey.pem in SPUR_CERT_DIR (default docker/caddy/certs).
+# Caddy reads them at start: after a renewal run `docker compose restart caddy`.
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+{$SPUR_HOSTNAME} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	reverse_proxy spur:8420
+}

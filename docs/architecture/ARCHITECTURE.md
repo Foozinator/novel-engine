@@ -476,7 +476,7 @@ The renderer layer normally uses `import type` only from domain. However, **pure
 **Container (#74, `Dockerfile`, `compose.yaml`, `docker/`; operator guide `docs/CONTAINER.md`):**
 
 ```
-browser → caddy (HTTPS, 127.0.0.1 only) → spur → egress → api.anthropic.com
+browser → caddy (HTTPS, one IPv4 address) → spur → egress → api.anthropic.com
 ```
 
 - `spur` is only on an internal network with `gateway_mode_ipv4=isolated`: no route to the host, the LAN or the internet. `egress` is its one way out: CONNECT to port 443, allow-listed to `api.anthropic.com`, or any public host with `SPUR_ALLOW_WEB_FETCH`. Names are resolved by the proxy, every address must be public, and it dials a checked address. IPv4 only
@@ -484,6 +484,7 @@ browser → caddy (HTTPS, 127.0.0.1 only) → spur → egress → api.anthropic.
 - The Claude token is a mounted secret file. `docker/claude` (the `claude` on PATH) reads it, and starts the CLI with an allow-listed environment. The server's own environment holds no credential
 - `docker/managed-settings.json` → `/etc/claude-code/`: no shell or skills, no bypass mode, no hooks, only the app's `book` MCP server, no plugin marketplaces; updates and telemetry off
 - `SPUR_CLAUDE_ONLY`: `composeApp` registers no other provider, and `channelGuard.ts` refuses `providers:add|update|remove`
+- Caddy (#94) is built from the pinned Caddy image plus `caddy-dns/duckdns` (`Dockerfile`, target `caddy`). `SPUR_TLS` picks `docker/caddy/<mode>.Caddyfile`: `internal` (local authority, default), `duckdns` (Let's Encrypt, DNS challenge, token in the `duckdns_token` secret that only Caddy gets) or `files` (`SPUR_CERT_DIR`). `SPUR_HOSTNAME` is the site address and, with `SPUR_HTTPS_PORT` and `SPUR_EXTRA_ORIGINS`, builds the app's `SPUR_ALLOWED_ORIGINS`. The one published port is `${SPUR_LAN_ADDRESS}:${SPUR_HTTPS_PORT}:443`: one IPv4 address, default `127.0.0.1`
 - Volumes: `/data` (data folder), `/claude-state` (`CLAUDE_CONFIG_DIR`), `/state` (login hash, uploads), `/import` (read-only)
 
 ### Data Folder

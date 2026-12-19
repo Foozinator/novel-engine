@@ -4,6 +4,34 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-19] — HTTPS on the home network, first part (#94)
+
+### Summary
+
+Caddy can now serve Spur on a private LAN address under its own hostname, with a public Let's Encrypt certificate for a DuckDNS name (DNS challenge, nothing open to the internet), a certificate the operator supplies, or Caddy's own authority as before. Defaults are unchanged: `https://localhost:8443`, local authority. The DuckDNS path is built and checked up to the point where an account is needed; issuing a real certificate and opening it from a laptop and an Android tablet are still to do, as are the app's source link (AGPL section 13) and the touch work in #95.
+
+### Added
+- `docker/caddy/internal.Caddyfile`, `duckdns.Caddyfile`, `files.Caddyfile` — One Caddyfile per certificate source, picked by `SPUR_TLS`. The site address is `SPUR_HOSTNAME`. The DuckDNS file reads the token from `/run/secrets/duckdns_token`, uses only Let's Encrypt (`SPUR_ACME_CA` can point at its staging service) and checks DNS through 1.1.1.1 and 9.9.9.9.
+- `docker/caddy/certs/README.md` — Default, empty `SPUR_CERT_DIR`, so Compose doesn't create a root-owned folder when `files` is not used.
+- `docs/CONTAINER.md` — "Reaching Spur from other devices": the three modes, DuckDNS account and name steps, DHCP reservation, rebinding check, staging first, checks for the bound address, IPv6, ufw and reboot, and an unsupported appendix on private gateways.
+- `docker/smoke.sh` — Runs a step with `SPUR_TLS=files`, `SPUR_HOSTNAME=spur.test` and `SPUR_LAN_ADDRESS=127.0.0.2` and a self-signed certificate. It checks login on the new name, that another host name gets no login page, that only Caddy publishes a port, and that the host listens on that one IPv4 address only.
+
+### Changed
+- `Dockerfile` — New `caddy` target: pinned `caddy:2.11.9-builder` runs xcaddy with `caddy-dns/duckdns` v0.5.0 on the pinned Caddy image.
+- `compose.yaml` — Caddy builds from that target. Port is `${SPUR_LAN_ADDRESS:-127.0.0.1}:${SPUR_HTTPS_PORT:-8443}:443`. New settings `SPUR_TLS`, `SPUR_HOSTNAME`, `SPUR_LAN_ADDRESS`, `SPUR_CERT_DIR`, `SPUR_DUCKDNS_TOKEN_PATH`, `SPUR_ACME_CA`, `SPUR_EXTRA_ORIGINS`. `SPUR_ALLOWED_ORIGINS` follows the hostname and port. Secret `duckdns_token` is mounted in Caddy only (default `/dev/null`).
+- `.env.example`, `.gitignore`, `docs/SERVER.md`, `docs/architecture/ARCHITECTURE.md` — Match.
+
+### Removed
+- `docker/Caddyfile` — Replaced by `docker/caddy/internal.Caddyfile`.
+
+### Architecture Impact
+- Compose: Caddy image is built locally (was pulled); new secret `duckdns_token`; new settings above. No change to `src/`.
+
+### Migration Notes
+- Existing installs: `docker compose up -d --build` once, to build the new Caddy image. Default behavior and volumes are unchanged. `.env` needs nothing new.
+
+---
+
 ## [2026-12-15] — Codex CLI back on, confined like the Claude agents (#162)
 
 ### Summary
