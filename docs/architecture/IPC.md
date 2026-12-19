@@ -1,6 +1,6 @@
 # IPC — Channels, Preload Bridge, Handler Registry
 
-> Last updated: 2026-12-13 (#74)
+> Last updated: 2026-12-19 (#74, #162)
 
 Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. Thin adapter layer between application services and the renderer. Two transports carry the same channels: Electron IPC (desktop) and a WebSocket (headless server, #73).
 
@@ -16,7 +16,7 @@ Everything in `src/main/ipc/`, `src/preload/`, `src/bridge/` and `src/server/`. 
 |---------|-----------|---------|---------|
 | `settings:load` | invoke | `settingsService.load()` | `AppSettings` |
 | `settings:detectClaudeCli` | invoke | `settingsService.detectClaudeCli()` | `boolean` |
-| `settings:detectCodexCli` | invoke | `settingsService.detectCodexCli()`; `false` without running it while `CODEX_CLI_ENABLED` is off | `boolean` |
+| `settings:detectCodexCli` | invoke | `settingsService.detectCodexCli()`; `false` without running it if `CODEX_CLI_ENABLED` is off | `boolean` |
 | `settings:detectOllamaCli` | invoke | `settingsService.detectOllamaCli()` | `boolean` |
 | `settings:update` | invoke | `settingsService.update(partial)` + syncs `nativeTheme.themeSource` | `void` |
 | `settings:getAvailableModels` | invoke | `providerRegistry.listAllModels()` | `ModelInfo[]` |

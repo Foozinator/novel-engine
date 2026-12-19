@@ -159,7 +159,10 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
       // Register the built-in Codex CLI provider (always registered so the user
       // can see and configure it even if the CLI is not installed yet)
       const savedCodexConfig = appSettings.providers.find(p => p.id === CODEX_CLI_PROVIDER_ID);
-      const codexClient = new CodexCliClient(booksDir, db);
+      // Same reach as the Claude agents: the books, the series bibles and the author profile.
+      const codexClient = new CodexCliClient(booksDir, db, {
+        extraWriteRoots: [path.join(userDataPath, 'series'), fs.getAuthorProfilePath()],
+      });
       const codexBaseConfig = savedCodexConfig
         ?? BUILT_IN_PROVIDER_CONFIGS.find(p => p.id === CODEX_CLI_PROVIDER_ID)!;
 
@@ -178,7 +181,8 @@ export async function composeApp(options: CompositionOptions): Promise<Compositi
         ...codexBaseConfig,
         enabled: codexAvailable,
         models: codexModels,
-        defaultModel: codexBaseConfig.defaultModel ?? codexModels[0]?.id,
+        // The built-in default is only a fallback; keep it only while the CLI still offers it.
+        defaultModel: codexModels.some((m) => m.id === codexBaseConfig.defaultModel) ? codexBaseConfig.defaultModel : codexModels[0]?.id,
       });
     } else {
       await settings.update({ hasCodexCli: false });

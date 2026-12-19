@@ -7,6 +7,7 @@ import type { AppSettings } from '@domain/types';
 import type { ISettingsService } from '@domain/interfaces';
 import { DEFAULT_SETTINGS } from '@domain/constants';
 import { migrateClaudeModelAliases } from './claudeModelMigration';
+import { findCodexOnPath } from '../codex-cli/codexRun';
 
 const execFile = promisify(execFileCb);
 
@@ -15,7 +16,11 @@ export class SettingsService implements ISettingsService {
   /** In-memory settings cache — invalidated on every write so reads are always fresh post-update. */
   private _cache: AppSettings | null = null;
 
-  constructor(userDataPath: string) {
+  constructor(
+    userDataPath: string,
+    /** Finds the Codex executable; a bare name wouldn't run an npm install on Windows. */
+    private findCodex: () => string | undefined = findCodexOnPath,
+  ) {
     this.settingsPath = join(userDataPath, 'settings.json');
   }
 
@@ -69,7 +74,9 @@ export class SettingsService implements ISettingsService {
 
   async detectCodexCli(): Promise<boolean> {
     try {
-      const { stdout, stderr } = await execFile('codex', ['--version'], { timeout: 10_000 });
+      const executable = this.findCodex();
+      if (!executable) throw new Error('Codex CLI not found');
+      const { stdout, stderr } = await execFile(executable, ['--version'], { timeout: 10_000 });
       const found = `${stdout}${stderr}`.trim().length > 0;
       await this.update({ hasCodexCli: found });
       return found;

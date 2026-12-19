@@ -1,38 +1,85 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { OllamaCliRunner } from '@infra/ollama-cli';
+import { findCodexOnPath } from '@infra/codex-cli';
 import { OLLAMA_CLI_PROVIDER_ID, LLAMA_SERVER_PROVIDER_ID, CODEX_CLI_PROVIDER_ID } from '@domain/constants';
 import type { ModelInfo } from '@domain/types';
 
+const execFileAsync = promisify(execFile);
+
 /** Startup discovery of the models each local provider offers. Electron-free. */
 
-export async function fetchCodexModels(fallback: ModelInfo[]): Promise<ModelInfo[]> {
+/**
+ * The models Codex offers: its own cache from the last run, else the catalog
+ * the installed CLI ships (`codex debug models`, which needs no login), else
+ * `fallback`. Models the catalog marks hidden aren't listed.
+ */
+export async function fetchCodexModels(
+  fallback: ModelInfo[],
+  readCatalog: () => Promise<string> = readCodexCatalog,
+): Promise<ModelInfo[]> {
   const fallbackModels = normalizeCodexModels(fallback);
-  const homeDir = process.env.HOME;
-  if (!homeDir) return fallbackModels;
+  const codexHome = process.env.CODEX_HOME || (process.env.HOME ? path.join(process.env.HOME, '.codex') : '');
 
-  try {
-    const cachePath = path.join(homeDir, '.codex', 'models_cache.json');
-    const raw = readFileSync(cachePath, 'utf-8');
-    const parsed: unknown = JSON.parse(raw);
-    const ids = new Set<string>();
-    collectCodexModelIds(parsed, ids, 0);
-    const discovered = normalizeCodexModels([...ids].map((id) => ({
-      id,
-      label: prettifyModelLabel(id),
-      description: `Codex model — ${id}`,
-      providerId: CODEX_CLI_PROVIDER_ID,
-      supportsThinking: true,
-      supportsToolUse: true,
-    })));
-    if (discovered.length > 0) {
-      return discovered;
+  const sources: (() => Promise<string> | string)[] = [
+    ...(codexHome ? [() => readFileSync(path.join(codexHome, 'models_cache.json'), 'utf-8')] : []),
+    readCatalog,
+  ];
+  for (const source of sources) {
+    try {
+      const parsed: unknown = JSON.parse(await source());
+      const catalog = parseCodexCatalog(parsed);
+      const ids = new Set<string>((catalog ?? []).map((model) => model.id));
+      // Only a file that isn't a catalog is scanned for model-looking strings. A
+      // catalog whose models are all hidden offers none, not the hidden ones.
+      if (catalog === undefined) collectCodexModelIds(parsed, ids, 0);
+      const discovered = normalizeCodexModels([...ids].map((id) => ({
+        id,
+        label: catalog?.find((model) => model.id === id)?.label ?? prettifyModelLabel(id),
+        description: catalog?.find((model) => model.id === id)?.description ?? `Codex model — ${id}`,
+        providerId: CODEX_CLI_PROVIDER_ID,
+        supportsThinking: true,
+        supportsToolUse: true,
+      })));
+      if (discovered.length > 0) return discovered;
+    } catch {
+      // Missing or unparseable source — try the next one.
     }
-  } catch {
-    // Missing or unparseable cache — fall back to built-in defaults.
   }
 
   return fallbackModels;
+}
+
+async function readCodexCatalog(): Promise<string> {
+  const executable = findCodexOnPath();
+  if (!executable) throw new Error('Codex CLI not found');
+  const { stdout } = await execFileAsync(executable, ['debug', 'models'], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
+}
+
+/**
+ * `{ models: [{ slug, display_name, description, visibility }] }`, the shape of
+ * both the cache and the catalog, without the hidden models. Undefined when
+ * `value` isn't that shape; an empty list when it is and offers nothing.
+ */
+function parseCodexCatalog(value: unknown): { id: string; label?: string; description?: string }[] | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const models = (value as { models?: unknown }).models;
+  if (!Array.isArray(models)) return undefined;
+  const result: { id: string; label?: string; description?: string }[] = [];
+  for (const entry of models) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.slug !== 'string' || record.visibility === 'hide') continue;
+    result.push({
+      id: record.slug,
+      label: typeof record.display_name === 'string' ? record.display_name : undefined,
+      description: typeof record.description === 'string' ? record.description : undefined,
+    });
+  }
+  return result;
 }
 
 export function normalizeCodexModels(models: ModelInfo[]): ModelInfo[] {

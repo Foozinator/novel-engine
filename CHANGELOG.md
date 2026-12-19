@@ -4,6 +4,45 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-15] — Codex CLI back on, confined like the Claude agents (#162)
+
+### Summary
+
+The Codex provider was switched off on 2026-11-22 until its sandbox and configuration had been reviewed the way the Claude CLI's were. It is on again. Agent runs now go through a permissions profile limited to the books, the series folder and the author profile, with no user config, no network for commands, no connectors, and an allow-listed environment, matching what the Claude agents get. Tried against codex-cli 0.177.4 with a scripted model server (no account, nothing billed): planted config, skills, MCP and book `AGENTS.md` aren't loaded; commands see only the permitted folders and no environment keys; writes outside the scopes and to a book's `drafts/`, `pipeline-log.jsonl` and `.git` fail; escalation is rejected. Then one real agent turn with a signed-in free ChatGPT account (model `gpt-5.6-luna`): the book file was written and reported as changed, token usage came through, a file outside the books and the environment key were invisible, a write to `drafts/` failed, and there was no network. Not run on Windows or macOS.
+
+### Added
+- `src/infrastructure/codex-cli/codexRun.ts` — Launch arguments, the `novel_engine` permissions profile, the environment allow-list, the PATH lookup that ignores relative entries, the Codex install roots the sandbox must read, and the checks that a CLI is at least `CODEX_MIN_VERSION` (0.177.4) and has `--ignore-user-config` and `--ignore-rules`. `protectedBookPaths()` makes the run log, `drafts/` and config folders read-only in every book in the books folder, not only the run's own (the Pitch Room's working area is left out). If the rules would be too long for a command line, other books keep only `drafts/` and the run log; past that the run is refused.
+- `src/infrastructure/codex-cli/codexRun.ts` — `findCodexOnPath()` also follows the `codex.cmd` shim of an npm or pnpm install on Windows to the native `codex.exe`. Windows runs name the sandbox (`windows.sandbox="elevated"`, `features.prefer_mxc=true`), since `config.toml` isn't loaded.
+- `src/infrastructure/codex-cli/codexRun.test.ts` — Tests for those.
+- `src/main/modelDiscovery.test.ts` — Tests for Codex model discovery.
+- `src/test/fixtures/codex-events.ts` — `CODEX_0_177_TRANSCRIPT`, output captured from codex-cli 0.177.4.
+
+### Changed
+- `src/domain/constants.ts` — `CODEX_CLI_ENABLED` is `true`; the comment says why it was off and what changed.
+- `src/infrastructure/codex-cli/CodexCliClient.ts` — Takes `{ extraWriteRoots, findExecutable }`. Spawns with `buildCodexRunArgs()` and `codexRunEnv()` instead of `--sandbox workspace-write`, `--add-dir` and the full environment. Refuses a bad book slug, a working directory outside the books folder, and a CLI that is too old or lacks the flags above (`CODEX_MIN_VERSION`; one whose version can't be read is refused too). Looks the executable up on absolute PATH entries. No longer passes `--enable standalone_web_search` (`web_search="live"` instead). An `item.completed` of type `error` is a warning, not a failed run.
+- `src/infrastructure/settings/SettingsService.ts`, `src/main/modelDiscovery.ts`, `CodexCliClient.ts` — Run the executable `findCodexOnPath()` returns. The bare name `codex` can't start an npm install on Windows.
+- `src/main/composition.ts` — Registers Codex with the series folder and author profile as extra write roots, as for Claude. The default model is the built-in one only while the CLI still lists it.
+- `src/main/modelDiscovery.ts` — Codex models come from `models_cache.json` in `CODEX_HOME` (was `$HOME/.codex`, which Windows doesn't set), else `codex debug models`; hidden models are skipped, and a catalog whose models are all hidden offers none (it used to fall through to a scan that listed them).
+- `src/infrastructure/codex-cli/CodexCliClient.args.test.ts`, `.lifecycle.test.ts`, `.stream.test.ts` — Match the new launch; a test replays the 0.177.4 transcript.
+- `src/main/ipc/handlers.test.ts` — `settings:detectCodexCli` asks the settings service.
+- `docs/architecture/INFRASTRUCTURE.md`, `ARCHITECTURE.md`, `DOMAIN.md`, `IPC.md`, `docs/USER_GUIDE.md` — Codex is on; what its agents can reach; the too-old message.
+
+### Removed
+- `src/infrastructure/codex-cli/CodexCliClient.ts` — The `--add-dir` / `sandbox_workspace_write.writable_roots` handling for Codex 0.27. A CLI that old is refused.
+
+### Architecture Impact
+- New module file: `codexRun.ts` in `codex-cli/`. `CodexCliClient(booksDir, db, { extraWriteRoots })` in the composition root.
+- No new IPC channel, store or schema change.
+
+### Migration Notes
+- Needs Codex CLI 0.177.4 or newer (the version tested) with `--ignore-user-config` and `--ignore-rules`. Older ones fail at the first agent message with "too old to run agents safely"; update with `npm install -g @openai/codex`.
+- Codex agents no longer see the user's `~/.codex` config, MCP servers or rules, or connectors tied to their ChatGPT account. A `CODEX_HOME/AGENTS.md` and skills the user wrote still load. The **Web Access** setting doesn't apply to Codex.
+- Commands a Codex agent runs can only use what `:minimal` and the Codex install provide, so tools in `~/.nvm`, `~/.pyenv` and the like aren't found.
+- Desktop app only: the container image sets `SPUR_CLAUDE_ONLY=true`, so it registers no Codex provider.
+- Open: the Windows sandbox hasn't been run. Don't rely on it around private files until a Codex agent has been shown to fail to read a file outside the books folder. MXC needs a recent Windows 11; otherwise the elevated sandbox needs a one-time administrator setup. macOS is also untried. Other books in the books folder are readable and writable, as for the Claude agents, except for their `drafts/`, run log and config folders. A book created during a run isn't covered until the next one.
+
+---
+
 ## [2026-12-15] — Show which files an agent read (#244)
 
 ### Summary

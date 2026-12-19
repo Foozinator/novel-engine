@@ -1,6 +1,6 @@
 # Architecture — Novel Engine Spur
 
-> Last updated: 2026-12-19 (#74, #244)
+> Last updated: 2026-12-19 (#74, #162, #244)
 
 Electron + React 18 + TypeScript 5 + Tailwind v4 + Zustand + better-sqlite3 + Claude Code CLI + Codex CLI + Ollama CLI + Pandoc
 
@@ -78,6 +78,7 @@ src/
 │   │   └── index.ts
 │   ├── codex-cli/
 │   │   ├── CodexCliClient.ts                # Spawns `codex exec --json`, streams events, lifecycle
+│   │   ├── codexRun.ts                      # Permissions profile, args, environment allow-list, executable lookup for agent runs
 │   │   └── index.ts
 │   ├── ollama-cli/
 │   │   ├── OllamaCodeClient.ts              # Uses Ollama `/api/chat` for streaming and tool-use loops
@@ -285,7 +286,7 @@ DatabaseService(dbPath)
 AgentService(agentsDir)
 FileSystemService(booksDir, userDataPath)
 ClaudeCodeClient(booksDir, db, { extraToolScopes, trashDir, loadSettings })
-CodexCliClient(booksDir, db)               # only when CODEX_CLI_ENABLED (off)
+CodexCliClient(booksDir, db, { extraWriteRoots })   # when CODEX_CLI_ENABLED (on)
 OllamaCliRunner()
 OllamaCodeClient(booksDir, db, savedOllamaConfig?.baseUrl, ollamaCliRunner)
 LlamaServerClient(booksDir, db, savedLlamaConfig?.baseUrl)
