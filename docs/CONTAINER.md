@@ -107,7 +107,7 @@ Agents can always search the web. Opening the pages they find is off by default.
 Set `SPUR_ALLOW_WEB_FETCH=true` in `.env` and run `docker compose up -d`. The proxy then also allows any public HTTPS site. It still refuses this machine, your home network and other private addresses, checked after the name is looked up. IPv6 is never used.
 
 - The rule covers everything in the app container, not just the page-fetch tool.
-- A page an agent reads can try to steer it, and a fetch can carry text out, including parts of your books. Leave it off unless you need it.
+- **Leave it off unless you need it.** A page an agent reads can carry instructions. An agent can read every book in your library, not just the open one, and it can put what it reads into the address of a later fetch to any public site. The proxy can't stop that, because that traffic is exactly what it now allows. Only turn this on if you trust the pages your agents will open, and don't keep books here that you couldn't stand to leak.
 - The proxy can't tell what your home's **public** address is. Put it in `SPUR_EGRESS_BLOCK` so agents can't reach your router from outside.
 
 In Spur, **Settings → Writing → Web Access** shows the current state and can't be changed there.
