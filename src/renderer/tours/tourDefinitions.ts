@@ -1,4 +1,9 @@
 import type { TourId, TourStep } from '@domain/types';
+import { PIPELINE_PHASES } from '@domain/constants';
+
+const PHASE_COUNT = PIPELINE_PHASES.length;
+const FIRST_PHASE_LABEL = PIPELINE_PHASES[0].label;
+const LAST_PHASE_LABEL = PIPELINE_PHASES[PHASE_COUNT - 1].label;
 
 const WELCOME_TOUR: TourStep[] = [
   {
@@ -73,8 +78,8 @@ const PIPELINE_INTRO_TOUR: TourStep[] = [
   {
     id: 'pipeline-overview',
     targetSelector: '[data-tour="pipeline-spine"]',
-    title: 'The 14-Phase Pipeline',
-    body: 'Your book moves through 14 phases: from Story Pitch to Publication, grouped into five stages — Conceive, Draft, Assess, Revise, Ship. Each phase is handled by a specialized AI agent.',
+    title: `The ${PHASE_COUNT}-Phase Pipeline`,
+    body: `Your book moves through ${PHASE_COUNT} phases: from ${FIRST_PHASE_LABEL} to ${LAST_PHASE_LABEL}, grouped into five stages — Conceive, Draft, Assess, Revise, Ship. A specialized AI agent handles each phase except Build, which the app does itself.`,
     placement: 'right',
     requiredView: 'workspace',
   },
