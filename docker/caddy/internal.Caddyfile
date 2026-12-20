@@ -1,0 +1,13 @@
+# HTTPS from Caddy's own local certificate authority (#74, #94). SPUR_TLS=internal.
+# The default: answers for `localhost` and needs no account. For another computer,
+# the browser must trust the authority (docs/CONTAINER.md).
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+{$SPUR_HOSTNAME:localhost} {
+	tls internal
+	reverse_proxy spur:8420
+}

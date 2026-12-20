@@ -106,7 +106,10 @@ describe('anonymous visitors', () => {
     expect(page.status).toBe(303);
     expect(page.headers.get('location')).toBe('/login');
 
-    expect((await fetch(`${base}/login`)).status).toBe(200);
+    const login = await fetch(`${base}/login`);
+    expect(login.status).toBe(200);
+    // The sign-in page links to the source of this version (AGPL section 13).
+    expect(await login.text()).toContain(`href="${config.sourceUrl}"`);
     for (const p of ['/assets/app.js', '/api/runtime', '/asset/cover/my-book', '/upload', '/download/' + '0'.repeat(32) + '/a.zip']) {
       const res = await fetch(base + p, { redirect: 'manual' });
       expect([303, 401], p).toContain(res.status);
@@ -165,7 +168,7 @@ describe('a signed-in browser', () => {
     expect(index.headers.get('x-frame-options')).toBe('DENY');
 
     const rt = (await (await fetch(`${base}/api/runtime`, { headers: { Cookie: cookie } })).json()) as Record<string, unknown>;
-    expect(rt).toMatchObject({ kind: 'browser', windowControls: false, openFolders: false, autoDraft: false, chapterJob: true, webFetchLocked: false, otherProviders: true });
+    expect(rt).toMatchObject({ kind: 'browser', windowControls: false, openFolders: false, autoDraft: false, chapterJob: true, webFetchLocked: false, otherProviders: true, sourceUrl: config.sourceUrl });
 
     const cover = await fetch(`${base}/asset/cover/my-book`, { headers: { Cookie: cookie } });
     expect(await cover.text()).toBe('PNGDATA');

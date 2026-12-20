@@ -4,6 +4,67 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Link to the source of the running version (#94)
+
+### Summary
+
+Browser users now get a link to the source of the version the server runs, as AGPL section 13 asks for a program used over a network. It shows on the sign-in page, in the title bar and in Settings → About. The image build reads the commit it was made from (no `git` needed; only HEAD, packed-refs and refs pass `.dockerignore`) and the server links to the project at that commit. An operator who changed the code sets `SPUR_SOURCE_URL` to their own copy. Without a `.git` folder (an archive, a git worktree) the link goes to the project page. This closes the "source link" item of #94; the host reboot check, the check from mobile data and the touch layout (#95) remain.
+
+### Added
+- `scripts/source-revision.js` — Prints the commit from `SPUR_REVISION` or from HEAD, a loose ref or packed-refs in a git folder. Accepts only a full commit id.
+- `src/server/sourceRevision.test.ts` — Tests for the script.
+
+### Changed
+- `src/server/config.ts` — New `sourceUrl`: `SPUR_SOURCE_URL` (http or https only), else `<repo>/tree/<commit>` from `SPUR_REVISION` or `<appRoot>/REVISION`, else the project page.
+- `src/server/http.ts` — `loginPage(sourceUrl, message?)` adds a footer link; `browserRuntime` reports `sourceUrl`.
+- `src/renderer/runtime.ts` — `Runtime.sourceUrl` (`null` on the desktop).
+- `src/renderer/components/Layout/TitleBar.tsx` — "Source" link in the browser.
+- `src/renderer/components/Settings/SettingsView.tsx` — About shows the source address in the browser.
+- `Dockerfile` — New `revision` stage writes `REVISION`; the `app` image copies it.
+- `.dockerignore` — Lets `scripts/source-revision.js`, `.git/HEAD`, `.git/packed-refs` and `.git/refs` into the build context.
+- `compose.yaml`, `.env.example` — `SPUR_REVISION` build argument and `SPUR_SOURCE_URL` setting.
+- `docker/smoke.sh` — Checks the sign-in page link and `sourceUrl` in `/api/runtime`.
+- `src/server/config.test.ts`, `src/server/server.test.ts`, `src/renderer/components/Layout/TitleBar.test.tsx` — Cover the above.
+- `docs/CONTAINER.md`, `docs/SERVER.md`, `docs/USER_GUIDE.md`, `docs/architecture/ARCHITECTURE.md`, `docs/architecture/IPC.md`, `docs/architecture/RENDERER.md` — Match. The guide no longer says the container opens only on the machine it runs on.
+
+### Architecture Impact
+- New field: `Runtime.sourceUrl`, served by `GET /api/runtime`
+- New settings: `SPUR_SOURCE_URL`, `SPUR_REVISION` (build argument)
+- New image stage: `revision`
+
+### Migration Notes
+None. Existing installs run `docker compose up -d --build` once to get the link at the right commit.
+
+---
+
+## [2026-12-19] — HTTPS on the home network, first part (#94)
+
+### Summary
+
+Caddy can now serve Spur on a private LAN address under its own hostname, with a public Let's Encrypt certificate for a DuckDNS name (DNS challenge, nothing open to the internet), a certificate the operator supplies, or Caddy's own authority as before. Defaults are unchanged: `https://localhost:8443`, local authority. The DuckDNS path is built and checked up to the point where an account is needed; issuing a real certificate and opening it from a laptop and an Android tablet are still to do, as are the app's source link (AGPL section 13) and the touch work in #95.
+
+### Added
+- `docker/caddy/internal.Caddyfile`, `duckdns.Caddyfile`, `files.Caddyfile` — One Caddyfile per certificate source, picked by `SPUR_TLS`. The site address is `SPUR_HOSTNAME`. The DuckDNS file reads the token from `/run/secrets/duckdns_token`, uses only Let's Encrypt (`SPUR_ACME_CA` can point at its staging service) and checks DNS through 1.1.1.1 and 9.9.9.9.
+- `docker/caddy/certs/README.md` — Default, empty `SPUR_CERT_DIR`, so Compose doesn't create a root-owned folder when `files` is not used.
+- `docs/CONTAINER.md` — "Reaching Spur from other devices": the three modes, DuckDNS account and name steps, DHCP reservation, rebinding check, staging first, checks for the bound address, IPv6, ufw and reboot, and an unsupported appendix on private gateways.
+- `docker/smoke.sh` — Runs a step with `SPUR_TLS=files`, `SPUR_HOSTNAME=spur.test` and `SPUR_LAN_ADDRESS=127.0.0.2` and a self-signed certificate. It checks login on the new name, that another host name gets no login page, that only Caddy publishes a port, and that the host listens on that one IPv4 address only.
+
+### Changed
+- `Dockerfile` — New `caddy` target: pinned `caddy:2.11.9-builder` runs xcaddy with `caddy-dns/duckdns` v0.5.0 on the pinned Caddy image.
+- `compose.yaml` — Caddy builds from that target. Port is `${SPUR_LAN_ADDRESS:-127.0.0.1}:${SPUR_HTTPS_PORT:-8443}:443`. New settings `SPUR_TLS`, `SPUR_HOSTNAME`, `SPUR_LAN_ADDRESS`, `SPUR_CERT_DIR`, `SPUR_DUCKDNS_TOKEN_PATH`, `SPUR_ACME_CA`, `SPUR_EXTRA_ORIGINS`. `SPUR_ALLOWED_ORIGINS` follows the hostname and port. Secret `duckdns_token` is mounted in Caddy only (default `/dev/null`).
+- `.env.example`, `.gitignore`, `docs/SERVER.md`, `docs/architecture/ARCHITECTURE.md` — Match.
+
+### Removed
+- `docker/Caddyfile` — Replaced by `docker/caddy/internal.Caddyfile`.
+
+### Architecture Impact
+- Compose: Caddy image is built locally (was pulled); new secret `duckdns_token`; new settings above. No change to `src/`.
+
+### Migration Notes
+- Existing installs: `docker compose up -d --build` once, to build the new Caddy image. Default behavior and volumes are unchanged. `.env` needs nothing new.
+
+---
+
 ## [2026-12-15] — Codex CLI back on, confined like the Claude agents (#162)
 
 ### Summary

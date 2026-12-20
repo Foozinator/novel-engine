@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { APP_REPO_URL } from '../domain/constants';
 
 /**
  * Server configuration (#73). Everything comes from the environment, so a
@@ -31,12 +33,50 @@ export interface ServerConfig {
    * (local testing): browsers refuse a `__Host-` cookie over `http:` even on localhost.
    */
   secureCookie: boolean;
+  /**
+   * Where a user can get the source of this running version (AGPL section 13).
+   * `SPUR_SOURCE_URL` (an operator who modified the code points it at their
+   * own copy), else the project at the commit the image was built from, else
+   * the project's front page.
+   */
+  sourceUrl: string;
   appRoot: string;
   resourcesPath: string;
   agentsSourceDir: string;
   guideSourcePath: string;
   /** The built web renderer. */
   webRoot: string;
+}
+
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** The commit baked into the image (`REVISION`, written by scripts/source-revision.js), or `SPUR_REVISION`. */
+function buildRevision(env: Readonly<Record<string, string | undefined>>, appRoot: string): string | null {
+  let raw = (env.SPUR_REVISION ?? '').trim().toLowerCase();
+  if (!raw) {
+    try {
+      raw = fs.readFileSync(path.join(appRoot, 'REVISION'), 'utf-8').trim().toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+  return COMMIT.test(raw) ? raw : null;
+}
+
+function sourceUrlOf(env: Readonly<Record<string, string | undefined>>, appRoot: string): string {
+  const given = env.SPUR_SOURCE_URL?.trim();
+  if (given) {
+    let u: URL;
+    try {
+      u = new URL(given);
+    } catch {
+      throw new ConfigError(`SPUR_SOURCE_URL is not a valid URL: ${given}`);
+    }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new ConfigError(`SPUR_SOURCE_URL needs an http(s) URL: ${given}`);
+    return u.href;
+  }
+  const revision = buildRevision(env, appRoot);
+  return revision ? `${APP_REPO_URL}/tree/${revision}` : APP_REPO_URL;
 }
 
 export class ConfigError extends Error {}
@@ -123,6 +163,7 @@ export function loadConfig(
     importDir: importDirRaw ? path.resolve(importDirRaw) : null,
     maxUploadBytes: Math.floor(maxMb * 1024 * 1024),
     secureCookie,
+    sourceUrl: sourceUrlOf(env, appRoot),
     appRoot,
     resourcesPath: path.join(appRoot, 'resources'),
     agentsSourceDir: path.join(appRoot, 'agents'),

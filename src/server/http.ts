@@ -68,7 +68,10 @@ const BASE_HEADERS = {
   'X-Frame-Options': 'DENY',
 } as const;
 
-export function loginPage(message?: string): string {
+const escapeHtml = (text: string): string => text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The sign-in page. It links to the source of this version: visitors use the app over a network (AGPL section 13). */
+export function loginPage(sourceUrl: string, message?: string): string {
   const note = message ? `<p class="err">${message.replace(/[<>&"]/g, '')}</p>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Novel Engine Spur — sign in</title><style>
@@ -76,9 +79,11 @@ body{font:16px system-ui,sans-serif;background:#16181d;color:#e8e6e1;display:gri
 form{background:#1f2229;padding:2rem;border-radius:10px;width:min(22rem,90vw);display:grid;gap:1rem}
 h1{font-size:1.1rem;margin:0}input,button{font:inherit;padding:.6rem;border-radius:6px;border:1px solid #3a3f4b;background:#12141a;color:inherit}
 button{background:#c8a45c;color:#16181d;border:0;cursor:pointer}.err{color:#f08a7a;margin:0}small{opacity:.7}
+a{color:inherit}footer{position:fixed;bottom:1rem;font-size:.8rem;opacity:.7}
 </style></head><body><form method="post" action="/login"><h1>Novel Engine Spur</h1>${note}
 <label>Access token<br><input name="token" type="password" autocomplete="current-password" autofocus required></label>
-<button type="submit">Sign in</button><small>The token was printed when the server first started.</small></form></body></html>`;
+<button type="submit">Sign in</button><small>The token was printed when the server first started.</small></form>
+<footer><a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Source code of this version (AGPL-3.0)</a></footer></body></html>`;
 }
 
 function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
@@ -111,6 +116,7 @@ export function browserRuntime(config: ServerConfig): Runtime {
     webFetchLocked: config.allowWebFetch,
     otherProviders: !config.claudeOnly,
     dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
+    sourceUrl: config.sourceUrl,
   };
 }
 
@@ -143,7 +149,7 @@ export function createHttpServer(deps: HttpDeps): http.Server {
     const ip = req.socket.remoteAddress ?? 'unknown';
     const wait = throttle.retryAfter(ip);
     if (wait > 0) {
-      return send(res, 429, loginPage(`Too many attempts. Try again in ${Math.ceil(wait / 1000)} seconds.`), {
+      return send(res, 429, loginPage(config.sourceUrl, `Too many attempts. Try again in ${Math.ceil(wait / 1000)} seconds.`), {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': LOGIN_CSP,
         'Retry-After': String(Math.ceil(wait / 1000)),
@@ -157,7 +163,7 @@ export function createHttpServer(deps: HttpDeps): http.Server {
     }
     if (!(await auth.verifyToken(token))) {
       throttle.recordFailure(ip);
-      return send(res, 401, loginPage('That token is not right.'), {
+      return send(res, 401, loginPage(config.sourceUrl, 'That token is not right.'), {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': LOGIN_CSP,
       });
@@ -241,7 +247,7 @@ export function createHttpServer(deps: HttpDeps): http.Server {
       if (url.pathname === '/login') {
         if (method === 'POST') return await handleLogin(req, res);
         if (method === 'GET') {
-          return send(res, 200, loginPage(), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': LOGIN_CSP });
+          return send(res, 200, loginPage(config.sourceUrl), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': LOGIN_CSP });
         }
         return send(res, 405, 'Method not allowed');
       }

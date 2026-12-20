@@ -484,6 +484,7 @@ Gate: `App.tsx` checks `settings.initialized` — if false, renders `OnboardingW
 | `autoDraft` | `false` | `usePhaseAction` (first-draft primary button) |
 | `chapterJob` | `true` | `usePhaseAction`, `chapterJobStore` ("Draft next chapter"). The desktop runtime has `false` and keeps Auto Draft |
 | `webFetchLocked` | the server's `SPUR_ALLOW_WEB_FETCH` | Settings → Web Access (read-only when not `null`) |
+| `sourceUrl` | the server's `sourceUrl` (`SPUR_SOURCE_URL`, else the project at the build's commit) | `TitleBar` "Source" link and Settings → About line (AGPL section 13, #94). The desktop has `null`: no link |
 | `otherProviders` | `false` with `SPUR_CLAUDE_ONLY` (container, #74) | Settings → Providers (Claude CLI only, no Model Providers list), onboarding's backend and summary steps. The desktop has `true` |
 
 ### bridge/web.ts
