@@ -143,6 +143,22 @@ function WindowControls(): React.ReactElement {
   );
 }
 
+/** Browser only: the source of the running version, as AGPL section 13 asks of a program used over a network (#94). */
+function SourceLink(): React.ReactElement | null {
+  const url = getRuntime().sourceUrl;
+  if (!url) return null;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="no-drag text-[11px] text-ne-ink-faint underline decoration-ne-ink-faint/40 transition-colors hover:text-ne-ink"
+    >
+      Source
+    </a>
+  );
+}
+
 export function TitleBar(): React.ReactElement {
   // In a browser there is no window frame: no traffic-light spacer and no window buttons (#73).
   const hasWindowFrame = getRuntime().windowControls;
@@ -166,6 +182,7 @@ export function TitleBar(): React.ReactElement {
       {/* Right — word count + ⌘K pill, then window controls on Windows/Linux */}
       <div className="flex shrink-0 items-center gap-2.5 pr-2">
         <WordCount />
+        <SourceLink />
         <CommandPill />
         {hasWindowFrame && !isMac && <WindowControls />}
       </div>

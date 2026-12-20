@@ -43,6 +43,15 @@ WORKDIR /work
 COPY scripts/download-pandoc.js scripts/
 RUN node scripts/download-pandoc.js
 
+# The commit this image is built from, for the "source code" link (AGPL section 13, #94).
+# Reads only the few files of `.git` that .dockerignore lets through. Without them
+# (a source archive, a git worktree) the result is empty and the link goes to the
+# project page. `--build-arg SPUR_REVISION=<full commit id>` sets it by hand.
+FROM base AS revision
+ARG SPUR_REVISION=
+COPY scripts/source-revision.js .git* /rev/
+RUN node /rev/source-revision.js /rev > /REVISION
+
 FROM scratch AS claude
 ARG CLAUDE_VERSION
 ARG CLAUDE_SHA256
@@ -67,6 +76,7 @@ FROM base AS app
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json LICENSE ./
+COPY --from=revision /REVISION ./REVISION
 COPY --from=build /src/.vite/server ./.vite/server
 COPY --from=build /src/.vite/web ./.vite/web
 COPY agents ./agents

@@ -117,6 +117,9 @@ curl_lan() { curl -sS --resolve "$lan_name:$SPUR_HTTPS_PORT:$lan_ip" --cacert "$
 curl_lan -o "$tmp/login.html" "$lan_origin/login"
 grep -qi '<form' "$tmp/login.html" || fail "no login form on $lan_origin"
 echo "  ok: $lan_origin serves the login page with the supplied certificate"
+# AGPL section 13: the sign-in page links to the source of the running version.
+grep -q 'href="https://github.com/Foozinator/novel-engine' "$tmp/login.html" || fail 'the login page has no source link'
+echo '  ok: the login page links to the source'
 # Caddy answers only for the configured name: any other name gets an empty page.
 curl_lan -o "$tmp/other.html" -H 'Host: localhost' "$lan_origin/login"
 grep -qi '<form' "$tmp/other.html" && fail 'a request for another host name got the login page'
@@ -125,6 +128,8 @@ curl_lan -o /dev/null -c "$tmp/lan-jar" -H "Origin: $lan_origin" --data-urlencod
 code=$(curl_lan -b "$tmp/lan-jar" -o /dev/null -w '%{http_code}' "$lan_origin/")
 [ "$code" = 200 ] || fail "signed in on the new name, / answered $code"
 echo '  ok: signed in on the new name'
+curl_lan -b "$tmp/lan-jar" "$lan_origin/api/runtime" | grep -q '"sourceUrl":"https://' || fail 'the app was not told where its source is'
+echo '  ok: the app knows where its source is'
 bound=$(lan port caddy 443)
 [ "$bound" = "$lan_ip:$SPUR_HTTPS_PORT" ] || fail "caddy is published on $bound, not $lan_ip:$SPUR_HTTPS_PORT"
 others=$(lan ps --format '{{.Service}}={{.Ports}}' | grep -v '^caddy=' | grep -F -- '->' || true)

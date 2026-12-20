@@ -199,6 +199,12 @@ Spur does not set up access from outside your network, and this has not been tes
 - The gateway's name is a different host from `SPUR_HOSTNAME`. The server refuses requests for names it doesn't know, so add the gateway's origin (for example `https://spur.tailnet-name.ts.net`) to `SPUR_EXTRA_ORIGINS` in `.env`. The gateway must also reach Caddy under `SPUR_HOSTNAME`, because Caddy answers only for that name.
 - Anyone who reaches the login page can try to guess the access token, so keep it private.
 
+### The source link
+
+Spur is licensed under the AGPL. When other people use a modified copy over a network, they must be able to get its source. The sign-in page and the app's title bar link to the source of the version you run: the project at the commit the image was built from. That works when you installed with `git clone` and build with `docker compose up -d --build`. A source archive has no commit, so the link goes to the project page.
+
+If you changed the code, set `SPUR_SOURCE_URL` in `.env` to where you publish your changed copy, then run `docker compose up -d`.
+
 ## Claude login
 
 - **It stops working after a year**, or when revoked. Agent calls then fail with an authentication error.

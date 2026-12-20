@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { PIPELINE_PHASES } from '@domain/constants';
 import { TitleBar } from './TitleBar';
@@ -6,6 +6,7 @@ import { useViewStore } from '../../stores/viewStore';
 import { useBookStore } from '../../stores/bookStore';
 import { usePaletteStore } from '../../stores/paletteStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { DESKTOP_RUNTIME } from '../../runtime';
 import { renderApp } from '../../../test/renderWithState';
 import { makeBookSummary } from '../../../test/novelEngineMock';
 import { resetStoresBeforeEach } from '../../../test/resetStores';
@@ -97,5 +98,24 @@ describe('TitleBar window controls (non-mac)', () => {
 
     act(() => bridge.emit('window:maximizeChange', false));
     expect(screen.getByRole('button', { name: 'Maximize' })).toBeInTheDocument();
+  });
+});
+
+describe('TitleBar source link', () => {
+  afterEach(() => {
+    delete window.__spurRuntime;
+  });
+
+  it('is absent on the desktop', () => {
+    renderApp(<TitleBar />);
+    expect(screen.queryByRole('link', { name: 'Source' })).toBeNull();
+  });
+
+  it('links to the source of the running version in a browser (AGPL section 13)', () => {
+    window.__spurRuntime = { ...DESKTOP_RUNTIME, kind: 'browser', windowControls: false, sourceUrl: 'https://example.net/src' };
+    renderApp(<TitleBar />);
+    const link = screen.getByRole('link', { name: 'Source' });
+    expect(link).toHaveAttribute('href', 'https://example.net/src');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
   });
 });

@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-19 (#74, #162, #244)
+> Last updated: 2026-12-20 (#74, #94, #162, #244)
 
 ---
 
@@ -600,5 +600,6 @@ Spur can also run on a server and open in a web browser. Whoever runs the server
 - **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
 - **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
 - **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.
-- **Claude only, in the container.** The Docker version uses the Claude CLI and no other provider, so **Settings → Providers** has no **Model Providers** list. It signs in with a token the person running it made for it, which lasts a year. For now it opens only on the machine it runs on.
+- **Claude only, in the container.** The Docker version uses the Claude CLI and no other provider, so **Settings → Providers** has no **Model Providers** list. It signs in with a token the person running it made for it, which lasts a year. The person running it chooses whether other devices on the home network can open it.
+- **Source code.** The sign-in page and the title bar have a link to the source of the version the server is running, and **Settings → Appearance → About** shows the address. The AGPL license asks for this when people use a program over a network.
 - **Signing in again.** If you open Spur from a link in another site, such as an email, you may see the sign-in page once. Reload the address and you're in.

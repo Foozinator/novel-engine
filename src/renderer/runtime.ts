@@ -28,6 +28,8 @@ export interface Runtime {
   otherProviders: boolean;
   /** The name of the environment variable that fixes the data folder, for the Settings note. */
   dataDirEnv: string;
+  /** Where to get the source of the running version, shown to browser users (AGPL section 13). `null` on the desktop. */
+  sourceUrl: string | null;
 }
 
 export const DESKTOP_RUNTIME: Runtime = {
@@ -41,6 +43,7 @@ export const DESKTOP_RUNTIME: Runtime = {
   webFetchLocked: null,
   otherProviders: true,
   dataDirEnv: 'NOVEL_ENGINE_DATA_DIR',
+  sourceUrl: null,
 };
 
 declare global {

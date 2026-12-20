@@ -4,6 +4,39 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Link to the source of the running version (#94)
+
+### Summary
+
+Browser users now get a link to the source of the version the server runs, as AGPL section 13 asks for a program used over a network. It shows on the sign-in page, in the title bar and in Settings → About. The image build reads the commit it was made from (no `git` needed; only HEAD, packed-refs and refs pass `.dockerignore`) and the server links to the project at that commit. An operator who changed the code sets `SPUR_SOURCE_URL` to their own copy. Without a `.git` folder (an archive, a git worktree) the link goes to the project page. This closes the "source link" item of #94; the host reboot check, the check from mobile data and the touch layout (#95) remain.
+
+### Added
+- `scripts/source-revision.js` — Prints the commit from `SPUR_REVISION` or from HEAD, a loose ref or packed-refs in a git folder. Accepts only a full commit id.
+- `src/server/sourceRevision.test.ts` — Tests for the script.
+
+### Changed
+- `src/server/config.ts` — New `sourceUrl`: `SPUR_SOURCE_URL` (http or https only), else `<repo>/tree/<commit>` from `SPUR_REVISION` or `<appRoot>/REVISION`, else the project page.
+- `src/server/http.ts` — `loginPage(sourceUrl, message?)` adds a footer link; `browserRuntime` reports `sourceUrl`.
+- `src/renderer/runtime.ts` — `Runtime.sourceUrl` (`null` on the desktop).
+- `src/renderer/components/Layout/TitleBar.tsx` — "Source" link in the browser.
+- `src/renderer/components/Settings/SettingsView.tsx` — About shows the source address in the browser.
+- `Dockerfile` — New `revision` stage writes `REVISION`; the `app` image copies it.
+- `.dockerignore` — Lets `scripts/source-revision.js`, `.git/HEAD`, `.git/packed-refs` and `.git/refs` into the build context.
+- `compose.yaml`, `.env.example` — `SPUR_REVISION` build argument and `SPUR_SOURCE_URL` setting.
+- `docker/smoke.sh` — Checks the sign-in page link and `sourceUrl` in `/api/runtime`.
+- `src/server/config.test.ts`, `src/server/server.test.ts`, `src/renderer/components/Layout/TitleBar.test.tsx` — Cover the above.
+- `docs/CONTAINER.md`, `docs/SERVER.md`, `docs/USER_GUIDE.md`, `docs/architecture/ARCHITECTURE.md`, `docs/architecture/IPC.md`, `docs/architecture/RENDERER.md` — Match. The guide no longer says the container opens only on the machine it runs on.
+
+### Architecture Impact
+- New field: `Runtime.sourceUrl`, served by `GET /api/runtime`
+- New settings: `SPUR_SOURCE_URL`, `SPUR_REVISION` (build argument)
+- New image stage: `revision`
+
+### Migration Notes
+None. Existing installs run `docker compose up -d --build` once to get the link at the right commit.
+
+---
+
 ## [2026-12-19] — HTTPS on the home network, first part (#94)
 
 ### Summary

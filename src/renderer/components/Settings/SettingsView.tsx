@@ -1150,6 +1150,19 @@ function AboutSection(): React.ReactElement {
           <span className="font-medium">{APP_NAME}</span> v{__APP_VERSION__}
         </p>
         <HelpText>A fork of Novel Engine by John Paul Ruf, licensed under AGPL-3.0.</HelpText>
+        {getRuntime().sourceUrl && (
+          <HelpText>
+            Source code of the version this server is running:{' '}
+            <a
+              href={getRuntime().sourceUrl ?? undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-600 dark:text-blue-400 underline"
+            >
+              {getRuntime().sourceUrl}
+            </a>
+          </HelpText>
+        )}
         <HelpText>Powered by selectable AI backends: Claude CLI, Codex CLI, Ollama CLI, llama-server, and OpenAI-compatible providers.</HelpText>
         <div className="flex gap-4">
           <button

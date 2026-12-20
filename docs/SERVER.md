@@ -39,6 +39,7 @@ All settings are environment variables.
 | `SPUR_IMPORT_DIR` | none | A folder the browser may import a Novel Engine data folder from. Without it, data-folder import is off |
 | `SPUR_MAX_UPLOAD_MB` | `100` | Largest upload |
 | `SPUR_CLAUDE_ONLY` | `false` | Offer the Claude CLI as the only provider. The container image turns it on |
+| `SPUR_SOURCE_URL` | the project at the build's commit | Where the "Source" link goes (AGPL section 13). Set it to your own copy if you changed the code. Without it the server links to `https://github.com/Foozinator/novel-engine/tree/<commit>`, the commit read from `SPUR_REVISION` or the `REVISION` file in the app folder (written by the image build), or to the project page when neither exists |
 | `SPUR_APP_ROOT` | current folder | The checkout that holds `agents/`, `resources/`, `docs/` and `.vite/web/` |
 
 ## What is different in a browser

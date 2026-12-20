@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config';
@@ -59,5 +61,37 @@ describe('loadConfig', () => {
   it('limits providers to the Claude CLI only when asked', () => {
     expect(loadConfig(base, '/app').claudeOnly).toBe(false);
     expect(loadConfig({ ...base, SPUR_CLAUDE_ONLY: 'true' }, '/app').claudeOnly).toBe(true);
+  });
+
+  describe('source link (AGPL section 13)', () => {
+    const SHA = 'a'.repeat(40);
+
+    it('points at the commit the image was built from', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spur-rev-'));
+      try {
+        fs.writeFileSync(path.join(dir, 'REVISION'), `${SHA}\n`);
+        expect(loadConfig(base, dir).sourceUrl).toBe(`https://github.com/Foozinator/novel-engine/tree/${SHA}`);
+        expect(loadConfig({ ...base, SPUR_REVISION: 'b'.repeat(40) }, dir).sourceUrl).toMatch(/tree\/b{40}$/);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('falls back to the project page when no commit is known or the file is not one', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spur-rev-'));
+      try {
+        expect(loadConfig(base, dir).sourceUrl).toBe('https://github.com/Foozinator/novel-engine');
+        fs.writeFileSync(path.join(dir, 'REVISION'), 'not a commit');
+        expect(loadConfig(base, dir).sourceUrl).toBe('https://github.com/Foozinator/novel-engine');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('lets an operator who changed the code point at their own copy, and refuses other schemes', () => {
+      expect(loadConfig({ ...base, SPUR_SOURCE_URL: 'https://git.example.net/me/spur' }, '/app').sourceUrl).toBe('https://git.example.net/me/spur');
+      expect(() => loadConfig({ ...base, SPUR_SOURCE_URL: 'javascript:alert(1)' }, '/app')).toThrow(/SPUR_SOURCE_URL/);
+      expect(() => loadConfig({ ...base, SPUR_SOURCE_URL: 'nope' }, '/app')).toThrow(/SPUR_SOURCE_URL/);
+    });
   });
 });
