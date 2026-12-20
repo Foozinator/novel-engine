@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseService } from '@infra/database/DatabaseService';
@@ -268,5 +268,45 @@ describe('DataFolderImportService.commit', () => {
     const result = await service.commit(config({ copySeries: true }));
     expect((await series.getSeries('road-saga'))?.volumes).toEqual([]);
     expect(result.warnings.some((w) => w.includes('already exists here'))).toBe(true);
+  });
+});
+
+
+describe.skipIf(process.platform === 'win32')('DataFolderImportService.commit and links', () => {
+  it('skips a book that holds a link, installs nothing, and imports the others', async () => {
+    const secret = path.join(src.userDataDir, 'secret.txt');
+    await writeFile(secret, 'secret');
+    await symlink(secret, path.join(src.booksDir, 'the-long-road', 'chapters', '01-start', 'leak.md'));
+
+    const result = await service.commit(config());
+
+    expect(result.imported.map((i) => i.to)).toEqual(['short-stories']);
+    expect(result.skipped).toEqual([
+      expect.objectContaining({ slug: 'the-long-road', reason: expect.stringMatching(/links or other special files \(chapters\/01-start\/leak\.md\)/) }),
+    ]);
+    expect(existsSync(path.join(dst.booksDir, 'the-long-road'))).toBe(false);
+    expect(readdir(dst.booksDir)).resolves.not.toContain('_importing-the-long-road');
+    expect(target.getBookHistoryStats('the-long-road').conversationCount).toBe(0);
+  });
+
+  it('does not copy a series that holds a link', async () => {
+    await symlink(path.join(src.userDataDir, 'author-profile.md'), path.join(src.userDataDir, 'series', 'road-saga', 'linked.md'));
+
+    const result = await service.commit(config({ copySeries: true }));
+
+    expect(existsSync(path.join(dst.userDataDir, 'series', 'road-saga'))).toBe(false);
+    expect(result.warnings.join(' ')).toMatch(/Road Saga.*links or other special files \(linked\.md\)/);
+  });
+
+  it('does not follow a linked author profile', async () => {
+    const secret = path.join(src.userDataDir, 'secret.txt');
+    await writeFile(secret, 'a secret that is not a profile');
+    const { rm } = await import('node:fs/promises');
+    await rm(path.join(src.userDataDir, 'author-profile.md'));
+    await symlink(secret, path.join(src.userDataDir, 'author-profile.md'));
+
+    await service.commit(config({ books: [], copyAuthorProfile: true }));
+
+    expect(await readFile(path.join(dst.userDataDir, 'author-profile.md'), 'utf-8')).toBe(TEMPLATE);
   });
 });

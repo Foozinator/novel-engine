@@ -90,7 +90,12 @@ async function isReallyInside(root: string, target: string): Promise<boolean> {
  */
 export async function staysInBook(booksDir: string, bookSlug: string, relativePath: string): Promise<boolean> {
   const root = resolveBookPath(booksDir, bookSlug);
-  let target = resolveBookPath(booksDir, bookSlug, relativePath);
+  let target: string;
+  try {
+    target = resolveBookPath(booksDir, bookSlug, relativePath);
+  } catch {
+    return false; // outside the book, or through a link
+  }
   while (target !== root && !(await fs.lstat(target).then(() => true, () => false))) {
     target = path.dirname(target);
   }
@@ -1487,8 +1492,8 @@ export class FileSystemService implements IFileSystemService {
       // Entry paths use `/` on every platform (version history keys on them).
       const entryRelPath = relativePath ? toPortablePath(path.join(relativePath, name)) : name;
       const fullPath = path.join(basePath, entryRelPath);
-      const stat = await fs.stat(fullPath).catch(() => null);
-      if (!stat) continue;
+      const stat = await fs.lstat(fullPath).catch(() => null);
+      if (!stat || stat.isSymbolicLink()) continue; // links are not listed: nothing opens them
 
       if (stat.isDirectory()) {
         if (SKIP_DIRS.has(name)) continue;

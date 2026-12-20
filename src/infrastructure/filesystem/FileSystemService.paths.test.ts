@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeLibrary, seedBook, type Library } from '../../test/bookFixtures';
@@ -97,5 +97,42 @@ describe('unarchiveBook', () => {
 
     await expect(stat(path.join(lib.booksDir, 'my-book', '.claude'))).rejects.toThrow();
     expect(await lib.service.readFile('my-book', 'notes.md')).toBe('in book');
+  });
+});
+
+
+describe.skipIf(process.platform === 'win32')('book file operations do not follow links', () => {
+  beforeEach(async () => {
+    const book = path.join(lib.booksDir, 'my-book');
+    await symlink(outsideFile, path.join(book, 'linked.md'));
+    await symlink(lib.userDataDir, path.join(book, 'linked-dir'));
+  });
+
+  it('refuses to read, write, append, delete, rename or check a file through a link', async () => {
+    await expect(lib.service.readFile('my-book', 'linked.md')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.writeFile('my-book', 'linked.md', 'x')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.appendFile('my-book', 'linked.md', 'x')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.deletePath('my-book', 'linked.md')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.fileExists('my-book', 'linked-dir/outside.txt')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.renameFile('my-book', 'linked.md', 'moved.md')).rejects.toThrow(/goes through a link/);
+    await expect(lib.service.listDirectory('my-book', 'linked-dir')).rejects.toThrow(/goes through a link/);
+    expect(await readFile(outsideFile, 'utf-8')).toBe('outside');
+  });
+
+  it('does not list links', async () => {
+    const names = (await lib.service.listDirectory('my-book')).map((e) => e.name);
+    expect(names).toContain('notes.md');
+    expect(names).not.toContain('linked.md');
+    expect(names).not.toContain('linked-dir');
+  });
+
+  it('refuses a linked about.json instead of rewriting the file it points at', async () => {
+    const target = path.join(lib.userDataDir, 'state.json');
+    await writeFile(target, '{"keep":true}', 'utf-8');
+    const about = path.join(lib.booksDir, 'my-book', 'about.json');
+    await rm(about, { force: true });
+    await symlink(target, about);
+    await expect(lib.service.updateBookMeta('my-book', { title: 'Changed' })).rejects.toThrow();
+    expect(await readFile(target, 'utf-8')).toBe('{"keep":true}');
   });
 });

@@ -34,6 +34,12 @@ export interface ServerConfig {
    */
   secureCookie: boolean;
   /**
+   * Take the client's address from `X-Forwarded-For` (the last entry) for the
+   * login throttle. `SPUR_TRUST_PROXY`. Only when a proxy that sets the header
+   * is the one way in, as in the container.
+   */
+  trustProxy: boolean;
+  /**
    * Where a user can get the source of this running version (AGPL section 13).
    * `SPUR_SOURCE_URL` (an operator who modified the code points it at their
    * own copy), else the project at the commit the image was built from, else
@@ -163,6 +169,7 @@ export function loadConfig(
     importDir: importDirRaw ? path.resolve(importDirRaw) : null,
     maxUploadBytes: Math.floor(maxMb * 1024 * 1024),
     secureCookie,
+    trustProxy: TRUE.has((env.SPUR_TRUST_PROXY ?? '').trim().toLowerCase()),
     sourceUrl: sourceUrlOf(env, appRoot),
     appRoot,
     resourcesPath: path.join(appRoot, 'resources'),

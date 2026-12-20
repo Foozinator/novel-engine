@@ -26,6 +26,8 @@ services:
       SPUR_ALLOWED_ORIGINS: https://${SPUR_HOSTNAME:-localhost}:${SPUR_HTTPS_PORT:-8443}${SPUR_EXTRA_ORIGINS:+,${SPUR_EXTRA_ORIGINS}}
       SPUR_ALLOW_WEB_FETCH: ${SPUR_ALLOW_WEB_FETCH:-false}
       SPUR_SOURCE_URL: ${SPUR_SOURCE_URL:-}
+      # Caddy is the only way in and sets X-Forwarded-For: count failed logins per device, not per proxy.
+      SPUR_TRUST_PROXY: 'true'
       HTTPS_PROXY: http://egress:3128
       HTTP_PROXY: http://egress:3128
       NO_PROXY: localhost,127.0.0.1

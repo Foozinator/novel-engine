@@ -139,6 +139,41 @@ listening=$(ss -Hltn "sport = :$SPUR_HTTPS_PORT" | awk '{print $4}')
 [ "$listening" = "$lan_ip:$SPUR_HTTPS_PORT" ] || fail "the host listens on: $listening"
 echo '  ok: nothing listens on IPv6 or on another address'
 
+step 'failed logins are counted per device, not per proxy'
+[ "$(in_spur printenv SPUR_TRUST_PROXY)" = true ] || fail 'the server is not told to read the client address Caddy forwards'
+# From inside the container, as Caddy would call: two devices named by X-Forwarded-For.
+throttle=$(compose exec -T -e ORIGIN="$lan_origin" -e TOKEN="$token" spur node - <<'JS'
+const http = require('node:http');
+const host = new URL(process.env.ORIGIN).host;
+const post = (device, token) => new Promise((resolve, reject) => {
+  const body = new URLSearchParams({ token }).toString();
+  const req = http.request({ host: '127.0.0.1', port: 8420, method: 'POST', path: '/login',
+    headers: { Host: host, Origin: process.env.ORIGIN, 'X-Forwarded-For': device, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': body.length } },
+    (res) => { res.resume(); resolve(res.statusCode); });
+  req.on('error', reject);
+  req.end(body);
+});
+(async () => {
+  const noisy = [];
+  for (let i = 0; i < 6; i++) noisy.push(await post('192.0.2.10', 'wrong'));
+  console.log(noisy.join(' '), await post('192.0.2.10', 'wrong'), await post('192.0.2.20', process.env.TOKEN));
+})();
+JS
+)
+[ "$throttle" = '401 401 401 401 401 429 429 303' ] || fail "login throttle answered: $throttle"
+echo '  ok: five wrong tokens from one device lock that device out, not the owner'
+# Through Caddy for real. Loopback connections reach Caddy through Docker's userland proxy, so
+# every source looks like the bridge gateway here and per-device separation can't be shown;
+# what can be shown is that a forwarded-for header sent by the client does not dodge the throttle.
+codes=
+for i in 1 2 3 4 5 6; do
+  codes="$codes $(curl_lan -o /dev/null -w '%{http_code}' -H "Origin: $lan_origin" --data-urlencode 'token=wrong' "$lan_origin/login")"
+done
+[ "${codes# }" = '401 401 401 401 401 429' ] || fail "wrong tokens through Caddy answered:$codes"
+[ "$(curl_lan -o /dev/null -w '%{http_code}' -H "Origin: $lan_origin" -H 'X-Forwarded-For: 192.0.2.99' --data-urlencode "token=$token" "$lan_origin/login")" = 429 ] ||
+  fail 'a forwarded-for header sent by the client got past the throttle'
+echo '  ok: through Caddy, a client-supplied forwarded-for header does not dodge the throttle'
+
 step 'back to the defaults'
 compose up -d --wait
 

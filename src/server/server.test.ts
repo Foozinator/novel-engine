@@ -159,6 +159,31 @@ describe('anonymous visitors', () => {
   });
 });
 
+describe('behind the proxy', () => {
+  it('counts wrong tokens per device, so one device cannot lock the owner out', async () => {
+    config.trustProxy = true;
+    const attempt = (device: string, value: string) =>
+      fetch(`${base}/login`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { Origin: originHeader, 'X-Forwarded-For': device },
+        body: new URLSearchParams({ token: value }),
+      });
+    for (let i = 0; i < 6; i++) await attempt('192.168.1.50', 'wrong');
+    expect((await attempt('192.168.1.50', 'wrong')).status).toBe(429);
+    const owner = await attempt('192.168.1.93', token);
+    expect(owner.status).toBe(303);
+    expect(owner.headers.get('set-cookie')).toContain('spur-session');
+  });
+
+  it('ignores X-Forwarded-For when no proxy is trusted', async () => {
+    const attempt = (device: string) =>
+      fetch(`${base}/login`, { method: 'POST', headers: { Origin: originHeader, 'X-Forwarded-For': device }, body: new URLSearchParams({ token: 'wrong' }) });
+    for (let i = 0; i < 5; i++) await attempt(`192.168.1.${i + 10}`);
+    expect((await attempt('192.168.1.99')).status).toBe(429);
+  });
+});
+
 describe('a signed-in browser', () => {
   it('gets the page with a strict CSP, the runtime and a cover', async () => {
     const cookie = await login();

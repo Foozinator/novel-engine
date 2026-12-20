@@ -40,6 +40,7 @@ All settings are environment variables.
 | `SPUR_MAX_UPLOAD_MB` | `100` | Largest upload |
 | `SPUR_CLAUDE_ONLY` | `false` | Offer the Claude CLI as the only provider. The container image turns it on |
 | `SPUR_SOURCE_URL` | the project at the build's commit | Where the "Source" link goes (AGPL section 13). Set it to your own copy if you changed the code. Without it the server links to `https://github.com/Foozinator/novel-engine/tree/<commit>`, the commit read from `SPUR_REVISION` or the `REVISION` file in the app folder (written by the image build), or to the project page when neither exists |
+| `SPUR_TRUST_PROXY` | `false` | Take the client address from the last `X-Forwarded-For` entry, for the sign-in throttle. Set it only when every request comes through a proxy you run (the container's Caddy does, and `compose.yaml` turns it on). Behind such a proxy without it, all devices share one address and so one throttle; with it on and no proxy, a client could name its own address |
 | `SPUR_APP_ROOT` | current folder | The checkout that holds `agents/`, `resources/`, `docs/` and `.vite/web/` |
 
 ## What is different in a browser
@@ -63,7 +64,7 @@ An agent call keeps running on the server if the browser closes or loses its con
 - Without a login the server shows only the sign-in page.
 - The session cookie is `HttpOnly` and `SameSite=Strict`. Under HTTPS it is also `Secure` and has the `__Host-` prefix. On plain `http://localhost` browsers refuse that prefix, so a plain cookie name is used there, and only there.
 - The server checks the `Host` and `Origin` of every request and of the WebSocket upgrade.
-- Repeated wrong tokens are slowed down.
+- Repeated wrong tokens are slowed down, per client address. Behind the container's Caddy that is the address Caddy forwards (`SPUR_TRUST_PROXY`), so one device's mistakes don't lock out the others.
 - Signing out, or a session expiring after 30 days, also closes the page's open connection.
 - If the server hits an unexpected error it shuts down and exits non-zero. Run it under something that restarts it (a container's restart policy does).
 - Browser calls can't reach files by path. Imports use files the browser uploaded, or a folder under `SPUR_IMPORT_DIR`.

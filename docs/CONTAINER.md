@@ -281,7 +281,7 @@ The database is also copied to `backups/` in the data volume before any change t
 3. Set `SPUR_IMPORT_PATH=/home/you/spur-import` in `.env` and run `docker compose up -d`. The container can only read it.
 4. In Spur, open the **Library**, click **Import**, choose **From another Novel Engine folder…** and pick the copy.
 
-Chosen books arrive with their chats and history. Agent prompts and settings are not copied. After you have checked the books, stop using the desktop copy, so there is only one live version of each book.
+Chosen books arrive with their chats and history. Agent prompts and settings are not copied. Spur does not import symbolic links or other special files: a book (or series) that has one is skipped with a message naming it. Remove the link from the copy and import again. After you have checked the books, stop using the desktop copy, so there is only one live version of each book.
 
 ## Problems
 

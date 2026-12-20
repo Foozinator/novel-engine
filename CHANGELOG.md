@@ -4,6 +4,37 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Harden the server before release: per-device sign-in throttle, no links in books
+
+### Summary
+
+Two changes to the container and server before their first release. Behind Caddy every sign-in came from Caddy's address, so one shared throttle counted failures from all devices; the server now keys it on the client address Caddy forwards, when `SPUR_TRUST_PROXY` is on (the compose file turns it on). Book paths also now refuse symbolic links below the book folder, and data-folder import skips books and series that contain links or other special files. Agent book tools already refused links; the file API, file history, export and writes now match them.
+
+### Added
+- `src/server/clientAddress.ts` — `clientAddress(req, trustProxy)`: socket address, or the last valid `X-Forwarded-For` entry when the proxy is trusted.
+- `src/server/clientAddress.test.ts` — Tests for it.
+
+### Changed
+- `src/server/config.ts` — New `trustProxy` from `SPUR_TRUST_PROXY` (default off).
+- `src/server/http.ts` — The login throttle key is `clientAddress(req, config.trustProxy)`.
+- `compose.yaml` — `SPUR_TRUST_PROXY: 'true'` for the spur service.
+- `src/infrastructure/filesystem/bookPaths.ts` — `resolveBookPath` throws when a path goes through a symbolic link below the book folder.
+- `src/infrastructure/filesystem/FileSystemService.ts` — `buildFileTree` leaves links out; `staysInBook` is false for linked paths.
+- `src/application/BuildService.ts` — An output path that is a link is replaced, not written through.
+- `src/application/DataFolderImportService.ts` — Scans the source book and the staged copy, and each series folder, for anything that isn't a plain file or folder: the book fails, the series is skipped, both with a message. A linked author profile is ignored.
+- `docker/smoke.sh` — Checks per-device throttling directly and through Caddy.
+- `src/server/config.test.ts`, `src/server/server.test.ts`, `src/infrastructure/filesystem/bookPaths.test.ts`, `src/infrastructure/filesystem/FileSystemService.paths.test.ts`, `src/application/DataFolderImportService.test.ts`, `src/application/BuildService.test.ts` — Cover the above.
+- `docs/SERVER.md`, `docs/CONTAINER.md`, `docs/architecture/ARCHITECTURE.md`, `docs/architecture/INFRASTRUCTURE.md`, `docs/architecture/APPLICATION.md` — Match.
+
+### Architecture Impact
+- New setting: `SPUR_TRUST_PROXY`. New module: `src/server/clientAddress.ts`.
+- `resolveBookPath` now touches the disk (`lstat`) to check for links.
+
+### Migration Notes
+None. A book that holds a link to a file elsewhere now fails to open that path: replace the link with a copy of the file.
+
+---
+
 ## [2026-12-20] — Link to the source of the running version (#94)
 
 ### Summary

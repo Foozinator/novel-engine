@@ -25,10 +25,16 @@ describe('loadConfig', () => {
       port: 8420,
       allowWebFetch: false,
       secureCookie: false,
+      trustProxy: false,
       importDir: null,
       allowedOrigins: ['http://localhost:8420', 'http://127.0.0.1:8420'],
       webRoot: path.join(path.resolve('/app'), '.vite', 'web'),
     });
+  });
+
+  it('trusts X-Forwarded-For only when asked to', () => {
+    expect(loadConfig({ ...base, SPUR_TRUST_PROXY: 'true' }, '/app').trustProxy).toBe(true);
+    expect(loadConfig({ ...base, SPUR_TRUST_PROXY: 'nope' }, '/app').trustProxy).toBe(false);
   });
 
   it('uses a Secure __Host- cookie when every origin is https', () => {

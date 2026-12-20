@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { isSafePathSegment } from '@domain/constants';
 
@@ -7,7 +8,9 @@ import { isSafePathSegment } from '@domain/constants';
  * Throws when the slug isn't a single folder name, or when the joined path
  * leaves the book folder. Joining (not resolving) keeps the long-standing
  * behaviour for in-book paths: a leading `/` still means the book root.
- * Symlinks inside a book are not followed or checked.
+ * A symlink or junction inside the book, on the way to the path or at its end,
+ * is refused: a link could lead anywhere on the machine, and a folder that came
+ * from somewhere else may hold one. The book folder itself may be a link.
  */
 export function resolveBookPath(booksDir: string, slug: string, relativePath = ''): string {
   if (!isSafePathSegment(slug)) {
@@ -18,7 +21,27 @@ export function resolveBookPath(booksDir: string, slug: string, relativePath = '
   if (fullPath !== bookRoot && !fullPath.startsWith(bookRoot + path.sep)) {
     throw new Error(`Path is outside book "${slug}": ${relativePath}`);
   }
+  assertNoLinks(bookRoot, fullPath, slug, relativePath);
   return fullPath;
+}
+
+/** Throws when an existing part of `fullPath`, below `bookRoot`, is a link. A part that doesn't exist yet is fine. */
+function assertNoLinks(bookRoot: string, fullPath: string, slug: string, relativePath: string): void {
+  const below = path.relative(bookRoot, fullPath);
+  if (!below) return;
+  let current = bookRoot;
+  for (const part of below.split(path.sep)) {
+    current = path.join(current, part);
+    let isLink: boolean;
+    try {
+      isLink = lstatSync(current).isSymbolicLink();
+    } catch {
+      return; // nothing here yet, or not readable: the operation itself will say so
+    }
+    if (isLink) {
+      throw new Error(`"${relativePath}" in book "${slug}" goes through a link. Spur does not follow links inside a book.`);
+    }
+  }
 }
 
 /**
