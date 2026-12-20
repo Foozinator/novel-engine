@@ -100,7 +100,7 @@ Key behavior:
 | File | Purpose |
 |------|---------|
 | `FileSystemService.ts` | Implements `IFileSystemService`. Book CRUD, file read/write, directory listing, shelved pitches, pitch room drafts. |
-| `bookPaths.ts` | `resolveBookPath(booksDir, slug, rel)`: joins under `<booksDir>/<slug>`, throws on a slug that isn't one folder name or a result outside the book. `toPortablePath(rel, sep = path.sep)`: converts the platform separator to `/` (a `\` in a POSIX file name is kept). `safeSegment(value, what)` for pitch slugs and draft IDs. |
+| `bookPaths.ts` | `resolveBookPath(booksDir, slug, rel)`: joins under `<booksDir>/<slug>`, throws on a slug that isn't one folder name, a result outside the book, or a path that goes through a symbolic link below the book folder (`assertNoLinks`, one `lstat` per part; the book folder itself may be a link, and a part that doesn't exist yet is fine). `toPortablePath(rel, sep = path.sep)`: converts the platform separator to `/` (a `\` in a POSIX file name is kept). `safeSegment(value, what)` for pitch slugs and draft IDs. |
 | `BookWatcher.ts` | Watches active book dir for file changes, debounced notifications. Reports book-relative paths with `/`. |
 | `BooksDirWatcher.ts` | Watches `books/` root for new/deleted books (folder add/remove). |
 | `index.ts` | Barrel export |
@@ -119,9 +119,10 @@ Key behavior:
 - `writeFile` refuses to overwrite a binary file (#83). Paths that pass `isTextFilePath()` skip the check. For any other path it reads the first 8192 bytes of the existing file; a NUL or invalid UTF-8 throws `Not a text file: … was left unchanged`. Missing files are created as before
 - `appendFile` (#87) appends with `fs.appendFile` after the same `resolveBookPath()` and binary checks as `writeFile`; it creates the file and its folders. Used for the run log (`pipeline-log.jsonl`)
 - `listDirectory` file entries carry `size` (bytes) from the `stat` the tree walk already makes
+- `listDirectory` (`buildFileTree`) uses `lstat` and leaves links out of the tree
 - `listDirectory` entry paths use `/` on every platform (`buildFileTree` passes them through `toPortablePath()`), so they match the `chapters/<slug>/draft.md` keys in version history
 - Shelved pitches stored in `books/_pitches/{slug}.md` with YAML front matter
-- `staysInBook(booksDir, slug, path)` is false when a book path leads outside its book through a link (used before restoring a draft)
+- `staysInBook(booksDir, slug, path)` is false when a book path leads outside its book or through a link (used before restoring a draft)
 - `getRecentFiles` skips the book's `drafts/` folder (#87)
 - Pitch Room drafts stored in `books/__pitch-room__/drafts/{conversationId}/`
 - `BookWatcher.watch(slug)` switches which book directory is being monitored

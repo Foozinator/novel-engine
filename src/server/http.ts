@@ -13,6 +13,7 @@ import {
   type AuthStore,
   type LoginThrottle,
 } from './auth';
+import { clientAddress } from './clientAddress';
 import type { ServerConfig } from './config';
 import type { ClientRegistry } from './ClientRegistry';
 import type { FileStore } from './FileStore';
@@ -146,7 +147,7 @@ export function createHttpServer(deps: HttpDeps): http.Server {
   };
 
   async function handleLogin(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const ip = req.socket.remoteAddress ?? 'unknown';
+    const ip = clientAddress(req, config.trustProxy);
     const wait = throttle.retryAfter(ip);
     if (wait > 0) {
       return send(res, 429, loginPage(config.sourceUrl, `Too many attempts. Try again in ${Math.ceil(wait / 1000)} seconds.`), {

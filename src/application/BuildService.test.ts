@@ -1,5 +1,8 @@
+import { lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeFakeFs, type FakeFileSystem } from '../test/fakes';
+import { cleanupTempDirs, makeTempDir } from '../test/tempDir';
 
 const holder = vi.hoisted(() => ({
   execFile: undefined as ((cmd: string, args: string[]) => Promise<{ stdout: string; stderr: string }>) | undefined,
@@ -161,5 +164,25 @@ describe('build', () => {
     expect(assembled).toContain('Copyright © ');
     expect(assembled).toContain('*My Novel*');
     expect(progress).toContainEqual(expect.stringContaining('Regenerated copyright page'));
+  });
+});
+
+
+describe.skipIf(process.platform === 'win32')('build and links in dist', () => {
+  afterEach(cleanupTempDirs);
+
+  it('replaces a link at an output path instead of writing through it', async () => {
+    const root = await makeTempDir();
+    const booksDir = path.join(root, 'books');
+    const outside = path.join(root, 'outside.txt');
+    await writeFile(outside, 'keep');
+    await mkdir(path.join(booksDir, 'book', 'dist'), { recursive: true });
+    await symlink(outside, path.join(booksDir, 'book', 'dist', 'book.docx'));
+
+    const withRealDist = new BuildService(makeFakeFs({ 'chapters/02-a/draft.md': 'words' }, { bookSlug: 'book', title: 'T' }), '/fake/pandoc', booksDir);
+    await withRealDist.build('book', () => undefined);
+
+    expect(await readFile(outside, 'utf-8')).toBe('keep');
+    expect(await lstat(path.join(booksDir, 'book', 'dist', 'book.docx')).catch(() => null)).toBeNull();
   });
 });

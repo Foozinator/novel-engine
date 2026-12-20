@@ -86,6 +86,8 @@ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./spur-root.c
 
 A trusted authority can vouch for any website, so prefer a browser profile you use only for Spur. Never copy the `.key` file beside it.
 
+Only the token's hash is stored, but the token itself stays in the server's log until the container is recreated (`docker compose up -d --force-recreate`, or after an upgrade). Anyone who can read `docker compose logs` or Docker's log files on this machine can read it, so copy it somewhere private and keep that machine's Docker access to yourself. A new token (below) replaces the old one and signs every browser out.
+
 Lost the access token? Stop the server and start it once with `--reset-token`, note the new token, press Ctrl-C, and start again. This signs every browser out.
 
 ```
@@ -281,7 +283,7 @@ The database is also copied to `backups/` in the data volume before any change t
 3. Set `SPUR_IMPORT_PATH=/home/you/spur-import` in `.env` and run `docker compose up -d`. The container can only read it.
 4. In Spur, open the **Library**, click **Import**, choose **From another Novel Engine folder…** and pick the copy.
 
-Chosen books arrive with their chats and history. Agent prompts and settings are not copied. After you have checked the books, stop using the desktop copy, so there is only one live version of each book.
+Chosen books arrive with their chats and history. Agent prompts and settings are not copied. Spur does not import symbolic links or other special files: a book (or series) that has one is skipped with a message naming it. Remove the link from the copy and import again. After you have checked the books, stop using the desktop copy, so there is only one live version of each book.
 
 ## Problems
 

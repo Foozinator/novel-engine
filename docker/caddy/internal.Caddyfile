@@ -4,10 +4,15 @@
 {
 	admin off
 	auto_https disable_redirects
+	# HTTP/3 needs a UDP port, which compose doesn't publish: don't advertise it.
+	servers {
+		protocols h1 h2
+	}
 	skip_install_trust
 }
 
 {$SPUR_HOSTNAME:localhost} {
+	# No HSTS here: a browser that stored it would lock you out when the local authority changes.
 	tls internal
 	reverse_proxy spur:8420
 }

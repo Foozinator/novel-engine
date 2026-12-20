@@ -2,6 +2,7 @@ import { isBodyChapterSlug } from '@domain/constants';
 import type { IBuildService, IFileSystemService } from '@domain/interfaces';
 import type { BuildFormat, BuildResult } from '@domain/types';
 import { execFile } from 'node:child_process';
+import { lstat, unlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { PANDOC_SANDBOX_FLAG, pandocEnv, stampExportDate } from './build/pandocRun';
@@ -189,6 +190,8 @@ export class BuildService implements IBuildService {
     for (const { format, ext, toFlag } of pandocFormats) {
       onProgress(`Generating ${format.toUpperCase()}...`);
       const outputPath = join(distDir, `${bookSlug}.${ext}`);
+      // Pandoc writes through a link, so replace a link left at the output path instead of following it.
+      if ((await lstat(outputPath).catch(() => null))?.isSymbolicLink()) await unlink(outputPath);
 
       const args = [
         inputPath,

@@ -49,6 +49,8 @@ echo '  ok: nothing but the login page without a token'
 curl -sS --cacert "$tmp/root.crt" -D "$tmp/headers" -o /dev/null -c "$tmp/jar" \
   -H "Origin: $origin" --data-urlencode "token=$token" "$origin/login"
 grep -qi '^set-cookie: __Host-.*Secure' "$tmp/headers" || fail 'no secure session cookie'
+grep -qi '^alt-svc:' "$tmp/headers" && fail 'HTTP/3 is advertised but its port is not published'
+grep -qi '^strict-transport-security:' "$tmp/headers" && fail 'HSTS is sent with the local authority'
 code=$(curl -sS --cacert "$tmp/root.crt" -b "$tmp/jar" -o /dev/null -w '%{http_code}' "$origin/")
 [ "$code" = 200 ] || fail "signed in, / answered $code"
 echo '  ok: signed in over HTTPS'
@@ -124,6 +126,10 @@ echo '  ok: the login page links to the source'
 curl_lan -o "$tmp/other.html" -H 'Host: localhost' "$lan_origin/login"
 grep -qi '<form' "$tmp/other.html" && fail 'a request for another host name got the login page'
 echo '  ok: another host name gets nothing'
+curl_lan -D "$tmp/lan-headers" -o /dev/null "$lan_origin/login"
+grep -qi '^strict-transport-security: max-age=' "$tmp/lan-headers" || fail 'no HSTS with a supplied certificate'
+grep -qi '^alt-svc:' "$tmp/lan-headers" && fail 'HTTP/3 is advertised but its port is not published'
+echo '  ok: HSTS with a supplied certificate, no HTTP/3 advertised'
 curl_lan -o /dev/null -c "$tmp/lan-jar" -H "Origin: $lan_origin" --data-urlencode "token=$token" "$lan_origin/login"
 code=$(curl_lan -b "$tmp/lan-jar" -o /dev/null -w '%{http_code}' "$lan_origin/")
 [ "$code" = 200 ] || fail "signed in on the new name, / answered $code"
@@ -138,6 +144,41 @@ echo "  ok: only caddy publishes a port, on $bound"
 listening=$(ss -Hltn "sport = :$SPUR_HTTPS_PORT" | awk '{print $4}')
 [ "$listening" = "$lan_ip:$SPUR_HTTPS_PORT" ] || fail "the host listens on: $listening"
 echo '  ok: nothing listens on IPv6 or on another address'
+
+step 'failed logins are counted per device, not per proxy'
+[ "$(in_spur printenv SPUR_TRUST_PROXY)" = true ] || fail 'the server is not told to read the client address Caddy forwards'
+# From inside the container, as Caddy would call: two devices named by X-Forwarded-For.
+throttle=$(compose exec -T -e ORIGIN="$lan_origin" -e TOKEN="$token" spur node - <<'JS'
+const http = require('node:http');
+const host = new URL(process.env.ORIGIN).host;
+const post = (device, token) => new Promise((resolve, reject) => {
+  const body = new URLSearchParams({ token }).toString();
+  const req = http.request({ host: '127.0.0.1', port: 8420, method: 'POST', path: '/login',
+    headers: { Host: host, Origin: process.env.ORIGIN, 'X-Forwarded-For': device, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': body.length } },
+    (res) => { res.resume(); resolve(res.statusCode); });
+  req.on('error', reject);
+  req.end(body);
+});
+(async () => {
+  const noisy = [];
+  for (let i = 0; i < 6; i++) noisy.push(await post('192.0.2.10', 'wrong'));
+  console.log(noisy.join(' '), await post('192.0.2.10', 'wrong'), await post('192.0.2.20', process.env.TOKEN));
+})();
+JS
+)
+[ "$throttle" = '401 401 401 401 401 429 429 303' ] || fail "login throttle answered: $throttle"
+echo '  ok: five wrong tokens from one device lock that device out, not the owner'
+# Through Caddy for real. Loopback connections reach Caddy through Docker's userland proxy, so
+# every source looks like the bridge gateway here and per-device separation can't be shown;
+# what can be shown is that a forwarded-for header sent by the client does not dodge the throttle.
+codes=
+for i in 1 2 3 4 5 6; do
+  codes="$codes $(curl_lan -o /dev/null -w '%{http_code}' -H "Origin: $lan_origin" --data-urlencode 'token=wrong' "$lan_origin/login")"
+done
+[ "${codes# }" = '401 401 401 401 401 429' ] || fail "wrong tokens through Caddy answered:$codes"
+[ "$(curl_lan -o /dev/null -w '%{http_code}' -H "Origin: $lan_origin" -H 'X-Forwarded-For: 192.0.2.99' --data-urlencode "token=$token" "$lan_origin/login")" = 429 ] ||
+  fail 'a forwarded-for header sent by the client got past the throttle'
+echo '  ok: through Caddy, a client-supplied forwarded-for header does not dodge the throttle'
 
 step 'back to the defaults'
 compose up -d --wait

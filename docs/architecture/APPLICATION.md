@@ -370,6 +370,7 @@ Dependencies: `IFileSystemService`, `pandocPath: string`, `booksDir: string`
 File: `src/application/syncBooks.ts`. `syncBooks(fs, db)` runs `fs.ensureBookIds`, lists live and archived books, then `db.syncBooks`. Called at startup (`composition.ts`) and after `books:create` (#148). Returns orphan folders.
 
 **Pandoc runs** (`src/application/build/pandocRun.ts`):
+- If the output path is a symbolic link, BuildService removes the link first, so the export replaces it and never writes through it.
 - `--sandbox` and a minimal environment (`pandocEnv()`). Local paths and URLs in the manuscript aren't fetched.
 - The EPUB cover is also passed as `--reference-doc`, which lets the sandbox read it; the EPUB writer ignores that option.
 - The sandbox has no clock, so `stampExportDate()` rewrites the 1970 timestamps through `editZipTextEntry()` (`build/zipEntries.ts`). The EPUB identifier is the book's own `urn:uuid:<about.json id>` (#125), passed by BuildService.
@@ -612,6 +613,7 @@ Dependencies: `IDatabaseService` (target), `ISeriesService`, `OpenSourceDataFold
   2. `importBookHistory` into the target DB.
   3. `rename` to `books/<slug>`.
   - On failure: revert the merged rows and remove the pending folder. A book lands whole or not at all.
+- **Links:** the source book and the staged copy are scanned. Anything that is neither a plain file nor a folder (a symbolic link, a socket, a device) makes the book fail with a message naming up to five entries. A series folder with one is skipped with a warning. A linked `author-profile.json` is ignored.
 - Only slugs found as live book folders in the source are accepted. That blocks path tricks in renderer input.
 - **Series:** copies source series that contain an imported book, if no series with that slug exists here. Volume slugs are mapped through renames. Volumes whose book is neither imported nor already here are dropped with a warning. Calls `series.invalidateCache()`.
 - **Author profile:** copied only when the target's is missing, empty or the bootstrap template. Otherwise a warning.

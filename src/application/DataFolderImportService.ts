@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type {
@@ -153,7 +153,10 @@ export class DataFolderImportService implements IDataFolderImportService {
   ): Promise<DataFolderImportResult['imported'][number]> {
     // Stage: folder + history snapshot (the #36 archive layout).
     const stage = path.join(stageRoot, targetSlug);
+    // Links and other special files are not imported: a link would lead out of the book on this machine.
+    await refuseSpecialEntries(path.join(src.booksDir, slug), 'The book');
     await cp(path.join(src.booksDir, slug), stage, { recursive: true, errorOnExist: true, force: false });
+    await refuseSpecialEntries(stage, 'The book'); // the source can change while it is copied
     const historyDir = path.join(stage, BOOK_HISTORY_DIR);
     await rm(historyDir, { recursive: true, force: true }); // never trust one shipped inside a live folder
     await rm(path.join(stage, CLAUDE_PROJECT_CONFIG_DIR), { recursive: true, force: true }); // no CLI project config from elsewhere
@@ -235,6 +238,12 @@ export class DataFolderImportService implements IDataFolderImportService {
         else warnings.push(`Series "${meta.name || seriesSlug}": volume ${v.volumeNumber} ("${v.bookSlug}") was not imported, so it was left out.`);
       }
 
+      const odd = await findSpecialEntries(path.join(srcRoot, seriesSlug));
+      if (odd.length > 0) {
+        warnings.push(`Series "${meta.name || seriesSlug}" has links or other special files (${odd.join(', ')}) and was not copied.`);
+        continue;
+      }
+
       await mkdir(dstRoot, { recursive: true });
       await cp(path.join(srcRoot, seriesSlug), path.join(dstRoot, seriesSlug), { recursive: true, errorOnExist: true, force: false });
       await writeFile(
@@ -252,7 +261,9 @@ export class DataFolderImportService implements IDataFolderImportService {
 
   /** The source profile, or null when it is missing or still the template. */
   private async readSourceAuthorProfile(src: ISourceDataFolder): Promise<string | null> {
-    const text = await readFile(path.join(src.rootDir, 'author-profile.md'), 'utf-8').catch(() => null);
+    const file = path.join(src.rootDir, 'author-profile.md');
+    if (!(await lstat(file).catch(() => null))?.isFile()) return null; // a link is not followed
+    const text = await readFile(file, 'utf-8').catch(() => null);
     if (text === null || this.isTemplate(text)) return null;
     return text;
   }
@@ -276,6 +287,34 @@ export class DataFolderImportService implements IDataFolderImportService {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Paths under `dir` that are neither a plain file nor a folder: symlinks and
+ * junctions, sockets, pipes and devices. Relative, `/`-separated, at most `limit`.
+ */
+async function findSpecialEntries(dir: string, limit = 5): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (current: string, prefix: string): Promise<void> => {
+    const entries = await readdir(current, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (found.length >= limit) return;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await walk(path.join(current, entry.name), rel);
+      else if (!entry.isFile()) found.push(rel);
+    }
+  };
+  await walk(dir, '');
+  return found;
+}
+
+async function refuseSpecialEntries(dir: string, what: string): Promise<void> {
+  const odd = await findSpecialEntries(dir);
+  if (odd.length > 0) {
+    throw new Error(
+      `${what} has links or other special files (${odd.join(', ')}). Spur does not import those: remove them from the copy and try again.`,
+    );
+  }
+}
 
 /** Book folders as listBooks sees them: no `_`/`.` prefixes, no pseudo-books. */
 async function listBookFolders(booksDir: string): Promise<string[]> {
