@@ -86,6 +86,8 @@ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./spur-root.c
 
 A trusted authority can vouch for any website, so prefer a browser profile you use only for Spur. Never copy the `.key` file beside it.
 
+Only the token's hash is stored, but the token itself stays in the server's log until the container is recreated (`docker compose up -d --force-recreate`, or after an upgrade). Anyone who can read `docker compose logs` or Docker's log files on this machine can read it, so copy it somewhere private and keep that machine's Docker access to yourself. A new token (below) replaces the old one and signs every browser out.
+
 Lost the access token? Stop the server and start it once with `--reset-token`, note the new token, press Ctrl-C, and start again. This signs every browser out.
 
 ```

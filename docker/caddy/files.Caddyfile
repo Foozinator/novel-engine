@@ -4,10 +4,16 @@
 {
 	admin off
 	auto_https disable_redirects
+	# HTTP/3 needs a UDP port, which compose doesn't publish: don't advertise it.
+	servers {
+		protocols h1 h2
+	}
 	skip_install_trust
 }
 
 {$SPUR_HOSTNAME} {
 	tls /certs/fullchain.pem /certs/privkey.pem
+	# The certificate is the real one for this name: ask browsers to insist on HTTPS for six months.
+	header Strict-Transport-Security "max-age=15552000"
 	reverse_proxy spur:8420
 }

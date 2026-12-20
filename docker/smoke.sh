@@ -49,6 +49,8 @@ echo '  ok: nothing but the login page without a token'
 curl -sS --cacert "$tmp/root.crt" -D "$tmp/headers" -o /dev/null -c "$tmp/jar" \
   -H "Origin: $origin" --data-urlencode "token=$token" "$origin/login"
 grep -qi '^set-cookie: __Host-.*Secure' "$tmp/headers" || fail 'no secure session cookie'
+grep -qi '^alt-svc:' "$tmp/headers" && fail 'HTTP/3 is advertised but its port is not published'
+grep -qi '^strict-transport-security:' "$tmp/headers" && fail 'HSTS is sent with the local authority'
 code=$(curl -sS --cacert "$tmp/root.crt" -b "$tmp/jar" -o /dev/null -w '%{http_code}' "$origin/")
 [ "$code" = 200 ] || fail "signed in, / answered $code"
 echo '  ok: signed in over HTTPS'
@@ -124,6 +126,10 @@ echo '  ok: the login page links to the source'
 curl_lan -o "$tmp/other.html" -H 'Host: localhost' "$lan_origin/login"
 grep -qi '<form' "$tmp/other.html" && fail 'a request for another host name got the login page'
 echo '  ok: another host name gets nothing'
+curl_lan -D "$tmp/lan-headers" -o /dev/null "$lan_origin/login"
+grep -qi '^strict-transport-security: max-age=' "$tmp/lan-headers" || fail 'no HSTS with a supplied certificate'
+grep -qi '^alt-svc:' "$tmp/lan-headers" && fail 'HTTP/3 is advertised but its port is not published'
+echo '  ok: HSTS with a supplied certificate, no HTTP/3 advertised'
 curl_lan -o /dev/null -c "$tmp/lan-jar" -H "Origin: $lan_origin" --data-urlencode "token=$token" "$lan_origin/login"
 code=$(curl_lan -b "$tmp/lan-jar" -o /dev/null -w '%{http_code}' "$lan_origin/")
 [ "$code" = 200 ] || fail "signed in on the new name, / answered $code"

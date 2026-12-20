@@ -4,6 +4,25 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Caddy: no HTTP/3 advert, HSTS with a real certificate; note on the token log
+
+### Summary
+
+Three small follow-ups to the container hardening. Caddy no longer advertises HTTP/3 (`alt-svc`), because compose publishes only TCP. With a DuckDNS or supplied certificate it sends `Strict-Transport-Security` for six months; with the local authority it doesn't, so a browser can't be locked out when the authority changes. `docs/CONTAINER.md` says the access token stays in the container log until the container is recreated.
+
+### Changed
+- `docker/caddy/internal.Caddyfile`, `docker/caddy/duckdns.Caddyfile`, `docker/caddy/files.Caddyfile` — Global `servers { protocols h1 h2 }`. `duckdns` and `files` add `header Strict-Transport-Security "max-age=15552000"`.
+- `docker/smoke.sh` — Checks no `alt-svc` on both Caddy modes, no HSTS with the local authority and HSTS with a supplied certificate.
+- `docs/CONTAINER.md` — Token-log note.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None. A browser that has seen HSTS for the name keeps using HTTPS for six months.
+
+---
+
 ## [2026-12-20] — Harden the server before release: per-device sign-in throttle, no links in books
 
 ### Summary

@@ -5,6 +5,10 @@
 {
 	admin off
 	auto_https disable_redirects
+	# HTTP/3 needs a UDP port, which compose doesn't publish: don't advertise it.
+	servers {
+		protocols h1 h2
+	}
 	skip_install_trust
 	# Let's Encrypt only. SPUR_ACME_CA can point at its staging service while you test.
 	acme_ca {$SPUR_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
@@ -15,5 +19,7 @@
 		dns duckdns {file./run/secrets/duckdns_token}
 		resolvers 1.1.1.1 9.9.9.9
 	}
+	# The certificate is the real one for this name: ask browsers to insist on HTTPS for six months.
+	header Strict-Transport-Security "max-age=15552000"
 	reverse_proxy spur:8420
 }
