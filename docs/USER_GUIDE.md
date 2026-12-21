@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-20 (#74, #94, #162, #244)
+> Last updated: 2026-12-20 (#74, #94, #106, #162, #244)
 
 ---
 
@@ -203,7 +203,7 @@ Wrangler works in the background (it reads Forge's plan into revision queue sess
 
 **Ghostlight** reads like a reader who has never seen your notes. It doesn't read the pitch, outline, story bible, author profile, chapter notes or series bible. It reads the voice profile only after the read, and ends its report with a short "Intent vs. experience" section comparing what you meant with how it read. Quick actions: *Read the manuscript*, *Hot Take*.
 
-**Lumen** analyzes structure through seven lenses: premise, protagonist arc, supporting cast, pacing, scene necessity, prose and craft, theme. Quick actions: *Full assessment*, *Pacing & scenes*, *Character arcs*.
+**Lumen** analyzes structure through eight lenses: premise and promise, protagonist arc, supporting cast, pacing, scene necessity, thematic coherence, opening and closing, and a phrase and pattern audit. Quick actions: *Full assessment*, *Pacing & scenes*, *Character arcs*.
 
 **Sable** audits grammar, consistency and formatting, and keeps the style sheet. Quick actions: *Copy edit*, *Build style sheet*.
 
@@ -467,7 +467,6 @@ There are also a few small files the app manages itself, such as `active-book.js
 
 ```
 books/my-novel/
-  about.json              # Title, author, status, cover, plus Spark's genre and comp details
   pipeline-state.json     # Confirmed phases (the app's)
   pipeline-log.jsonl      # Pipeline history (the app's; don't edit)
   about.json              # Book id, title, author, status, cover, plus Spark's genre and comp details

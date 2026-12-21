@@ -13,8 +13,64 @@ Drafts the README's container section for the v1.0 release gate (#106). It gives
 ### Changed
 - `README.md` — New section "Running Spur on a home server (container)" before "Meet Your Editorial Team", linking `docs/CONTAINER.md` (install, other devices, back up, upgrade, moving books) and the browser section of `docs/USER_GUIDE.md`. The For Developers list links `docs/SERVER.md` and `docs/CONTAINER.md`.
 
+---
+
+## [2026-12-20] — User guide: Lumen's eight lenses, one `about.json` in the book tree (#106)
+
+### Summary
+
+A check of `docs/USER_GUIDE.md` against the code for the v1.0 release gate (#106) found two errors. Section 6 said Lumen uses seven lenses, one of them "prose and craft"; `agents/LUMEN.md` defines eight, and none is "prose and craft". Helper reads the whole guide, so it would have repeated that. Section 17's book-folder tree listed `about.json` twice. The other labels, paths and numbers checked matched the code.
+
+### Changed
+- `docs/USER_GUIDE.md` — §6 lists Lumen's eight lenses (premise and promise, protagonist arc, supporting cast, pacing, scene necessity, thematic coherence, opening and closing, phrase and pattern audit). §17 drops the duplicate `about.json` line and keeps the one that mentions the book id. `> Last updated:` adds #106.
+
 ### Architecture Impact
 None — no wiring changes.
+
+### Migration Notes
+None. The app copies the guide into the data folder on every launch.
+
+---
+
+## [2026-12-20] — Helper: no sidebar in its example, Pitch Room in its app map (#106)
+
+### Summary
+
+A check of `agents/HELPER.md` against the code for the v1.0 release gate (#106) found two errors. Behavior rule 2 told Helper to say "click the Spark agent in the sidebar", which contradicts its own app map (the app has no sidebar), and the Navigation list left out the Pitch Room, which has no icon-rail button. Every other claim, label and path in the file matched the code.
+
+### Changed
+- `agents/HELPER.md` — Rule 2's example now sends the user to the Workspace spine. Navigation gains a **Pitch Room** line: reached from the Library's **Pitch an idea with Spark** card or the palette.
+- `agents/prompt-history.json` — Regenerated with `npm run agent-hashes` for the new `HELPER.md`.
+
+### Architecture Impact
+None — no wiring changes. Agent prompt behavior only: Helper now gives the spine route for opening an agent and can point to the Pitch Room.
+
+### Migration Notes
+None. The prompt manifest picks up the new `HELPER.md` on next launch.
+
+---
+
+## [2026-12-20] — Phase count and thinking budgets in app text come from the domain constants (#134)
+
+### Summary
+
+The pipeline has had 15 phases since Query Agents was added, but the Pipeline Deep Dive tour, its Settings entry and `TECHNICAL.md` still said 14, and the Extended Thinking help quoted a Spark budget of 8K where `AGENT_REGISTRY` says 4K. The app strings now read the phase count, first and last phase labels and example budgets from `PIPELINE_PHASES` and `AGENT_REGISTRY`, so they can't drift again. The tour no longer says every phase has an agent: Build has none.
+
+### Added
+- `src/renderer/tours/tourDefinitions.test.ts` — Checks the pipeline tour's title and body use `PIPELINE_PHASES.length` and its first and last labels, and don't claim every phase has an agent.
+
+### Changed
+- `src/renderer/tours/tourDefinitions.ts` — The pipeline overview step builds its title and body from `PIPELINE_PHASES`. Reworded to say Build is done by the app.
+- `src/renderer/components/Settings/SettingsView.tsx` — The Pipeline Deep Dive description uses `PIPELINE_PHASES.length`. The thinking-budget help builds its Spark, Verity and Lumen figures from `AGENT_REGISTRY`.
+- `src/renderer/components/Library/LibraryView.tsx` — Comment only: "Phase N of M" instead of "of 14".
+- `TECHNICAL.md` — "15 phases", and the Query Agents row in the phase table.
+- `docs/architecture/RENDERER.md` — `tourDefinitions.ts` row notes where the phase count comes from, and the new test.
+
+### Fixed
+- The text above no longer states a phase count or thinking budget that differs from `src/domain/constants.ts`.
+
+### Architecture Impact
+None — no wiring changes. `tourDefinitions.ts` now imports `PIPELINE_PHASES` from `@domain/constants`.
 
 ### Migration Notes
 None.
