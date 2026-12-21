@@ -4,6 +4,33 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Phase count and thinking budgets in app text come from the domain constants (#134)
+
+### Summary
+
+The pipeline has had 15 phases since Query Agents was added, but the Pipeline Deep Dive tour, its Settings entry and `TECHNICAL.md` still said 14, and the Extended Thinking help quoted a Spark budget of 8K where `AGENT_REGISTRY` says 4K. The app strings now read the phase count, first and last phase labels and example budgets from `PIPELINE_PHASES` and `AGENT_REGISTRY`, so they can't drift again. The tour no longer says every phase has an agent: Build has none.
+
+### Added
+- `src/renderer/tours/tourDefinitions.test.ts` — Checks the pipeline tour's title and body use `PIPELINE_PHASES.length` and its first and last labels, and don't claim every phase has an agent.
+
+### Changed
+- `src/renderer/tours/tourDefinitions.ts` — The pipeline overview step builds its title and body from `PIPELINE_PHASES`. Reworded to say Build is done by the app.
+- `src/renderer/components/Settings/SettingsView.tsx` — The Pipeline Deep Dive description uses `PIPELINE_PHASES.length`. The thinking-budget help builds its Spark, Verity and Lumen figures from `AGENT_REGISTRY`.
+- `src/renderer/components/Library/LibraryView.tsx` — Comment only: "Phase N of M" instead of "of 14".
+- `TECHNICAL.md` — "15 phases", and the Query Agents row in the phase table.
+- `docs/architecture/RENDERER.md` — `tourDefinitions.ts` row notes where the phase count comes from, and the new test.
+
+### Fixed
+- The text above no longer states a phase count or thinking budget that differs from `src/domain/constants.ts`.
+
+### Architecture Impact
+None — no wiring changes. `tourDefinitions.ts` now imports `PIPELINE_PHASES` from `@domain/constants`.
+
+### Migration Notes
+None.
+
+---
+
 ## [2026-12-20] — Caddy: no HTTP/3 advert, HSTS with a real certificate; note on the token log
 
 ### Summary

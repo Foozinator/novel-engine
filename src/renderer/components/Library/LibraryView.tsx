@@ -330,7 +330,7 @@ export function LibraryView(): React.ReactElement {
     void loadShelvedPitches();
   }, [loadShelvedPitches]);
 
-  // Fill the per-book pipeline cache so every card can show "Phase N of 14".
+  // Fill the per-book pipeline cache so every card can show "Phase N of M".
   // Already-cached books are skipped; the active book is kept fresh elsewhere.
   useEffect(() => {
     for (const book of books) {

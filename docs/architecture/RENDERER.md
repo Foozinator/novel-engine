@@ -769,7 +769,7 @@ Directory: `src/renderer/tours/`
 
 | File | Purpose |
 |------|---------|
-| `tourDefinitions.ts` | `Record<TourId, TourStep[]>` — step arrays for 3 tours: welcome (6 steps), first-book (3 steps), pipeline-intro (7 steps) |
+| `tourDefinitions.ts` | `Record<TourId, TourStep[]>` — step arrays for 3 tours: welcome (6 steps), first-book (3 steps), pipeline-intro (7 steps). The pipeline-intro overview step builds its phase count and first/last phase labels from `PIPELINE_PHASES`. `tourDefinitions.test.ts` checks it |
 
 ---
 
