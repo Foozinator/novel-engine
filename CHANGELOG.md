@@ -4,6 +4,24 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Helper: no sidebar in its example, Pitch Room in its app map (#106)
+
+### Summary
+
+A check of `agents/HELPER.md` against the code for the v1.0 release gate (#106) found two errors. Behavior rule 2 told Helper to say "click the Spark agent in the sidebar", which contradicts its own app map (the app has no sidebar), and the Navigation list left out the Pitch Room, which has no icon-rail button. Every other claim, label and path in the file matched the code.
+
+### Changed
+- `agents/HELPER.md` — Rule 2's example now sends the user to the Workspace spine. Navigation gains a **Pitch Room** line: reached from the Library's **Pitch an idea with Spark** card or the palette.
+- `agents/prompt-history.json` — Regenerated with `npm run agent-hashes` for the new `HELPER.md`.
+
+### Architecture Impact
+None — no wiring changes. Agent prompt behavior only: Helper now gives the spine route for opening an agent and can point to the Pitch Room.
+
+### Migration Notes
+None. The prompt manifest picks up the new `HELPER.md` on next launch.
+
+---
+
 ## [2026-12-20] — Caddy: no HTTP/3 advert, HSTS with a real certificate; note on the token log
 
 ### Summary
