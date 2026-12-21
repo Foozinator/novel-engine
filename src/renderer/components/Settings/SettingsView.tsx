@@ -16,10 +16,12 @@ import type {
   UsageSummary,
 } from '@domain/types';
 import {
+  AGENT_REGISTRY,
   APP_NAME,
   APP_REPO_URL,
   UPSTREAM_REPO_URL,
   FABLE_MODEL_ID,
+  PIPELINE_PHASES,
   PROSE_FONTS,
   PROSE_FONT_SIZE_DEFAULT,
   PROSE_FONT_SIZE_MAX,
@@ -473,7 +475,7 @@ function ThinkingSection(): React.ReactElement {
           <p className={`text-xs ${enableThinking && overrideThinkingBudget ? 'text-amber-500' : 'text-zinc-500'}`}>
             {overrideThinkingBudget && enableThinking
               ? `All agents will use ${thinkingBudget.toLocaleString()} tokens for thinking`
-              : 'Each agent uses its own default thinking budget (Spark 8K, Verity 10K, Lumen 16K, etc.)'}
+              : `Each agent uses its own default thinking budget (${DEFAULT_BUDGET_EXAMPLES}, etc.)`}
           </p>
         </div>
       </label>
@@ -1193,10 +1195,15 @@ function AboutSection(): React.ReactElement {
   );
 }
 
+/** Example default thinking budgets for the help text, read from AGENT_REGISTRY. */
+const DEFAULT_BUDGET_EXAMPLES = (['Spark', 'Verity', 'Lumen'] as const)
+  .map((name) => `${name} ${AGENT_REGISTRY[name].thinkingBudget / 1000}K`)
+  .join(', ');
+
 const TOUR_INFO: { id: TourId; label: string; description: string }[] = [
   { id: 'welcome', label: 'Welcome Tour', description: 'Overview of the main UI areas' },
   { id: 'first-book', label: 'First Book Guide', description: 'Pitch to scaffold workflow' },
-  { id: 'pipeline-intro', label: 'Pipeline Deep Dive', description: 'All 14 phases explained' },
+  { id: 'pipeline-intro', label: 'Pipeline Deep Dive', description: `All ${PIPELINE_PHASES.length} phases explained` },
 ];
 
 function GuidedToursSection(): React.ReactElement {
