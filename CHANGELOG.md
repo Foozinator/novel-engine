@@ -4,6 +4,17 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — README: running Spur as a container on a home server (#106)
+
+### Summary
+
+Drafts the README's container section for the v1.0 release gate (#106). It gives the install commands from `docs/CONTAINER.md`, says how to reach Spur from other devices, what tablet use is today, how the browser version differs from the desktop app, and how to find and apply new releases (the Releases page and its Atom feed; no registry image and no automatic update). The line "No Spur release has been published yet" is left as it is, because none has been.
+
+### Changed
+- `README.md` — New section "Running Spur on a home server (container)" before "Meet Your Editorial Team", linking `docs/CONTAINER.md` (install, other devices, back up, upgrade, moving books) and the browser section of `docs/USER_GUIDE.md`. The For Developers list links `docs/SERVER.md` and `docs/CONTAINER.md`.
+
+---
+
 ## [2026-12-20] — User guide: Lumen's eight lenses, one `about.json` in the book tree (#106)
 
 ### Summary
