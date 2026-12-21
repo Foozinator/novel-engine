@@ -47,7 +47,7 @@ Per-call context diagnostics (files listed, turns kept/dropped, manifest tokens)
 
 ## The Pipeline, Precisely
 
-14 phases with file-based completion detection (`PipelineService`). A phase is complete only when its detection passes **and** the author confirms advancement.
+15 phases with file-based completion detection (`PipelineService`). A phase is complete only when its detection passes **and** the author confirms advancement.
 
 | # | Phase | Agent | Detected when |
 |---|-------|-------|----------------|
@@ -65,6 +65,7 @@ Per-call context diagnostics (files listed, turns kept/dropped, manifest tokens)
 | 12 | Mechanical Fixes | Verity | `audit-report.md` + status ≥ copy-edit |
 | 13 | Build | — | `dist/{slug}.md` generated |
 | 14 | Publish & Audit | Quill | `source/metadata.md` ≥50 words |
+| 15 | Query Agents | Quill | `source/query-tracker.md` ≥50 words |
 
 Default per-agent thinking budgets: Spark 4K, Verity 10K, Ghostlight 6K, Lumen 16K, Sable 4K, Forge 8K, Quill 4K tokens (internal Wrangler 4K, Helper 2K). On the Claude CLI, thinking passes `--effort high`.
 
