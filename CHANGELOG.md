@@ -4,6 +4,23 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — User guide: Lumen's eight lenses, one `about.json` in the book tree (#106)
+
+### Summary
+
+A check of `docs/USER_GUIDE.md` against the code for the v1.0 release gate (#106) found two errors. Section 6 said Lumen uses seven lenses, one of them "prose and craft"; `agents/LUMEN.md` defines eight, and none is "prose and craft". Helper reads the whole guide, so it would have repeated that. Section 17's book-folder tree listed `about.json` twice. The other labels, paths and numbers checked matched the code.
+
+### Changed
+- `docs/USER_GUIDE.md` — §6 lists Lumen's eight lenses (premise and promise, protagonist arc, supporting cast, pacing, scene necessity, thematic coherence, opening and closing, phrase and pattern audit). §17 drops the duplicate `about.json` line and keeps the one that mentions the book id. `> Last updated:` adds #106.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None. The app copies the guide into the data folder on every launch.
+
+---
+
 ## [2026-12-20] — Caddy: no HTTP/3 advert, HSTS with a real certificate; note on the token log
 
 ### Summary
