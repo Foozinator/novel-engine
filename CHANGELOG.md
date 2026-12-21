@@ -4,6 +4,24 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Helper: say when you go beyond the guide, and give the full menu path (#106)
+
+### Summary
+
+In a Helper session on a throwaway book for the v1.0 release gate (#106), four questions were asked. Three were answered correctly from the guide. The fourth (does Spur sync to Dropbox or iCloud, which the guide never mentions) was handled honestly, but Helper wrote "Settings → Data Folder → Change…" where the guide says **Settings → Profile → Data Folder**, and called the browser version "the most reliable way" to write on two computers, which the guide doesn't say. Two behavior rules close those gaps.
+
+### Changed
+- `agents/HELPER.md` — Behavior rule 8: when Helper goes beyond the guide (a workaround, a caution, a recommendation) it says it is its own view, and doesn't call anything "most reliable", "supported" or "recommended" unless the guide does. Rule 9: settings are named with the full path from the Settings tab, and Helper says so when it isn't sure where something is.
+- `agents/prompt-history.json` — Regenerated with `npm run agent-hashes` for the new `HELPER.md`.
+
+### Architecture Impact
+None — no wiring changes. Agent prompt behavior only: Helper labels its own opinions and gives full menu paths.
+
+### Migration Notes
+None. The prompt manifest picks up the new `HELPER.md` on next launch. An edited `custom-agents/HELPER.md` is left alone and listed under **Settings → Profile → Agent Prompts**.
+
+---
+
 ## [2026-12-20] — Helper: no sidebar in its example, Pitch Room in its app map (#106)
 
 ### Summary
