@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // A plain CommonJS script: the Docker build runs it without any compile step.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { revisionOf } = require('../../scripts/source-revision.js') as {
+const { revisionOf, versionOf } = require('../../scripts/source-revision.js') as {
   revisionOf: (gitDir: string, env: Record<string, string | undefined>) => string;
+  versionOf: (gitDir: string, env: Record<string, string | undefined>, packageVersion: string) => string;
 };
 
 const A = 'a'.repeat(40);
@@ -51,5 +52,58 @@ describe('source-revision', () => {
     write('HEAD', `${A}\n`);
     expect(revisionOf(dir, { SPUR_REVISION: B.toUpperCase() })).toBe(B);
     expect(revisionOf(dir, { SPUR_REVISION: 'main' })).toBe('');
+  });
+});
+
+describe('version (#106)', () => {
+  const PKG = '0.2.0';
+  const C = 'c'.repeat(40);
+
+  it('is the release tag at the built commit, not the package version', () => {
+    write('HEAD', `${A}\n`);
+    write('refs/tags/v1.0.0', `${A}\n`);
+    write('refs/tags/v0.9.4', `${B}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('1.0.0');
+  });
+
+  it('reads packed tags, lightweight and the peeled line of an annotated one', () => {
+    write('HEAD', 'ref: refs/heads/main\n');
+    write('refs/heads/main', `${A}\n`);
+    write('packed-refs', `# pack-refs with: peeled fully-peeled sorted\n${B} refs/tags/v0.9.4\n${C} refs/tags/v1.0.0\n^${A}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('1.0.0');
+
+    write('packed-refs', `${A} refs/tags/v1.1.0-rc1\n${B} refs/tags/v1.0.0\n^${C}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('1.1.0-rc1');
+  });
+
+  it('takes the highest tag on the commit, and a release over its candidates', () => {
+    write('HEAD', `${A}\n`);
+    write('refs/tags/v1.0.0-rc1', `${A}\n`);
+    write('refs/tags/v1.0.0-rc2', `${A}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('1.0.0-rc2');
+    write('refs/tags/v1.0.0', `${A}\n`);
+    write('refs/tags/v0.10.0', `${A}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('1.0.0');
+  });
+
+  it('ignores tags that are not releases and an annotated loose tag it cannot follow', () => {
+    write('HEAD', `${A}\n`);
+    write('refs/tags/backup-before-merge', `${A}\n`);
+    write('refs/tags/v1.0.0', `${B}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe(`${PKG}+${A.slice(0, 7)}`);
+  });
+
+  it('falls back to the package version and commit when no tag matches, or just the package version', () => {
+    write('HEAD', `${A}\n`);
+    expect(versionOf(dir, {}, PKG)).toBe('0.2.0+aaaaaaa');
+    expect(versionOf(path.join(dir, 'none'), {}, PKG)).toBe(PKG);
+  });
+
+  it('prefers SPUR_VERSION, drops a leading v, and gives nothing for a value that is not a version', () => {
+    write('HEAD', `${A}\n`);
+    write('refs/tags/v1.0.0', `${A}\n`);
+    expect(versionOf(dir, { SPUR_VERSION: 'v2.0.0-rc1' }, PKG)).toBe('2.0.0-rc1');
+    expect(versionOf(dir, { SPUR_VERSION: '1.2' }, PKG)).toBe('');
+    expect(versionOf(dir, { SPUR_VERSION: '1.0.0-rc.1' }, PKG)).toBe('');
   });
 });
