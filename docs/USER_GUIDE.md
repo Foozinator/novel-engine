@@ -2,7 +2,7 @@
 
 *Novel Engine Spur is a fork of Novel Engine by John Paul Ruf.*
 
-> Last updated: 2026-12-20 (#74, #94, #162, #244)
+> Last updated: 2026-12-20 (#74, #94, #106, #162, #244)
 
 ---
 
@@ -203,7 +203,7 @@ Wrangler works in the background (it reads Forge's plan into revision queue sess
 
 **Ghostlight** reads like a reader who has never seen your notes. It doesn't read the pitch, outline, story bible, author profile, chapter notes or series bible. It reads the voice profile only after the read, and ends its report with a short "Intent vs. experience" section comparing what you meant with how it read. Quick actions: *Read the manuscript*, *Hot Take*.
 
-**Lumen** analyzes structure through seven lenses: premise, protagonist arc, supporting cast, pacing, scene necessity, prose and craft, theme. Quick actions: *Full assessment*, *Pacing & scenes*, *Character arcs*.
+**Lumen** analyzes structure through eight lenses: premise and promise, protagonist arc, supporting cast, pacing, scene necessity, thematic coherence, opening and closing, and a phrase and pattern audit. Quick actions: *Full assessment*, *Pacing & scenes*, *Character arcs*.
 
 **Sable** audits grammar, consistency and formatting, and keeps the style sheet. Quick actions: *Copy edit*, *Build style sheet*.
 
@@ -467,7 +467,6 @@ There are also a few small files the app manages itself, such as `active-book.js
 
 ```
 books/my-novel/
-  about.json              # Title, author, status, cover, plus Spark's genre and comp details
   pipeline-state.json     # Confirmed phases (the app's)
   pipeline-log.jsonl      # Pipeline history (the app's; don't edit)
   about.json              # Book id, title, author, status, cover, plus Spark's genre and comp details
@@ -597,6 +596,7 @@ Spur can also run on a server and open in a web browser. Whoever runs the server
 - **Files.** Pickers for importing a manuscript or choosing a cover become uploads. Exports and **Export All Books to ZIP** download to your browser instead of saving to a folder, so there are no **Open Folder** buttons.
 - **Settings.** The data folder is fixed by the server, **Web Access** is read-only, and the Claude CLI is updated on the server, so the update controls are replaced by a note.
 - **Auto Draft** isn't available. It runs in the page and would stop when the page does. Use **Draft next chapter** in the First Draft phase instead. One click has Verity write the next chapter, then the chapter is audited and fixed as in Auto Draft, and Lumen updates the motif ledger every third chapter. It runs on the server, so it finishes if you close the page. Click **Stop drafting** twice to stop it; the motif ledger update, if it has started, finishes first. If Verity answers with a question instead of writing (for example, she needs a voice profile), the progress row says what she replied, and the chat holds her full answer.
+- **Version and updates.** **Settings → Appearance → About** shows the version the server is running. A server built from something other than a release shows a number like `0.2.0+09aa1f6`: ask whoever runs it which release that is. Updates are applied by that person, not from the browser. After one, reload the page.
 - **One book at a time.** The active book belongs to the server, so two browser tabs share it. Don't open different books in two tabs.
 - **Closing the page.** An agent call keeps running on the server. If the connection drops, **Reconnecting…** shows at the top until it's back, and the page picks up the result.
 - **Window buttons.** There are no minimize, maximize or close buttons, because the browser has its own.

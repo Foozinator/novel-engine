@@ -101,6 +101,49 @@ You'll need [Node.js](https://nodejs.org) 22.13+ installed first. Full build and
 
 ---
 
+## Running Spur on a home server (container)
+
+Spur can also run on a Linux machine at home and open in a web browser: on that machine, or on a laptop or tablet on your home network. You get the same books, agents and exports. Your writing stays on the machine that runs it, and goes out only to the AI service you connect.
+
+**You need** an x64 Linux machine with Docker Engine 28 or later (with the Compose plugin) and Git, a Claude plan that allows Claude Code (Pro or higher), and about 3 GB of free disk.
+
+**Install.** Use a release that includes `compose.yaml`. The full guide, with the choices and the problems you might meet, is [docs/CONTAINER.md](./docs/CONTAINER.md).
+
+```bash
+git clone https://github.com/Foozinator/novel-engine.git spur
+cd spur
+git checkout <the release you want>
+docker compose build
+docker run --rm -it --entrypoint claude spur-app:local setup-token
+```
+
+The last command prints a sign-in address and then a token: a Claude login made only for this container. Check which Claude account your browser is signed in to before you approve. Save the token, then start Spur:
+
+```bash
+mkdir -m 700 secrets
+cat > secrets/claude-token        # paste the token, press Enter, then Ctrl-D
+chmod 444 secrets/claude-token
+docker compose up -d --build
+docker compose logs spur          # shows your access token once: copy it somewhere private
+```
+
+Open `https://localhost:8443`, accept the certificate warning, and paste the access token. To open Spur from other devices you need a name and a certificate they trust. [Reaching Spur from other devices](./docs/CONTAINER.md#reaching-spur-from-other-devices) covers three ways to get one; a free DuckDNS name is the recommended one and needs nothing installed on the device.
+
+**Laptops and tablets.** Laptops and Android tablets in Chrome, over HTTPS, are the targets. Phones can connect, but their layout isn't supported. Touch support is not finished: some controls appear only when a mouse hovers over them, so they don't show on a touch screen yet.
+
+**What is different from the desktop app.** The [user guide](./docs/USER_GUIDE.md#20-using-spur-in-a-browser) lists everything. The main points:
+
+- Claude is the only AI backend. Ollama, llama-server, OpenAI-compatible servers and Codex aren't offered.
+- **Auto Draft** is off. **Draft next chapter** writes one chapter at a time, on the server, so it finishes if you close the page.
+- Work on one book at a time, even across several tabs.
+- It is for your home network only. It isn't reachable from outside it, and the guide doesn't set that up.
+
+**Keeping it up to date.** New releases are listed on the [Releases page](https://github.com/Foozinator/novel-engine/releases), and in its [Atom feed](https://github.com/Foozinator/novel-engine/releases.atom) if you use a feed reader. There is no registry image and no automatic update: nothing changes until you check out a new release and rebuild. [Back up first](./docs/CONTAINER.md#back-up-and-restore), then follow [Upgrade](./docs/CONTAINER.md#upgrade).
+
+**Bringing your books over from the desktop app.** In Spur, **Library → Import → From another Novel Engine folder…**, after you copy the desktop app's data folder where the container can read it. The steps are in [Moving books from the desktop app](./docs/CONTAINER.md#moving-books-from-the-desktop-app).
+
+---
+
 ## Meet Your Editorial Team
 
 | Agent | Role | What they do for you |
@@ -189,6 +232,7 @@ All the engineering detail lives out of the way:
 
 - **[TECHNICAL.md](./TECHNICAL.md)** — architecture, tech stack, project structure, AI backend internals, database schema, building installers
 - **[docs/architecture/](./docs/architecture/ARCHITECTURE.md)** — layer-by-layer architecture documentation
+- **[docs/SERVER.md](./docs/SERVER.md)** and **[docs/CONTAINER.md](./docs/CONTAINER.md)** — the browser version: running the server directly, and in Docker
 - **[CHANGELOG.md](./CHANGELOG.md)** and **[RELEASE_NOTES.md](./RELEASE_NOTES.md)** — what's changed
 
 Novel Engine Spur is built with Electron, React, and TypeScript in a clean five-layer architecture, and it's open source under [AGPL-3.0](LICENSE) — contributions and bug reports welcome.

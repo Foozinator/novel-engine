@@ -20,6 +20,7 @@ services:
       target: app
       args:
         SPUR_REVISION: ${SPUR_REVISION:-}
+        SPUR_VERSION: ${SPUR_VERSION:-}
     image: ${COMPOSE_PROJECT_NAME:-spur}-app:local
     init: true
     environment:

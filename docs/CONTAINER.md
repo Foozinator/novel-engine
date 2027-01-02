@@ -201,6 +201,12 @@ Spur does not set up access from outside your network, and this has not been tes
 - The gateway's name is a different host from `SPUR_HOSTNAME`. The server refuses requests for names it doesn't know, so add the gateway's origin (for example `https://spur.tailnet-name.ts.net`) to `SPUR_EXTRA_ORIGINS` in `.env`. The gateway must also reach Caddy under `SPUR_HOSTNAME`, because Caddy answers only for that name.
 - Anyone who reaches the login page can try to guess the access token, so keep it private.
 
+### The version
+
+**Settings → Appearance → About** shows the version the image was built from. Build from a release (`git checkout v1.0.0`) and it shows that release, `1.0.0`. Built from any other commit it shows `0.2.0+` and the first seven characters of the commit: that is not a release number, so go by the commit. A source archive has no `.git` folder and shows plain `0.2.0`.
+
+If the number is wrong (for example, for a tag you made yourself), set `SPUR_VERSION` in `.env` to `1.2.3` or `1.2.3-rc1` and run `docker compose up -d --build`. A value that isn't a version stops the build.
+
 ### The source link
 
 Spur is licensed under the AGPL. When other people use a modified copy over a network, they must be able to get its source. The sign-in page and the app's title bar link to the source of the version you run: the project at the commit the image was built from. That works when you installed with `git clone` and build with `docker compose up -d --build`. A source archive has no commit, so the link goes to the project page.
@@ -273,6 +279,8 @@ git fetch --tags
 git checkout <the new release>
 docker compose up -d --build
 ```
+
+Reload the page. **Settings → Appearance → About** shows the version now running (see [The version](#the-version)).
 
 The database is also copied to `backups/` in the data volume before any change to its layout.
 

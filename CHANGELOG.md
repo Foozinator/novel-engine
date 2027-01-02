@@ -22,6 +22,61 @@ None. The prompt manifest picks up the new `HELPER.md` on next launch. An edited
 
 ---
 
+## [2026-12-20] — Container shows the release it was built from, not 0.2.0 (#106)
+
+### Summary
+
+`package.json` says `0.2.0` on every tag, because only the installer CI (`scripts/ci-build.js`) rewrites it in its runners. The container is built from a checkout, so Settings → Appearance → About in the browser showed `v0.2.0` for every release, and an operator had no way to confirm an upgrade from the page. The image build now works the version out from the release tag at the built commit, with `--build-arg SPUR_VERSION` to set it by hand. Found while checking where the browser build shows its version for the v1.0 release gate (#106). Checked with real image builds of the `build` stage from a clone: a tagged commit shows the tag, an untagged one `0.2.0+<commit>`, the build arg its value, and a bad value fails the build.
+
+### Added
+- `scripts/source-revision.js` — `versionOf()` and a `--version` flag. `SPUR_VERSION`, else the highest release tag on the built commit (loose tags and `packed-refs`, including the peeled line of an annotated tag), else `<package version>+<7-character commit>`, else the package version. An invalid `SPUR_VERSION` exits 1.
+- `src/server/sourceRevision.test.ts` — Tests for the version: tag at the commit, packed and peeled tags, highest tag and release over candidate, non-release tags ignored, fallbacks, `SPUR_VERSION` and an invalid one.
+- `.env.example` — `SPUR_VERSION` (commented, empty).
+
+### Changed
+- `Dockerfile` — The `build` stage declares `SPUR_VERSION` and `SPUR_REVISION` and runs `npm run build:server` with `SPUR_VERSION` taken from `source-revision.js --version`.
+- `vite.web.config.ts` — `__APP_VERSION__` is `SPUR_VERSION` when set, else `package.json`'s version.
+- `compose.yaml` — Passes `SPUR_VERSION` as a build arg.
+- `docs/CONTAINER.md` — New "The version" section; the upgrade steps end with checking the version in About.
+- `docs/USER_GUIDE.md` — §20 says where the browser shows the version, what a non-release build shows, and that the operator applies updates.
+- `docs/architecture/ARCHITECTURE.md` — Version bullet beside the source-link bullet.
+
+### Architecture Impact
+New build arg and environment variable: `SPUR_VERSION` (build time only; the running server doesn't read it).
+
+### Migration Notes
+None. An image built from a checkout without `.git` shows the package version, as before.
+
+---
+
+## [2026-12-20] — README: running Spur as a container on a home server (#106)
+
+### Summary
+
+Drafts the README's container section for the v1.0 release gate (#106). It gives the install commands from `docs/CONTAINER.md`, says how to reach Spur from other devices, what tablet use is today, how the browser version differs from the desktop app, and how to find and apply new releases (the Releases page and its Atom feed; no registry image and no automatic update). The line "No Spur release has been published yet" is left as it is, because none has been.
+
+### Changed
+- `README.md` — New section "Running Spur on a home server (container)" before "Meet Your Editorial Team", linking `docs/CONTAINER.md` (install, other devices, back up, upgrade, moving books) and the browser section of `docs/USER_GUIDE.md`. The For Developers list links `docs/SERVER.md` and `docs/CONTAINER.md`.
+
+---
+
+## [2026-12-20] — User guide: Lumen's eight lenses, one `about.json` in the book tree (#106)
+
+### Summary
+
+A check of `docs/USER_GUIDE.md` against the code for the v1.0 release gate (#106) found two errors. Section 6 said Lumen uses seven lenses, one of them "prose and craft"; `agents/LUMEN.md` defines eight, and none is "prose and craft". Helper reads the whole guide, so it would have repeated that. Section 17's book-folder tree listed `about.json` twice. The other labels, paths and numbers checked matched the code.
+
+### Changed
+- `docs/USER_GUIDE.md` — §6 lists Lumen's eight lenses (premise and promise, protagonist arc, supporting cast, pacing, scene necessity, thematic coherence, opening and closing, phrase and pattern audit). §17 drops the duplicate `about.json` line and keeps the one that mentions the book id. `> Last updated:` adds #106.
+
+### Architecture Impact
+None — no wiring changes.
+
+### Migration Notes
+None. The app copies the guide into the data folder on every launch.
+
+---
+
 ## [2026-12-20] — Helper: no sidebar in its example, Pitch Room in its app map (#106)
 
 ### Summary
