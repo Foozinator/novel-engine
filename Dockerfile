@@ -31,7 +31,13 @@ COPY package.json package-lock.json ./
 # No install scripts: better-sqlite3 ships prebuilt binaries, and Electron is not needed.
 RUN npm ci --ignore-scripts
 COPY . .
-RUN npm run build:server
+# The version Settings → About shows (#106). package.json says 0.2.0 on every tag, so it is
+# taken from the release tag at this commit, through the `.git` files .dockerignore lets in
+# (see scripts/source-revision.js). `--build-arg SPUR_VERSION=1.2.3` sets it by hand.
+# `SPUR_REVISION` is read here too, as in the `revision` stage.
+ARG SPUR_VERSION=
+ARG SPUR_REVISION=
+RUN v="$(node scripts/source-revision.js --version)" && SPUR_VERSION="$v" npm run build:server
 
 FROM base AS deps
 WORKDIR /app

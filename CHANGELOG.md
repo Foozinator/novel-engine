@@ -4,6 +4,33 @@ All notable changes to Novel Engine Spur are documented here.
 
 ---
 
+## [2026-12-20] — Container shows the release it was built from, not 0.2.0 (#106)
+
+### Summary
+
+`package.json` says `0.2.0` on every tag, because only the installer CI (`scripts/ci-build.js`) rewrites it in its runners. The container is built from a checkout, so Settings → Appearance → About in the browser showed `v0.2.0` for every release, and an operator had no way to confirm an upgrade from the page. The image build now works the version out from the release tag at the built commit, with `--build-arg SPUR_VERSION` to set it by hand. Found while checking where the browser build shows its version for the v1.0 release gate (#106). Checked with real image builds of the `build` stage from a clone: a tagged commit shows the tag, an untagged one `0.2.0+<commit>`, the build arg its value, and a bad value fails the build.
+
+### Added
+- `scripts/source-revision.js` — `versionOf()` and a `--version` flag. `SPUR_VERSION`, else the highest release tag on the built commit (loose tags and `packed-refs`, including the peeled line of an annotated tag), else `<package version>+<7-character commit>`, else the package version. An invalid `SPUR_VERSION` exits 1.
+- `src/server/sourceRevision.test.ts` — Tests for the version: tag at the commit, packed and peeled tags, highest tag and release over candidate, non-release tags ignored, fallbacks, `SPUR_VERSION` and an invalid one.
+- `.env.example` — `SPUR_VERSION` (commented, empty).
+
+### Changed
+- `Dockerfile` — The `build` stage declares `SPUR_VERSION` and `SPUR_REVISION` and runs `npm run build:server` with `SPUR_VERSION` taken from `source-revision.js --version`.
+- `vite.web.config.ts` — `__APP_VERSION__` is `SPUR_VERSION` when set, else `package.json`'s version.
+- `compose.yaml` — Passes `SPUR_VERSION` as a build arg.
+- `docs/CONTAINER.md` — New "The version" section; the upgrade steps end with checking the version in About.
+- `docs/USER_GUIDE.md` — §20 says where the browser shows the version, what a non-release build shows, and that the operator applies updates.
+- `docs/architecture/ARCHITECTURE.md` — Version bullet beside the source-link bullet.
+
+### Architecture Impact
+New build arg and environment variable: `SPUR_VERSION` (build time only; the running server doesn't read it).
+
+### Migration Notes
+None. An image built from a checkout without `.git` shows the package version, as before.
+
+---
+
 ## [2026-12-20] — README: running Spur as a container on a home server (#106)
 
 ### Summary
